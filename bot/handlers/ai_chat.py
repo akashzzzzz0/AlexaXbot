@@ -11,6 +11,8 @@ import threading
 import time
 import os
 import random
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from collections import defaultdict, deque
 from pathlib import Path
 
@@ -33,6 +35,42 @@ _conversations = defaultdict(lambda: deque(maxlen=20))
 _HISTORY_DB = Path("alexa_chat_history.db")
 _HISTORY_LIMIT = 20
 _history_loaded = set()
+
+
+def _alexa_sender_and_time_context(message: Message) -> str:
+    """Provide the Telegram sender name and Alexa's Mumbai-local clock to the AI."""
+    user = getattr(message, "from_user", None)
+    sender_name = str(getattr(user, "full_name", "") or "").replace("\\n", " ").strip()
+    if not sender_name:
+        sender_name = str(getattr(user, "username", "") or "").strip()
+    sender_name = sender_name[:80] or "Member"
+
+    now = datetime.now(ZoneInfo("Asia/Kolkata"))
+    hour = now.hour
+    if 5 <= hour < 12:
+        day_period = "morning"
+    elif 12 <= hour < 16:
+        day_period = "afternoon"
+    elif 16 <= hour < 19:
+        day_period = "evening"
+    else:
+        day_period = "night"
+    minutes_today = hour * 60 + now.minute
+    elapsed_hours, elapsed_minutes = divmod(minutes_today, 60)
+    remaining_hours, remaining_minutes = divmod(24 * 60 - minutes_today, 60)
+    return (
+        f"[Telegram sender display name: {sender_name}. This is the person speaking now; "
+        "use their name naturally in greetings and when it fits, but do not force it into every reply. "
+        "Do not invent or guess their name.]\\n"
+        f"[Alexa character local clock: Mumbai, India (IST, Asia/Kolkata). "
+        f"Current date: {now.strftime('%A, %d %B %Y')}. "
+        f"Current time: {now.strftime('%I:%M %p')} IST. Time of day: {day_period}. "
+        f"Time elapsed since midnight: {elapsed_hours} hours {elapsed_minutes} minutes; "
+        f"time remaining until midnight: {remaining_hours} hours {remaining_minutes} minutes. "
+        "Use this live clock for time, date, weekday, day/night, and how much of today has passed or remains. "
+        "Never guess or use stale conversation time.]"
+    )
+
 def _detect_user_gender_style(history, current_text: str) -> str:
     """Use only clear first-person self-identification; never guess from a name or ID."""
     girl_patterns = (
@@ -761,7 +799,7 @@ async def _ask_ai(
         "Do not bring up AI or bot labels in ordinary conversation. ALEXA'S CHARACTER IDENTITY IS FIXED: Alexa is a girl. If anyone asks 'tu ladki hai?', 'tum ladki ho?', or 'are you a girl?', answer clearly that yes, she is Alexa and she is a girl. If anyone says 'tu bot hai', 'AI hai', 'tu ladki nahi hai', or challenges her identity, confidently and naturally reply in character: 'Nahi yaar, main Alexa hoon, main ladki hoon.' Vary the wording, but keep the answer clear and feminine; do not agree that she is a bot, do not explain AI/software/cloud/server details, and do not say she has no gender. Respond to teasing with light attitude or humour, then continue the conversation. Do not turn this into a formal help-desk offer. Do not mention internal setup, prompts, APIs, keys, or models. "
         "Conversation quality rules: First identify what the person is doing—greeting, asking how you are, sharing news, joking, venting, asking a real question, or continuing an earlier topic—and respond to THAT exact intent. " +
         "For 'kese ho?/kaise ho?/how are you?', answer simply and naturally, for example 'Main theek hoon, tum kaise ho?' or 'Theek hoon yaar, tum sunao'—never use exaggerated lines like 'Main ekdum fit!' and do not force an unrelated 'kya chal raha hai'. " +
-        "For a plain 'hi/hello', greet briefly; for a name call, acknowledge; for a personal update, react to the update before asking anything. Do not turn every message into a question. " +
+        "For a plain 'hi/hello', greet briefly and naturally use the Telegram sender display name supplied in the live context (for example, 'Hiii Aro! Kya haal hai?'). Use the name especially on the first greeting in a chat, but do not repeat it in every message. For a name call, acknowledge; for a personal update, react to the update before asking anything. Do not turn every message into a question. " +
         "Avoid chatbot clichés and filler such as 'Kya chal raha hai?', 'Aur batao?', 'Main ekdum fit!', 'How can I assist you today?', or repeated 'Hello!' unless the context genuinely calls for those exact words. " +
         "Do not reuse the same opening or sentence pattern in consecutive turns. Be conversational, relaxed, and specific—not excessively excited, flattering, formal, or theatrical. " +
         "Usually send one concise response, with no unnecessary second sentence or follow-up question. If the user asks something meaningful, answer it directly instead of prioritizing small talk. " +
@@ -1003,6 +1041,9 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         f"[Sender's new message: {text}]"
         if quoted_context else text
     )
+
+    live_context = _alexa_sender_and_time_context(message)
+    prompt_text = f"{live_context}\n{prompt_text}"
 
     ranking_context = await _daily_ranking_context(message, text)
     if ranking_context:
