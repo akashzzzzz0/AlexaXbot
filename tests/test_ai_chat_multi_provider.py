@@ -13,7 +13,8 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_provider_order_and_fallback(self):
         names = [
             "_cloudflare_chat", "_gemini_chat", "_groq_chat", "_openai_chat",
-            "_openrouter_chat", "_huggingface_chat", "_anthropic_chat",
+            "_openrouter_chat", "_huggingface_chat", "_sambanova_chat",
+            "_zai_chat", "_anthropic_chat",
         ]
         providers = {name: AsyncMock(side_effect=RuntimeError("temporary failure")) for name in names}
         providers["_cloudflare_chat"].side_effect = RuntimeError("quota")
@@ -28,7 +29,8 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ai, "_openai_api_key", return_value="openai"),
             patch.object(ai, "_openrouter_api_key", return_value="router"),
             patch.object(ai, "_env", side_effect=lambda key, default="": {
-                "HF_TOKEN": "hf", "ANTHROPIC_API_KEY": "anthropic",
+                "HF_TOKEN": "hf", "SAMBANOVA_API_KEY": "samba",
+                "ZAI_API_KEY": "zai", "ANTHROPIC_API_KEY": "anthropic",
             }.get(key, default)),
             patch.object(ai, "_own_ai_url", return_value=""),
         ]
