@@ -649,10 +649,10 @@ async def is_alexa_trigger(message: Message) -> bool:
 
     # Explicitly mentioning Alexa or saying her name is always a direct call.
     if _bot_username and re.search(
-        rf"(?<!\\w)@{re.escape(_bot_username)}\\b", text, re.IGNORECASE
+        rf"(?<!\w)@{re.escape(_bot_username)}\b", text, re.IGNORECASE
     ):
         return True
-    if re.search(r"(?i)(?<!\\w)alexa(?!\\w)", text):
+    if re.search(r"(?i)(?<!\w)alexa(?!\w)", text):
         return True
     if _ALEXA_PREFIX_RE.match(text):
         return True
