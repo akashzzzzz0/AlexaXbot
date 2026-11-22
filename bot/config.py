@@ -40,7 +40,7 @@ class Settings(BaseSettings):
 
     HF_TOKEN: str = ""
     HF_BASE_URL: str = "https://router.huggingface.co/v1"
-    HF_MODEL: str = "Qwen/Qwen2.5-72B-Instruct"
+    HF_MODEL: str = "deepseek-ai/DeepSeek-V4.1-Flash:fastest"
 
     COHERE_API_KEY: str = ""
     COHERE_BASE_URL: str = "https://api.cohere.com/v2"
@@ -52,7 +52,7 @@ class Settings(BaseSettings):
 
     DEEPSEEK_API_KEY: str = ""
     DEEPSEEK_BASE_URL: str = "https://api.deepseek.com"
-    DEEPSEEK_MODEL: str = "deepseek-chat"
+    DEEPSEEK_MODEL: str = "deepseek-flash"
 
     PERPLEXITY_API_KEY: str = ""
     PERPLEXITY_BASE_URL: str = "https://api.perplexity.ai"
@@ -60,7 +60,7 @@ class Settings(BaseSettings):
 
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
-    ANTHROPIC_MODEL: str = "claude-3-5-haiku-latest"
+    ANTHROPIC_MODEL: str = "claude-haiku-4-5-20251001"
 
     # Optional separately deployed Alexa OpenAI-compatible chat microservice.
     ALEXA_OWN_AI_URL: str = ""
