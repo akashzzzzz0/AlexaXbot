@@ -641,9 +641,11 @@ def _provider_cooldown_seconds(name: str, exc: Exception) -> float:
     headers = getattr(response, "headers", {}) or {}
     details = str(getattr(response, "text", "") or str(exc)).lower()
 
-    if status == 429 or status == 402 or (
-        status == 403 and any(word in details for word in ("quota", "rate limit", "resource exhausted"))
-    ):
+    quota_text = any(
+        word in details
+        for word in ("quota", "rate limit", "resource exhausted", "limit exceeded", "too many requests")
+    )
+    if status in {402, 429} or (status in {400, 403} and quota_text):
         if name.startswith("groq_key_") and _is_groq_daily_token_quota_error(exc):
             return _groq_daily_quota_cooldown(exc)
         for header in ("retry-after", "x-ratelimit-reset", "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
