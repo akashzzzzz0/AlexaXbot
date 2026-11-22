@@ -544,6 +544,196 @@ async def _openrouter_chat(messages, *, system="", temperature=0.7, max_tokens=5
     return answer
 
 
+
+def _env(name: str, default: str = "") -> str:
+    return (getattr(settings, name, "") or os.getenv(name, "") or default).strip()
+
+
+async def _openai_compatible_chat(
+    provider_name, base_url, api_key, model, messages, *,
+    system="", temperature=0.7, max_tokens=500, json_mode=False,
+    extra_headers=None, timeout_seconds=9.0,
+):
+    """Shared OpenAI-compatible chat adapter for additional providers."""
+    if not api_key:
+        raise RuntimeError(provider_name + "_not_configured")
+    chat_messages = []
+    if system.strip():
+        chat_messages.append({"role": "system", "content": system.strip()})
+    for item in messages:
+        role = str(item.get("role", "user"))
+        if role == "model":
+            role = "assistant"
+        if role not in {"system", "user", "assistant"}:
+            continue
+        value = str(item.get("content", item.get("text", ""))).strip()
+        if value:
+            chat_messages.append({"role": role, "content": value})
+    if not chat_messages:
+        raise ValueError("empty_prompt")
+    payload = {"model": model, "messages": chat_messages, "temperature": temperature, "max_tokens": max_tokens}
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    headers = {"Authorization": "Bearer " + api_key, "Content-Type": "application/json"}
+    if extra_headers:
+        headers.update(extra_headers)
+    url = base_url.rstrip("/") + "/chat/completions"
+    timeout = httpx.Timeout(timeout_seconds, connect=5.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.post(url, json=payload, headers=headers)
+        if response.status_code >= 400:
+            raise httpx.HTTPStatusError(
+                provider_name + " HTTP " + str(response.status_code) + ": " + response.text[:220],
+                request=response.request, response=response,
+            )
+        data = response.json()
+    choices = data.get("choices") or []
+    message = (choices[0].get("message") or {}) if choices else {}
+    answer = message.get("content", "")
+    if isinstance(answer, list):
+        answer = "".join(str(part.get("text", "")) for part in answer if isinstance(part, dict))
+    answer = str(answer or "").strip()
+    if not answer:
+        raise RuntimeError(provider_name + "_empty_response")
+    return answer
+
+
+async def _together_chat(messages, **kwargs):
+    return await _openai_compatible_chat(
+        "together", _env("TOGETHER_BASE_URL", "https://api.together.xyz/v1"),
+        _env("TOGETHER_API_KEY"), _env("TOGETHER_MODEL", "meta-llama/Llama-3.3-70B-Instruct-Turbo"),
+        messages, **kwargs,
+    )
+
+
+async def _huggingface_chat(messages, **kwargs):
+    return await _openai_compatible_chat(
+        "huggingface", _env("HF_BASE_URL", "https://router.huggingface.co/v1"),
+        _env("HF_TOKEN"), _env("HF_MODEL", "Qwen/Qwen2.5-72B-Instruct"),
+        messages, **kwargs,
+    )
+
+
+async def _sambanova_chat(messages, **kwargs):
+    return await _openai_compatible_chat(
+        "sambanova", _env("SAMBANOVA_BASE_URL", "https://api.sambanova.ai/v1"),
+        _env("SAMBANOVA_API_KEY"), _env("SAMBANOVA_MODEL", "GLM-5.3"),
+        messages, **kwargs,
+    )
+
+
+async def _zai_chat(messages, **kwargs):
+    return await _openai_compatible_chat(
+        "zai", _env("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4"),
+        _env("ZAI_API_KEY"), _env("ZAI_MODEL", "glm-4.7-flash"),
+        messages, **kwargs,
+    )
+
+
+async def _fireworks_chat(messages, **kwargs):
+    return await _openai_compatible_chat(
+        "fireworks", _env("FIREWORKS_BASE_URL", "https://api.fireworks.ai/inference/v1"),
+        _env("FIREWORKS_API_KEY"), _env("FIREWORKS_MODEL", "accounts/fireworks/models/llama-v3p3-70b-instruct"),
+        messages, **kwargs,
+    )
+
+
+async def _deepseek_chat(messages, **kwargs):
+    return await _openai_compatible_chat(
+        "deepseek", _env("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+        _env("DEEPSEEK_API_KEY"), _env("DEEPSEEK_MODEL", "deepseek-chat"),
+        messages, **kwargs,
+    )
+
+
+async def _perplexity_chat(messages, **kwargs):
+    return await _openai_compatible_chat(
+        "perplexity", _env("PERPLEXITY_BASE_URL", "https://api.perplexity.ai"),
+        _env("PERPLEXITY_API_KEY"), _env("PERPLEXITY_MODEL", "sonar"),
+        messages, **kwargs,
+    )
+
+
+async def _cohere_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False):
+    api_key = _env("COHERE_API_KEY")
+    if not api_key:
+        raise RuntimeError("cohere_not_configured")
+    chat_messages = []
+    for item in messages:
+        role = str(item.get("role", "user"))
+        role = {"assistant": "assistant", "model": "assistant", "user": "user"}.get(role)
+        value = str(item.get("content", item.get("text", ""))).strip()
+        if role and value:
+            chat_messages.append({"role": role, "content": value})
+    payload = {
+        "model": _env("COHERE_MODEL", "command-a-03-2025"),
+        "messages": chat_messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if system.strip():
+        payload["preamble"] = system.strip()
+    timeout = httpx.Timeout(9.0, connect=5.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.post(
+            _env("COHERE_BASE_URL", "https://api.cohere.com/v2").rstrip("/") + "/chat",
+            json=payload,
+            headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
+        )
+        if response.status_code >= 400:
+            raise httpx.HTTPStatusError("Cohere HTTP " + str(response.status_code) + ": " + response.text[:220], request=response.request, response=response)
+        data = response.json()
+    answer = "".join(
+        str(item.get("text", "")) for item in (data.get("message") or {}).get("content", [])
+        if isinstance(item, dict) and item.get("type") == "text"
+    ).strip()
+    if not answer:
+        raise RuntimeError("cohere_empty_response")
+    return answer
+
+
+async def _anthropic_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False):
+    api_key = _env("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise RuntimeError("anthropic_not_configured")
+    items = []
+    for item in messages:
+        role = str(item.get("role", "user"))
+        role = {"assistant": "assistant", "model": "assistant", "user": "user"}.get(role)
+        value = str(item.get("content", item.get("text", ""))).strip()
+        if role and value:
+            items.append({"role": role, "content": value})
+    payload = {
+        "model": _env("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
+        "max_tokens": max_tokens,
+        "messages": items,
+    }
+    if system.strip():
+        payload["system"] = system.strip()
+    timeout = httpx.Timeout(9.0, connect=5.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.post(
+            _env("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/") + "/v1/messages",
+            json=payload,
+            headers={
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+        )
+        if response.status_code >= 400:
+            raise httpx.HTTPStatusError("Anthropic HTTP " + str(response.status_code) + ": " + response.text[:220], request=response.request, response=response)
+        data = response.json()
+    answer = "".join(
+        str(item.get("text", "")) for item in data.get("content", [])
+        if isinstance(item, dict) and item.get("type") == "text"
+    ).strip()
+    if not answer:
+        raise RuntimeError("anthropic_empty_response")
+    return answer
+
+
+
 def _own_ai_url() -> str:
     value = (
         getattr(settings, "ALEXA_OWN_AI_URL", "")
@@ -660,50 +850,70 @@ def _provider_cooldown_seconds(name: str, exc: Exception) -> float:
 
 
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
-    """Try only Cloudflare, Gemini, and Groq in order; stay silent if all are unavailable."""
+    """Try the configured providers sequentially; unavailable providers cool down and recover."""
     providers = []
-
     if _cloudflare_account_id() and _cloudflare_api_token():
         providers.append(("cloudflare", _cloudflare_chat))
-
     if _gemini_api_key():
         providers.append(("gemini", _gemini_chat))
-
     groq_keys = _groq_api_keys()
     for index, api_key in enumerate(groq_keys, start=1):
         providers.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
+    if _openai_api_key():
+        providers.append(("openai", _openai_chat))
+    # Enable each optional provider only when its own API key is configured.
+    if _env("TOGETHER_API_KEY"):
+        providers.append(("together", _together_chat))
+    if _openrouter_api_key():
+        providers.append(("openrouter", _openrouter_chat))
+    if _env("HF_TOKEN"):
+        providers.append(("huggingface", _huggingface_chat))
+    if _env("COHERE_API_KEY"):
+        providers.append(("cohere", _cohere_chat))
+    if _env("FIREWORKS_API_KEY"):
+        providers.append(("fireworks", _fireworks_chat))
+    if _env("DEEPSEEK_API_KEY"):
+        providers.append(("deepseek", _deepseek_chat))
+    if _env("PERPLEXITY_API_KEY"):
+        providers.append(("perplexity", _perplexity_chat))
+    if _env("SAMBANOVA_API_KEY"):
+        providers.append(("sambanova", _sambanova_chat))
+    if _env("ZAI_API_KEY"):
+        providers.append(("zai", _zai_chat))
+    # Ollama Cloud/local uses the existing shared /api/chat client.
+    if get_ollama_api_key():
+        providers.append(("ollama", ollama_chat))
+    # Keep Alexa Own AI as an optional fallback before the final external provider.
+    if _own_ai_url():
+        providers.append(("alexa_own_ai", lambda *args, **kwargs: _own_ai_chat(*args, conversation_id=conversation_id, **kwargs)))
+    # Anthropic is intentionally the final provider in the complete chain.
+    if _env("ANTHROPIC_API_KEY"):
+        providers.append(("anthropic", _anthropic_chat))
 
     if not providers:
         raise AIProvidersUnavailable("no_chat_providers_configured")
-
     now = time.monotonic()
-    available = [
-        (name, provider) for name, provider in providers
-        if _provider_retry_after.get(name, 0.0) <= now
-    ]
+    available = [(name, provider) for name, provider in providers if _provider_retry_after.get(name, 0.0) <= now]
     if not available:
         raise AIProvidersUnavailable("all_chat_providers_waiting_for_quota_reset")
-
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + 55.0
+    deadline = loop.time() + 110.0
     failures = []
     for name, provider in available:
         remaining = deadline - loop.time()
         if remaining <= 0:
             break
         try:
+            # Ollama Cloud can need longer than the short HTTP providers; its
+            # own client timeout is 60 seconds, so do not cut it off at 10s.
+            provider_timeout = 60.0 if name == "ollama" else 10.0
             answer = await asyncio.wait_for(
-                provider(
-                    messages,
-                    system=system,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    json_mode=json_mode,
-                ),
-                timeout=min(14.0, remaining),
+                provider(messages, system=system, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode),
+                timeout=min(provider_timeout, remaining),
             )
             if isinstance(answer, str) and answer.strip():
                 _provider_retry_after.pop(name, None)
+                _provider_rate_limited_until.pop(name, None)
                 return answer.strip()
             raise RuntimeError("empty_provider_response")
         except Exception as exc:
@@ -715,7 +925,4 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
                 _mark_groq_keys_rate_limited(len(groq_keys), cooldown)
             failures.append(_safe_provider_error(name, exc))
             print("Alexa chat provider failed:", _safe_provider_error(name, exc))
-
-    raise AIProvidersUnavailable(
-        "all_chat_providers_failed: " + "; ".join(failures)[:900]
-    )
+    raise AIProvidersUnavailable("all_chat_providers_failed: " + "; ".join(failures)[:900])

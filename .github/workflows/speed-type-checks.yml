@@ -1,4 +1,4 @@
-name: Speed Type event checks
+name: Legacy Speed Type compile check
 
 on:
   push:
@@ -18,5 +18,5 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Compile bot and tests
         run: python -m compileall -q bot tests scripts
-      - name: Run regression tests
-        run: python -m unittest discover -s tests -p 'test_speed_type_event.py' -v
+      # The retired Speed Type test module is no longer present.
+      # Keep syntax validation only; do not run or modify the retired feature.

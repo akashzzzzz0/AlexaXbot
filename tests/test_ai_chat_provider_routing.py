@@ -4,11 +4,24 @@ from unittest.mock import AsyncMock, patch
 from bot.services import ai_chat_provider
 
 
-class AlexaOwnAIOnlyTests(unittest.IsolatedAsyncioTestCase):
+class AlexaOwnAIFallbackTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         ai_chat_provider._provider_retry_after.clear()
         ai_chat_provider._provider_rate_limited_until.clear()
         ai_chat_provider._provider_events.clear()
+        # Isolate the tests from any real API keys in the CI environment.
+        for target, value in (
+            ("_cloudflare_account_id", ""),
+            ("_cloudflare_api_token", ""),
+            ("_gemini_api_key", ""),
+            ("_groq_api_keys", []),
+            ("_openai_api_key", ""),
+            ("_openrouter_api_key", ""),
+            ("_env", ""),
+        ):
+            patcher = patch.object(ai_chat_provider, target, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     async def test_uses_only_alexa_own_ai(self):
         own = AsyncMock(return_value="Alexa Own AI reply")
@@ -62,10 +75,10 @@ class AlexaOwnAIOnlyTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ai_chat_provider, "_openai_chat", external),
             patch.object(ai_chat_provider, "_openrouter_chat", external),
         ):
-            answer = await ai_chat_provider.ai_chat_completion(
-                [{"role": "user", "content": "Hi"}]
-            )
-        self.assertEqual(answer, "")
+            with self.assertRaises(ai_chat_provider.AIProvidersUnavailable):
+                await ai_chat_provider.ai_chat_completion(
+                    [{"role": "user", "content": "Hi"}]
+                )
         own.assert_not_awaited()
         external.assert_not_awaited()
 
@@ -78,10 +91,10 @@ class AlexaOwnAIOnlyTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ai_chat_provider, "_gemini_chat", external),
             patch.object(ai_chat_provider, "_groq_chat", external),
         ):
-            answer = await ai_chat_provider.ai_chat_completion(
-                [{"role": "user", "content": "Hello"}]
-            )
-        self.assertEqual(answer, "")
+            with self.assertRaises(ai_chat_provider.AIProvidersUnavailable):
+                await ai_chat_provider.ai_chat_completion(
+                    [{"role": "user", "content": "Hello"}]
+                )
         external.assert_not_awaited()
 
     async def test_no_provider_quota_events_are_emitted(self):
