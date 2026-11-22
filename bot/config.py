@@ -46,8 +46,6 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
     ANTHROPIC_MODEL: str = "claude-haiku-4-5-20251001"
-    ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
-    ANTHROPIC_MODEL: str = "claude-haiku-4-5-20251001"
 
     # Optional separately deployed Alexa OpenAI-compatible chat microservice.
     ALEXA_OWN_AI_URL: str = ""
