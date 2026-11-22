@@ -33,7 +33,19 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: str = ""
     OPENROUTER_MODEL: str = "openrouter/free"
 
-    # Available optional fallbacks; Anthropic remains last.\n    ANTHROPIC_API_KEY: str = ""
+    # SambaNova and Z.AI optional OpenAI-compatible chat fallbacks.
+    SAMBANOVA_API_KEY: str = ""
+    SAMBANOVA_BASE_URL: str = "https://api.sambanova.ai/v1"
+    SAMBANOVA_MODEL: str = "GLM-5.3"
+
+    ZAI_API_KEY: str = ""
+    ZAI_BASE_URL: str = "https://api.z.ai/api/paas/v4"
+    ZAI_MODEL: str = "glm-4.7-flash"
+
+    # Anthropic remains the last provider in the fallback chain.
+    ANTHROPIC_API_KEY: str = ""
+    ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
+    ANTHROPIC_MODEL: str = "claude-haiku-4-5-20251001"
     ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
     ANTHROPIC_MODEL: str = "claude-haiku-4-5-20251001"
 
