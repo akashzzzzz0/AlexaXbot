@@ -631,8 +631,36 @@ def _safe_provider_error(name: str, exc: Exception) -> str:
     return f"{name}:{type(exc).__name__}:{detail}"
 
 
+class AIProvidersUnavailable(RuntimeError):
+    """All configured chat providers are unavailable or waiting for quota reset."""
+
+
+def _provider_cooldown_seconds(name: str, exc: Exception) -> float:
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    headers = getattr(response, "headers", {}) or {}
+    details = str(getattr(response, "text", "") or str(exc)).lower()
+
+    quota_text = any(
+        word in details
+        for word in ("quota", "rate limit", "resource exhausted", "limit exceeded", "too many requests")
+    )
+    if status in {402, 429} or (status in {400, 403} and quota_text):
+        if name.startswith("groq_key_") and _is_groq_daily_token_quota_error(exc):
+            return _groq_daily_quota_cooldown(exc)
+        for header in ("retry-after", "x-ratelimit-reset", "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
+            delay = _parse_retry_delay(headers.get(header))
+            if delay is not None and delay > 0:
+                return delay
+        # Providers do not always expose their reset timestamp. Recheck hourly,
+        # rather than repeatedly spending requests while a quota is exhausted.
+        return 3600.0
+
+    return _PROVIDER_ERROR_COOLDOWN
+
+
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
-    """Try Cloudflare, Gemini, then Groq; preserve Alexa Own AI as a final legacy fallback."""
+    """Try only Cloudflare, Gemini, and Groq in order; stay silent if all are unavailable."""
     providers = []
 
     if _cloudflare_account_id() and _cloudflare_api_token():
@@ -642,22 +670,24 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         providers.append(("gemini", _gemini_chat))
 
     groq_keys = _groq_api_keys()
-    if groq_keys:
-        for index, api_key in enumerate(groq_keys, start=1):
-            providers.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
-
-    # Keep the separately configured Alexa Own AI service available as a
-    # final fallback so this provider-chain addition does not remove it.
-    if _own_ai_url():
-        providers.append(("alexa_own_ai", lambda *args, **kwargs: _own_ai_chat(*args, conversation_id=conversation_id, **kwargs)))
+    for index, api_key in enumerate(groq_keys, start=1):
+        providers.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
 
     if not providers:
-        print("Alexa chat unavailable: configure Cloudflare, Gemini, Groq, or Alexa Own AI environment variables")
-        return ""
+        raise AIProvidersUnavailable("no_chat_providers_configured")
+
+    now = time.monotonic()
+    available = [
+        (name, provider) for name, provider in providers
+        if _provider_retry_after.get(name, 0.0) <= now
+    ]
+    if not available:
+        raise AIProvidersUnavailable("all_chat_providers_waiting_for_quota_reset")
 
     loop = asyncio.get_running_loop()
     deadline = loop.time() + 55.0
-    for name, provider in providers:
+    failures = []
+    for name, provider in available:
         remaining = deadline - loop.time()
         if remaining <= 0:
             break
@@ -673,8 +703,19 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
                 timeout=min(14.0, remaining),
             )
             if isinstance(answer, str) and answer.strip():
+                _provider_retry_after.pop(name, None)
                 return answer.strip()
             raise RuntimeError("empty_provider_response")
         except Exception as exc:
+            cooldown = _provider_cooldown_seconds(name, exc)
+            retry_at = time.monotonic() + cooldown
+            _provider_retry_after[name] = retry_at
+            _provider_rate_limited_until[name] = retry_at
+            if name.startswith("groq_key_") and _is_groq_daily_token_quota_error(exc):
+                _mark_groq_keys_rate_limited(len(groq_keys), cooldown)
+            failures.append(_safe_provider_error(name, exc))
             print("Alexa chat provider failed:", _safe_provider_error(name, exc))
-    return ""
+
+    raise AIProvidersUnavailable(
+        "all_chat_providers_failed: " + "; ".join(failures)[:900]
+    )
