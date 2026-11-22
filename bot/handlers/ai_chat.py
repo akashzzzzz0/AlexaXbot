@@ -1055,13 +1055,12 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         answer = ""
     except Exception as exc:
         logger.exception(
-            "Unexpected Alexa AI chat failure for chat_id=%s; using local reply fallback",
+            "Unexpected Alexa AI chat failure for chat_id=%s; staying silent",
             message.chat.id,
         )
         answer = ""
 
-    # A direct call should never disappear just because the small offline engine
-    # could not classify the wording. Use a contextual clarification, not silence.
+    # If generation failed for any reason, do not invent a local/canned answer.
     if not answer and not provider_unavailable:
         return
 
