@@ -9,6 +9,19 @@ class AlexaOwnAIFallbackTests(unittest.IsolatedAsyncioTestCase):
         ai_chat_provider._provider_retry_after.clear()
         ai_chat_provider._provider_rate_limited_until.clear()
         ai_chat_provider._provider_events.clear()
+        # Isolate the tests from any real API keys in the CI environment.
+        for target, value in (
+            ("_cloudflare_account_id", ""),
+            ("_cloudflare_api_token", ""),
+            ("_gemini_api_key", ""),
+            ("_groq_api_keys", []),
+            ("_openai_api_key", ""),
+            ("_openrouter_api_key", ""),
+            ("_env", ""),
+        ):
+            patcher = patch.object(ai_chat_provider, target, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     async def test_uses_only_alexa_own_ai(self):
         own = AsyncMock(return_value="Alexa Own AI reply")
