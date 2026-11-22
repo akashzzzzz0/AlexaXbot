@@ -15,10 +15,21 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             "_cloudflare_chat", "_gemini_chat", "_groq_chat", "_openai_chat",
             "_together_chat", "_openrouter_chat", "_huggingface_chat",
             "_cohere_chat", "_fireworks_chat", "_deepseek_chat",
-            "_perplexity_chat", "_sambanova_chat", "_zai_chat", "_anthropic_chat",
+            "_perplexity_chat", "_sambanova_chat", "_zai_chat",
+            "ollama_chat", "_anthropic_chat",
         ]
-        providers = {name: AsyncMock(side_effect=RuntimeError("temporary failure")) for name in names}
-        providers["_anthropic_chat"].return_value = "Anthropic answer"
+        providers = {
+            name: AsyncMock(side_effect=RuntimeError("temporary failure"))
+            for name in names
+        }
+        entered = []
+
+        def fail_until_anthropic(*args, _name, **kwargs):
+            entered.append(_name)
+            if _name == "_anthropic_chat":
+                return "Anthropic answer"
+            raise RuntimeError("temporary failure")
+
         patches = [
             patch.object(ai, "_cloudflare_account_id", return_value="account"),
             patch.object(ai, "_cloudflare_api_token", return_value="token"),
@@ -26,6 +37,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ai, "_groq_api_keys", return_value=["groq"]),
             patch.object(ai, "_openai_api_key", return_value="openai"),
             patch.object(ai, "_openrouter_api_key", return_value="router"),
+            patch.object(ai, "get_ollama_api_key", return_value="ollama"),
             patch.object(ai, "_env", side_effect=lambda key, default="": {
                 "TOGETHER_API_KEY": "together", "HF_TOKEN": "hf",
                 "COHERE_API_KEY": "cohere", "FIREWORKS_API_KEY": "fireworks",
@@ -36,21 +48,20 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ai, "_own_ai_url", return_value=""),
         ]
         patches.extend(patch.object(ai, name, providers[name]) for name in names)
-        entered = []
         for item in patches:
             item.start()
         try:
             for name in names:
                 providers[name].side_effect = (
-                    lambda *args, _name=name, **kwargs: (
-                        entered.append(_name),
-                        (_ for _ in ()).throw(RuntimeError("failed")) if _name in names[:3] else "OpenAI answer",
-                    )[1]
+                    lambda *args, _name=name, **kwargs: fail_until_anthropic(
+                        *args, _name=_name, **kwargs
+                    )
                 )
             answer = await ai.ai_chat_completion([{"role": "user", "content": "Hi"}])
         finally:
             for item in reversed(patches):
                 item.stop()
+
         self.assertEqual(answer, "Anthropic answer")
         self.assertEqual(entered, names)
         self.assertTrue(all(providers[name].await_count == 1 for name in names))
@@ -63,6 +74,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ai, "_groq_api_keys", return_value=[]),
             patch.object(ai, "_openai_api_key", return_value=""),
             patch.object(ai, "_openrouter_api_key", return_value=""),
+            patch.object(ai, "get_ollama_api_key", return_value=""),
             patch.object(ai, "_env", return_value=""),
             patch.object(ai, "_own_ai_url", return_value=""),
         ):
