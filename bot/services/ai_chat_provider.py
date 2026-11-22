@@ -897,16 +897,20 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     if not available:
         raise AIProvidersUnavailable("all_chat_providers_waiting_for_quota_reset")
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + 110.0
+    # Bound each provider attempt so one slow endpoint cannot prevent later
+    # configured providers (including Anthropic) from being tried.
+    chain_deadline = 180.0
+    standard_provider_timeout = 10.0
+    ollama_provider_timeout = 15.0
+    deadline = loop.time() + chain_deadline
     failures = []
     for name, provider in available:
         remaining = deadline - loop.time()
         if remaining <= 0:
+            failures.append("provider_chain_deadline_reached")
             break
         try:
-            # Ollama Cloud can need longer than the short HTTP providers; its
-            # own client timeout is 60 seconds, so do not cut it off at 10s.
-            provider_timeout = 60.0 if name == "ollama" else 10.0
+            provider_timeout = ollama_provider_timeout if name == "ollama" else standard_provider_timeout
             answer = await asyncio.wait_for(
                 provider(messages, system=system, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode),
                 timeout=min(provider_timeout, remaining),
