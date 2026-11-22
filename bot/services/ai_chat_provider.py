@@ -648,7 +648,7 @@ async def _cohere_chat(messages, *, system="", temperature=0.7, max_tokens=500, 
         role = {"assistant": "assistant", "model": "assistant", "user": "user"}.get(role)
         value = str(item.get("content", item.get("text", ""))).strip()
         if role and value:
-            chat_messages.append({"role": role, "content": [{"type": "text", "text": value}]})
+            chat_messages.append({"role": role, "content": value})
     payload = {
         "model": _env("COHERE_MODEL", "command-a-03-2025"),
         "messages": chat_messages,
