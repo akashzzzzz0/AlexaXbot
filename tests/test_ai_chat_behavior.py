@@ -358,8 +358,8 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ai_chat._history_loaded.add(key)
         with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock(return_value="")):
             asyncio.run(ai_chat._process_alexa_ai_chat(message))
-        message.reply.assert_awaited_once()
-        self.assertIn("sun rahi hoon", message.reply.await_args.args[0].casefold())
+        # Empty provider output is not replaced with a canned/local answer.
+        message.reply.assert_not_awaited()
         ai_chat._history_loaded.discard(key)
 
 class AlexaChatHistoryWindowTests(unittest.TestCase):
