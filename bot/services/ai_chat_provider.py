@@ -904,9 +904,12 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         if remaining <= 0:
             break
         try:
+            # Ollama Cloud can need longer than the short HTTP providers; its
+            # own client timeout is 60 seconds, so do not cut it off at 10s.
+            provider_timeout = 60.0 if name == "ollama" else 10.0
             answer = await asyncio.wait_for(
                 provider(messages, system=system, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode),
-                timeout=min(10.0, remaining),
+                timeout=min(provider_timeout, remaining),
             )
             if isinstance(answer, str) and answer.strip():
                 _provider_retry_after.pop(name, None)
