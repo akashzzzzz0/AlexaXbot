@@ -162,7 +162,7 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
     model = (
         getattr(settings, "CLOUDFLARE_AI_MODEL", "")
         or os.getenv("CLOUDFLARE_AI_MODEL", "")
-        or "@cf/meta/llama-3.1-8b-instruct"
+        or "@cf/google/gemma-4-26b-a4b-it"
     ).strip()
     payload = {
         "messages": chat_messages,
