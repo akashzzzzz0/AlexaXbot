@@ -1145,8 +1145,8 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         _last_alexa_reply_at[key] = replied_at
         if directly_addressed:
             _active_conversations.add(key)
-        # Any Alexa reply starts the one-minute group cooldown. A direct
-        # mention/name call can still bypass it without affecting other groups.
+        # Any Alexa reply starts the one-hour group greeting cooldown.
+        # Explicit direct calls still bypass greeting-only pacing.
         _smart_reply_last_check[message.chat.id] = replied_at
     asyncio.create_task(_maybe_send_sticker(message, text))
 
