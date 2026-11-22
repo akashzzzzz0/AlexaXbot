@@ -31,7 +31,7 @@ class Settings(BaseSettings):
 
     # Optional OpenRouter fallback; credentials remain runtime-only.
     OPENROUTER_API_KEY: str = ""
-    OPENROUTER_MODEL: str = "openrouter/auto"
+    OPENROUTER_MODEL: str = "openrouter/free"
 
     # Additional sequential fallback providers (keys are runtime-only).
     TOGETHER_API_KEY: str = ""
@@ -44,7 +44,7 @@ class Settings(BaseSettings):
 
     COHERE_API_KEY: str = ""
     COHERE_BASE_URL: str = "https://api.cohere.com/v2"
-    COHERE_MODEL: str = "command-a-03-2025"
+    COHERE_MODEL: str = "command-a-plus-05-2026"
 
     FIREWORKS_API_KEY: str = ""
     FIREWORKS_BASE_URL: str = "https://api.fireworks.ai/inference/v1"
