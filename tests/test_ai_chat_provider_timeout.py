@@ -17,8 +17,8 @@ class AlexaOwnAITimeoutTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ai_chat_provider, "_openai_chat", external),
             patch.object(ai_chat_provider, "_openrouter_chat", external),
         ):
-            answer = await ai_chat_provider.ai_chat_completion([{"role": "user", "content": "Hi"}])
-        self.assertEqual(answer, "")
+            with self.assertRaises(ai_chat_provider.AIProvidersUnavailable):
+                await ai_chat_provider.ai_chat_completion([{"role": "user", "content": "Hi"}])
         own.assert_awaited_once()
         external.assert_not_awaited()
 
