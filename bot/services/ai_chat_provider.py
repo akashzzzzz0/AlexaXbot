@@ -614,6 +614,22 @@ async def _huggingface_chat(messages, **kwargs):
     )
 
 
+async def _sambanova_chat(messages, **kwargs):
+    return await _openai_compatible_chat(
+        "sambanova", _env("SAMBANOVA_BASE_URL", "https://api.sambanova.ai/v1"),
+        _env("SAMBANOVA_API_KEY"), _env("SAMBANOVA_MODEL", "GLM-5.3"),
+        messages, **kwargs,
+    )
+
+
+async def _zai_chat(messages, **kwargs):
+    return await _openai_compatible_chat(
+        "zai", _env("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4"),
+        _env("ZAI_API_KEY"), _env("ZAI_MODEL", "glm-4.7-flash"),
+        messages, **kwargs,
+    )
+
+
 async def _fireworks_chat(messages, **kwargs):
     return await _openai_compatible_chat(
         "fireworks", _env("FIREWORKS_BASE_URL", "https://api.fireworks.ai/inference/v1"),
@@ -850,12 +866,16 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         providers.append(("openrouter", _openrouter_chat))
     if _env("HF_TOKEN"):
         providers.append(("huggingface", _huggingface_chat))
-    # Anthropic is intentionally the last external provider.
-    if _env("ANTHROPIC_API_KEY"):
-        providers.append(("anthropic", _anthropic_chat))
-    # Keep the existing Alexa-owned AI as an additional final safety net.
+    if _env("SAMBANOVA_API_KEY"):
+        providers.append(("sambanova", _sambanova_chat))
+    if _env("ZAI_API_KEY"):
+        providers.append(("zai", _zai_chat))
+    # Keep Alexa Own AI as an optional fallback before the final external provider.
     if _own_ai_url():
         providers.append(("alexa_own_ai", lambda *args, **kwargs: _own_ai_chat(*args, conversation_id=conversation_id, **kwargs)))
+    # Anthropic is intentionally the final provider in the complete chain.
+    if _env("ANTHROPIC_API_KEY"):
+        providers.append(("anthropic", _anthropic_chat))
 
     if not providers:
         raise AIProvidersUnavailable("no_chat_providers_configured")
