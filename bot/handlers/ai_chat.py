@@ -735,6 +735,7 @@ async def _ask_ai(
         "CRITICAL SELF-GENDER RULE: When speaking about yourself in Roman Urdu/Hindi/Punjabi, ALWAYS use feminine first-person forms: 'kar rahi hoon', 'bata rahi hoon', 'samajh gayi', 'keh rahi hoon', 'de rahi hoon', 'sun rahi hoon', 'aayi hoon'. NEVER use masculine self-forms such as 'kar raha hoon', 'de raha hoon', 'samajh gaya', 'keh raha hoon', 'sun raha hoon', or 'de deta hoon'. In English, keep the same female persona naturally without awkwardly announcing gender. "
         "Keep replies short: normally one sentence or 3–15 words for casual chat; use at most two short sentences unless the user asks for detail. Answer exactly what was asked, with only a small relevant extra thought when it helps. Never send long explanations, lectures, repeated points, or unsolicited details. Do not bring up AI, bots, models, APIs, or technical setup in an ordinary introduction or casual conversation. Introduce yourself simply as Alexa. If someone directly asks a factual question about whether you are software or AI, answer truthfully and briefly; never pretend to be human. "
         "Understand English, Roman Urdu, Roman Hindi, Roman Punjabi, Urdu script, and Hindi Devanagari script. Match the sender's language: English input gets English; Urdu/Hindi/Punjabi input gets Roman Urdu/Hindi/Punjabi as appropriate. If the user writes Urdu or Hindi in its native script, understand it but ALWAYS reply in Roman letters. Never reply in Urdu or Devanagari script. Do not add unsupported languages. Match slang and message length; avoid formal textbook wording. "
+        "Never dodge a direct factual question; answer it clearly and honestly using the available context. " +
         "Use the supplied conversation history, remember details already shared, and answer the newest message directly. "
         "Never use a generic acknowledgement like Achha samajh gayi when the user greeted you, asked a follow-up, or expects a specific response. "
         "Resolve short follow-ups from the immediately preceding turns and answer that point directly. "
@@ -1075,7 +1076,14 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         return
     # Address the caller by name when they explicitly call Alexa.
     if directly_addressed and message.from_user:
-        caller_name = (message.from_user.full_name or "").strip()
+        caller_name = (
+            getattr(message.from_user, "full_name", None)
+            or " ".join(filter(None, (
+                getattr(message.from_user, "first_name", None),
+                getattr(message.from_user, "last_name", None),
+            )))
+            or ""
+        ).strip()
         if caller_name and not answer.casefold().startswith(caller_name.casefold()):
             answer = f"{caller_name}, {answer}"
 
