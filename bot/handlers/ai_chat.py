@@ -40,7 +40,7 @@ _history_loaded = set()
 def _alexa_sender_and_time_context(message: Message) -> str:
     """Provide the Telegram sender name and Alexa's Mumbai-local clock to the AI."""
     user = getattr(message, "from_user", None)
-    sender_name = str(getattr(user, "full_name", "") or "").replace("\\n", " ").strip()
+    sender_name = str(getattr(user, "full_name", "") or "").replace("\n", " ").strip()
     if not sender_name:
         sender_name = str(getattr(user, "username", "") or "").strip()
     sender_name = sender_name[:80] or "Member"
@@ -61,7 +61,7 @@ def _alexa_sender_and_time_context(message: Message) -> str:
     return (
         f"[Telegram sender display name: {sender_name}. This is the person speaking now; "
         "use their name naturally in greetings and when it fits, but do not force it into every reply. "
-        "Do not invent or guess their name.]\\n"
+        "Do not invent or guess their name.]\n"
         f"[Alexa character local clock: Mumbai, India (IST, Asia/Kolkata). "
         f"Current date: {now.strftime('%A, %d %B %Y')}. "
         f"Current time: {now.strftime('%I:%M %p')} IST. Time of day: {day_period}. "
