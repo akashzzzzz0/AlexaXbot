@@ -861,11 +861,21 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         providers.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
     if _openai_api_key():
         providers.append(("openai", _openai_chat))
-    # Only providers whose API keys are currently available are enabled.
+    # Enable each optional provider only when its own API key is configured.
+    if _env("TOGETHER_API_KEY"):
+        providers.append(("together", _together_chat))
     if _openrouter_api_key():
         providers.append(("openrouter", _openrouter_chat))
     if _env("HF_TOKEN"):
         providers.append(("huggingface", _huggingface_chat))
+    if _env("COHERE_API_KEY"):
+        providers.append(("cohere", _cohere_chat))
+    if _env("FIREWORKS_API_KEY"):
+        providers.append(("fireworks", _fireworks_chat))
+    if _env("DEEPSEEK_API_KEY"):
+        providers.append(("deepseek", _deepseek_chat))
+    if _env("PERPLEXITY_API_KEY"):
+        providers.append(("perplexity", _perplexity_chat))
     if _env("SAMBANOVA_API_KEY"):
         providers.append(("sambanova", _sambanova_chat))
     if _env("ZAI_API_KEY"):
