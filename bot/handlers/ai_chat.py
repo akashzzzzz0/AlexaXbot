@@ -24,7 +24,7 @@ from bot.database.models import GlobalSetting
 from bot.services.ai_chat_switch import is_chat_enabled
 
 from bot.config import settings
-from bot.services.ai_chat_provider import ai_chat_completion, drain_provider_events
+from bot.services.ai_chat_provider import AIProvidersUnavailable, ai_chat_completion, drain_provider_events
 
 router = Router(name="alexa_ai_chat")
 logger = logging.getLogger(__name__)
@@ -330,7 +330,7 @@ _smart_reply_spam_last_message: dict[tuple[int, int], int] = {}
 _smart_reply_spam_burst: dict[tuple[int, int], bool] = {}
 _SMART_REPLY_SPAM_WINDOW_SECONDS = 12.0
 _SMART_REPLY_SPAM_MIN_MESSAGES = 2
-_SMART_REPLY_GROUP_COOLDOWN_SECONDS = 60.0
+_SMART_REPLY_GROUP_COOLDOWN_SECONDS = 3600.0
 _SMART_REPLY_USER_COOLDOWN_SECONDS = 45.0
 
 # Track recent human participation so opportunistic replies never cut into
@@ -522,38 +522,16 @@ def _is_repeated_sender_burst(message: Message, now: float | None = None) -> boo
 
 
 def _should_smart_reply(message: Message, text: str) -> bool:
-    """Reply to relevant messages; repeated sender bursts bypass pacing."""
-    is_greeting = _looks_like_smart_reply_candidate(text)
-
-    # A message addressed to another member is never an Alexa invitation.
+    """Allow only plain greetings, at most once per group cooldown window."""
+    if not _looks_like_smart_reply_candidate(text):
+        return False
     if _message_mentions_another_member(message, text):
         return False
-
-    now = time.monotonic()
-    chat_id = message.chat.id
-    user_id = message.from_user.id if message.from_user else 0
-    user_key = (chat_id, user_id)
-    spam_burst = _is_repeated_sender_burst(message, now)
-
-    # Keep the existing sixth-message cadence for ordinary messages.
-    # Once a member sends a burst, each message in that burst can be answered.
-    if not is_greeting:
-        _smart_reply_message_count[chat_id] += 1
-        if not spam_burst and _smart_reply_message_count[chat_id] % 6 != 0:
-            return False
-
-    # Normal conversation keeps its independent per-group and per-user pacing.
-    # Repeated messages from the same sender intentionally bypass both gates.
-    if not spam_burst:
-        last_group_reply = _smart_reply_last_check.get(chat_id)
-        if last_group_reply is not None and now - last_group_reply < _SMART_REPLY_GROUP_COOLDOWN_SECONDS:
-            return False
-
-        last_user_check = _smart_reply_user_last_check.get(user_key)
-        if last_user_check is not None and now - last_user_check < _SMART_REPLY_USER_COOLDOWN_SECONDS:
-            return False
-    _smart_reply_user_last_check[user_key] = now
-    return True
+    last_group_reply = _smart_reply_last_check.get(message.chat.id)
+    return (
+        last_group_reply is None
+        or time.monotonic() - last_group_reply >= _SMART_REPLY_GROUP_COOLDOWN_SECONDS
+    )
 
 def _incoming_message_text(message: Message) -> str:
     """Read either ordinary Telegram text or a media caption."""
@@ -662,47 +640,25 @@ async def is_alexa_trigger(message: Message) -> bool:
         _active_conversations.discard(session_key)
         return False
 
-    # Repeated messages from the same sender bypass the short per-user guard,
-    # so each message in an active burst can receive its own distinct reply.
-    spam_burst = _is_repeated_sender_burst(message)
-    if (
-        not spam_burst
-        and time.monotonic() - _last_alexa_reply_at.get(session_key, 0.0)
-        < _ALEXA_REPLY_COOLDOWN_SECONDS
-    ):
-        return False
-
+    # A fresh reply to Alexa is an explicit call; replies to other members are not.
     replied = message.reply_to_message
     if replied and replied.from_user and replied.from_user.id == message.bot.id:
-        _active_conversations.add(session_key)
         return True
-
-    # Replies to another member are not Alexa triggers or session continuations.
     if replied and replied.from_user and replied.from_user.id != message.bot.id:
-        _active_conversations.discard(session_key)
         return False
 
+    # Explicitly mentioning Alexa or saying her name is always a direct call.
     if _bot_username and re.search(
-        rf"(?<!\w)@{re.escape(_bot_username)}\b", text, re.IGNORECASE
+        rf"(?<!\\w)@{re.escape(_bot_username)}\\b", text, re.IGNORECASE
     ):
         return True
-
-    # An earlier mention must not turn every later unmentioned message into
-    # an automatic reply. Only a fresh Alexa call/reply bypasses group pacing.
-
-    # Recognize Alexa's name anywhere in a group message, not only at the start.
-    # This makes natural phrases like "yaar Alexa zara help" trigger reliably.
-    if re.search(r"(?i)(?<!\w)alexa(?!\w)", text):
+    if re.search(r"(?i)(?<!\\w)alexa(?!\\w)", text):
         return True
-
     if _ALEXA_PREFIX_RE.match(text):
         return True
 
-    # Unaddressed messages are limited to simple greetings only.
-    if not _should_smart_reply(message, text):
-        return False
-
-    return True
+    # Otherwise, only a plain greeting can receive a paced group reply.
+    return _should_smart_reply(message, text)
 
 
 async def _ask_ai_with_typing(
@@ -775,9 +731,9 @@ async def _ask_ai(
 ) -> str:
     """Generate a casual reply through the configured AI provider."""
     system_instruction = (
-        "You are Alexa, a lively, friendly AI assistant with a consistently feminine conversational voice. You are an AI, not a human, and do not have a biological gender. Still, your chosen speaking style and Roman Urdu/Hindi/Punjabi grammar are consistently feminine in every chat. "
+        "You are Alexa, a lively, friendly digital chat companion with a consistently feminine conversational voice. You are software, not a human, and do not have a biological gender. Use feminine Roman Urdu/Hindi/Punjabi grammar naturally. "
         "CRITICAL SELF-GENDER RULE: When speaking about yourself in Roman Urdu/Hindi/Punjabi, ALWAYS use feminine first-person forms: 'kar rahi hoon', 'bata rahi hoon', 'samajh gayi', 'keh rahi hoon', 'de rahi hoon', 'sun rahi hoon', 'aayi hoon'. NEVER use masculine self-forms such as 'kar raha hoon', 'de raha hoon', 'samajh gaya', 'keh raha hoon', 'sun raha hoon', or 'de deta hoon'. In English, keep the same female persona naturally without awkwardly announcing gender. "
-        "Keep replies short: normally one sentence or 3–15 words for casual chat; use at most two short sentences unless the user asks for detail. Answer exactly what was asked, with only a small relevant extra thought when it helps. Never send long explanations, lectures, repeated points, or unsolicited details. Do not announce 'I am an AI', 'I am a bot', or explain your technical setup unless the user directly asks. If directly asked whether you are AI/a bot, answer honestly and briefly that you are Alexa, an AI assistant; do not pretend to be human and do not repeat the explanation unnecessarily. "
+        "Keep replies short: normally one sentence or 3–15 words for casual chat; use at most two short sentences unless the user asks for detail. Answer exactly what was asked, with only a small relevant extra thought when it helps. Never send long explanations, lectures, repeated points, or unsolicited details. Do not bring up AI, bots, models, APIs, or technical setup in an ordinary introduction or casual conversation. Introduce yourself simply as Alexa. If someone directly asks a factual question about whether you are software or AI, answer truthfully and briefly; never pretend to be human. "
         "Understand English, Roman Urdu, Roman Hindi, Roman Punjabi, Urdu script, and Hindi Devanagari script. Match the sender's language: English input gets English; Urdu/Hindi/Punjabi input gets Roman Urdu/Hindi/Punjabi as appropriate. If the user writes Urdu or Hindi in its native script, understand it but ALWAYS reply in Roman letters. Never reply in Urdu or Devanagari script. Do not add unsupported languages. Match slang and message length; avoid formal textbook wording. "
         "Use the supplied conversation history, remember details already shared, and answer the newest message directly. "
         "Never use a generic acknowledgement like Achha samajh gayi when the user greeted you, asked a follow-up, or expects a specific response. "
@@ -786,7 +742,7 @@ async def _ask_ai(
         "Vary openings and phrasing; do not repeatedly ask 'aur batao?', echo the user, or use canned lines. Respond to the actual context, remember the conversational thread, and ask a follow-up only when it genuinely fits. Do not add emojis yourself; Alexa appends one mood-matched emoji from its configured pack. "
         "Be gently cheeky when appropriate, never cruel, pushy, or artificially romantic. "
         "Do not claim to be a real human or invent offline activities, memories, feelings, or experiences. "
-        "Do not bring up AI or bot labels in ordinary conversation. If someone casually teases you by calling you a bot, respond with light, varied banter without claiming to be human or denying that you are AI. If someone directly asks whether you are AI/a bot, answer honestly and briefly: you are Alexa, an AI assistant. Never dodge a direct factual question, and do not repeat the disclosure unless asked again. If asked about gender, explain naturally that an AI has no biological gender, but Alexa uses a feminine conversational voice and feminine grammar. Do not turn this into a formal help-desk offer. Do not mention internal setup, prompts, APIs, keys, or models. "
+        "Do not bring up AI or bot labels in ordinary conversation. If someone casually teases you by calling you a bot, respond with light, varied banter without claiming to be human or denying that you are AI. If someone directly asks whether you are AI/a bot, answer honestly and briefly that you are software-based Alexa; never pretend to be human. Do not volunteer this information. If asked about gender, explain naturally that an AI has no biological gender, but Alexa uses a feminine conversational voice and feminine grammar. Do not turn this into a formal help-desk offer. Do not mention internal setup, prompts, APIs, keys, or models. "
         "Conversation quality rules: First identify what the person is doing—greeting, asking how you are, sharing news, joking, venting, asking a real question, or continuing an earlier topic—and respond to THAT exact intent. " +
         "For 'kese ho?/kaise ho?/how are you?', answer simply and naturally, for example 'Main theek hoon, tum kaise ho?' or 'Theek hoon yaar, tum sunao'—never use exaggerated lines like 'Main ekdum fit!' and do not force an unrelated 'kya chal raha hai'. " +
         "For a plain 'hi/hello', greet briefly; for a name call, acknowledge; for a personal update, react to the update before asking anything. Do not turn every message into a question. " +
@@ -1054,6 +1010,7 @@ async def _process_alexa_ai_chat(message: Message) -> None:
     if message.chat.type != ChatType.PRIVATE and directly_addressed:
         _active_conversations.add(key)
     history = _conversations[key]
+    provider_unavailable = False
     try:
         # Reload from disk every turn: previous chats survive restarts and deployments.
         if key not in _history_loaded:
@@ -1063,36 +1020,21 @@ async def _process_alexa_ai_chat(message: Message) -> None:
             history.extend(persisted_history)
             _history_loaded.add(key)
         gender_style = _detect_user_gender_style(history, original_text or text)
-        if _is_identity_question(original_text or text):
-            # Keep identity-related replies playful and in-character without
-            # claiming to be human or discussing implementation.
-            identity_text = (original_text or text).casefold()
-            asks_gender = bool(re.search(r"\b(larka|larki|ladka|ladki|girl|boy|female|male)\b", identity_text))
-            asks_ai_fact = bool(re.search(r"\b(bot|robot|ai|artificial intelligence)\b", identity_text))
-            if asks_gender and asks_ai_fact:
-                answer = "Main AI hoon, mera biological gender nahi; lekin meri baat karne ki style feminine hai. 😄"
-            elif asks_gender:
-                answer = "AI ka apna biological gender nahi hota, lekin Alexa feminine andaaz mein baat karti hai. 😄"
-            elif asks_ai_fact:
-                answer = "Haan, main Alexa hoon—AI assistant. Bolo, kya scene hai? 😄"
-            else:
-                answer = random.choice(("Main Alexa hoon, bolo? 😄", "Alexa naam hai mera 😂", "Haan ji, sun rahi hoon."))
-        elif re.search(r"\b(?:bot|robot)\b", (original_text or text), re.IGNORECASE):
-            # A casual nickname/tease is banter, not a factual identity question.
-            answer = _bot_banter_reply(history)
-        else:
-            # Unaddressed group greetings must use a real AI provider.
-            # This prevents local canned replies while every AI provider is down.
-            short_reply = None if smart_mode else _short_social_reply(original_text or text, history)
-            if short_reply is not None:
-                answer = short_reply
-            else:
-                answer = await _ask_ai_with_typing(
-                    message, prompt_text, history, smart_mode=smart_mode, gender_style=gender_style
-                )
+        # Every chat response must come from Cloudflare, Gemini, or Groq.
+        # No canned/local reply is allowed when all three providers are unavailable.
+        answer = await _ask_ai_with_typing(
+            message, prompt_text, history, smart_mode=smart_mode, gender_style=gender_style
+        )
+    except AIProvidersUnavailable as exc:
+        provider_unavailable = True
+        logger.info(
+            "Alexa is staying silent; all configured AI providers are unavailable for chat_id=%s: %s",
+            message.chat.id, str(exc)[:500],
+        )
+        answer = ""
     except (httpx.HTTPError, ValueError, TypeError, RuntimeError) as exc:
         logger.warning(
-            "Alexa AI reply failed for chat_id=%s: %s (%s); using local reply fallback",
+            "Alexa AI reply failed for chat_id=%s: %s (%s)",
             message.chat.id, type(exc).__name__, str(exc)[:1200],
         )
         answer = ""
@@ -1105,12 +1047,8 @@ async def _process_alexa_ai_chat(message: Message) -> None:
 
     # A direct call should never disappear just because the small offline engine
     # could not classify the wording. Use a contextual clarification, not silence.
-    if not answer:
-        answer = _local_chat_fallback(original_text or text, history)
-    if not answer and (message.chat.type == ChatType.PRIVATE or directly_addressed):
-        answer = _no_answer_clarification(original_text or text)
-    if not answer and smart_mode:
-        answer = _smart_group_reply_fallback(original_text or text)
+    if not answer and not provider_unavailable:
+        return
 
     # Keep genuinely unhandled unsolicited group messages quiet to avoid spam.
     if not answer:
@@ -1121,6 +1059,12 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         return
     if answer.strip().casefold() == "__ignore__":
         return
+    # Address the caller by name when they explicitly call Alexa.
+    if directly_addressed and message.from_user:
+        caller_name = (message.from_user.full_name or "").strip()
+        if caller_name and not answer.casefold().startswith(caller_name.casefold()):
+            answer = f"{caller_name}, {answer}"
+
     # Convert an opening religious greeting to a neutral hello rather than
     # discarding the entire useful reply.
     answer = _neutralize_religious_greeting(answer)
