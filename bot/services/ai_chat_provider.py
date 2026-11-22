@@ -880,6 +880,9 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         providers.append(("sambanova", _sambanova_chat))
     if _env("ZAI_API_KEY"):
         providers.append(("zai", _zai_chat))
+    # Ollama Cloud/local uses the existing shared /api/chat client.
+    if get_ollama_api_key():
+        providers.append(("ollama", ollama_chat))
     # Keep Alexa Own AI as an optional fallback before the final external provider.
     if _own_ai_url():
         providers.append(("alexa_own_ai", lambda *args, **kwargs: _own_ai_chat(*args, conversation_id=conversation_id, **kwargs)))
