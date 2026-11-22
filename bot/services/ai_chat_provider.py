@@ -129,6 +129,93 @@ def _groq_rate_limit_cooldown(exc: Exception) -> float:
     return _PROVIDER_429_COOLDOWN
 
 
+def _cloudflare_account_id() -> str:
+    return (getattr(settings, "CLOUDFLARE_ACCOUNT_ID", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID", "")).strip()
+
+
+def _cloudflare_api_token() -> str:
+    return (getattr(settings, "CLOUDFLARE_API_TOKEN", "") or os.getenv("CLOUDFLARE_API_TOKEN", "")).strip()
+
+
+async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False) -> str:
+    """Call Cloudflare Workers AI using the account-scoped REST API."""
+    account_id = _cloudflare_account_id()
+    api_token = _cloudflare_api_token()
+    if not account_id or not api_token:
+        raise RuntimeError("cloudflare_not_configured")
+
+    chat_messages = []
+    if system.strip():
+        chat_messages.append({"role": "system", "content": system.strip()})
+    for item in messages:
+        role = str(item.get("role", "user"))
+        if role == "model":
+            role = "assistant"
+        if role not in {"system", "user", "assistant"}:
+            continue
+        content = str(item.get("content", item.get("text", ""))).strip()
+        if content:
+            chat_messages.append({"role": role, "content": content})
+    if not chat_messages:
+        raise ValueError("empty_prompt")
+
+    model = (
+        getattr(settings, "CLOUDFLARE_AI_MODEL", "")
+        or os.getenv("CLOUDFLARE_AI_MODEL", "")
+        or "@cf/meta/llama-3.1-8b-instruct"
+    ).strip()
+    payload = {
+        "messages": chat_messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+
+    endpoint = (
+        "https://api.cloudflare.com/client/v4/accounts/"
+        + account_id
+        + "/ai/run/"
+        + model
+    )
+    timeout = httpx.Timeout(14.0, connect=5.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.post(
+            endpoint,
+            json=payload,
+            headers={
+                "Authorization": "Bearer " + api_token,
+                "Content-Type": "application/json",
+            },
+        )
+        if response.status_code >= 400:
+            try:
+                data = response.json()
+                detail = data.get("errors") or data.get("error") or response.text[:300]
+            except (ValueError, AttributeError):
+                detail = response.text[:300]
+            raise httpx.HTTPStatusError(
+                "Cloudflare Workers AI HTTP "
+                + str(response.status_code)
+                + ": "
+                + str(detail)[:220],
+                request=response.request,
+                response=response,
+            )
+        data = response.json()
+
+    result = data.get("result") or {}
+    choices = result.get("choices") or []
+    choice_text = (
+        (choices[0].get("message") or {}).get("content")
+        if choices else ""
+    )
+    answer = str(result.get("response") or choice_text or "").strip()
+    if not answer:
+        raise RuntimeError("cloudflare_empty_response")
+    return answer
+
+
 def _gemini_api_key() -> str:
     return get_gemini_api_key()
 
@@ -545,23 +632,49 @@ def _safe_provider_error(name: str, exc: Exception) -> str:
 
 
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
-    """Use Alexa Own AI only. No Gemini, Groq, or third-party provider fallback."""
-    if not _own_ai_url():
-        print("Alexa Own AI unavailable: ALEXA_OWN_AI_URL is not configured")
+    """Try Cloudflare, Gemini, then Groq; preserve Alexa Own AI as a final legacy fallback."""
+    providers = []
+
+    if _cloudflare_account_id() and _cloudflare_api_token():
+        providers.append(("cloudflare", _cloudflare_chat))
+
+    if _gemini_api_key():
+        providers.append(("gemini", _gemini_chat))
+
+    groq_keys = _groq_api_keys()
+    if groq_keys:
+        for index, api_key in enumerate(groq_keys, start=1):
+            providers.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
+
+    # Keep the separately configured Alexa Own AI service available as a
+    # final fallback so this provider-chain addition does not remove it.
+    if _own_ai_url():
+        providers.append(("alexa_own_ai", lambda *args, **kwargs: _own_ai_chat(*args, conversation_id=conversation_id, **kwargs)))
+
+    if not providers:
+        print("Alexa chat unavailable: configure Cloudflare, Gemini, Groq, or Alexa Own AI environment variables")
         return ""
-    try:
-        answer = await asyncio.wait_for(
-            _own_ai_chat(
-                messages,
-                system=system,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                json_mode=json_mode,
-                conversation_id=conversation_id,
-            ),
-            timeout=float(os.getenv("ALEXA_OWN_AI_TIMEOUT", "270")) + 15.0,
-        )
-        return answer.strip() if isinstance(answer, str) else ""
-    except Exception as exc:
-        print("Alexa Own AI request failed:", _safe_provider_error("alexa_own_ai", exc))
-        return ""
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 55.0
+    for name, provider in providers:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            break
+        try:
+            answer = await asyncio.wait_for(
+                provider(
+                    messages,
+                    system=system,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    json_mode=json_mode,
+                ),
+                timeout=min(14.0, remaining),
+            )
+            if isinstance(answer, str) and answer.strip():
+                return answer.strip()
+            raise RuntimeError("empty_provider_response")
+        except Exception as exc:
+            print("Alexa chat provider failed:", _safe_provider_error(name, exc))
+    return ""
