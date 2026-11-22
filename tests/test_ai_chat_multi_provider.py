@@ -41,8 +41,10 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         try:
             for name in names:
                 providers[name].side_effect = (
-                    lambda *args, _name=name, **kwargs: (entered.append(_name), (_ for _ in ()).throw(RuntimeError("failed")))[1]
-                    if _name in names[:3] else "OpenAI answer"
+                    lambda *args, _name=name, **kwargs: (
+                        entered.append(_name),
+                        (_ for _ in ()).throw(RuntimeError("failed")) if _name in names[:3] else "OpenAI answer",
+                    )[1]
                 )
             answer = await ai.ai_chat_completion([{"role": "user", "content": "Hi"}])
         finally:
