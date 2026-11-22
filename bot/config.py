@@ -33,6 +33,35 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: str = ""
     OPENROUTER_MODEL: str = "openrouter/auto"
 
+    # Additional sequential fallback providers (keys are runtime-only).
+    TOGETHER_API_KEY: str = ""
+    TOGETHER_BASE_URL: str = "https://api.together.xyz/v1"
+    TOGETHER_MODEL: str = "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+
+    HF_TOKEN: str = ""
+    HF_BASE_URL: str = "https://router.huggingface.co/v1"
+    HF_MODEL: str = "Qwen/Qwen2.5-72B-Instruct"
+
+    COHERE_API_KEY: str = ""
+    COHERE_BASE_URL: str = "https://api.cohere.com/v2"
+    COHERE_MODEL: str = "command-a-03-2025"
+
+    FIREWORKS_API_KEY: str = ""
+    FIREWORKS_BASE_URL: str = "https://api.fireworks.ai/inference/v1"
+    FIREWORKS_MODEL: str = "accounts/fireworks/models/llama-v3p3-70b-instruct"
+
+    DEEPSEEK_API_KEY: str = ""
+    DEEPSEEK_BASE_URL: str = "https://api.deepseek.com"
+    DEEPSEEK_MODEL: str = "deepseek-chat"
+
+    PERPLEXITY_API_KEY: str = ""
+    PERPLEXITY_BASE_URL: str = "https://api.perplexity.ai"
+    PERPLEXITY_MODEL: str = "sonar"
+
+    ANTHROPIC_API_KEY: str = ""
+    ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
+    ANTHROPIC_MODEL: str = "claude-3-5-haiku-latest"
+
     # Optional separately deployed Alexa OpenAI-compatible chat microservice.
     ALEXA_OWN_AI_URL: str = ""
     ALEXA_OWN_AI_API_KEY: str = ""
