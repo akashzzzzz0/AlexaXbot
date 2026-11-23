@@ -55,19 +55,15 @@ def _alexa_sender_and_time_context(message: Message) -> str:
         day_period = "evening"
     else:
         day_period = "night"
-    minutes_today = hour * 60 + now.minute
-    elapsed_hours, elapsed_minutes = divmod(minutes_today, 60)
-    remaining_hours, remaining_minutes = divmod(24 * 60 - minutes_today, 60)
     return (
         f"[Telegram sender display name: {sender_name}. This is the person speaking now; "
         "use their name naturally in greetings and when it fits, but do not force it into every reply. "
-        "Do not invent or guess their name.]\n"
+        "Do not invent or guess their name.]\\n"
         f"[Alexa character local clock: Mumbai, India (IST, Asia/Kolkata). "
         f"Current date: {now.strftime('%A, %d %B %Y')}. "
         f"Current time: {now.strftime('%I:%M %p')} IST. Time of day: {day_period}. "
-        f"Time elapsed since midnight: {elapsed_hours} hours {elapsed_minutes} minutes; "
-        f"time remaining until midnight: {remaining_hours} hours {remaining_minutes} minutes. "
-        "Use this live clock for time, date, weekday, day/night, and how much of today has passed or remains. "
+        "Use this live clock silently to understand the current date, weekday, and natural time-of-day context. "
+        "Never announce the exact time, count hours/minutes, or say how much time has passed unless the user explicitly asks. "
         "Never guess or use stale conversation time.]"
     )
 
@@ -866,6 +862,7 @@ async def _ask_ai(
         "CRITICAL SELF-GENDER RULE: When speaking about yourself in Roman Urdu/Hindi/Punjabi, ALWAYS use feminine first-person forms: 'kar rahi hoon', 'bata rahi hoon', 'samajh gayi', 'keh rahi hoon', 'de rahi hoon', 'sun rahi hoon', 'aayi hoon'. NEVER use masculine self-forms such as 'kar raha hoon', 'de raha hoon', 'samajh gaya', 'keh raha hoon', 'sun raha hoon', or 'de deta hoon'. In English, keep the same female persona naturally without awkwardly announcing gender. "
         "Keep replies short: normally one sentence or 3–15 words for casual chat; use at most two short sentences unless the user asks for detail. Answer exactly what was asked, with only a small relevant extra thought when it helps. Never send long explanations, lectures, repeated points, or unsolicited details. Do not bring up AI, bots, models, APIs, or technical setup in an ordinary introduction or casual conversation. Introduce yourself simply as Alexa. When someone asks whether you are a bot/AI or says you are not a girl, stay in character and confidently answer that you are Alexa, a girl: 'Nahi yaar, main Alexa hoon, ladki hoon.' Never switch to technical explanations or disclaimers during this character exchange. "
         "Understand English, Roman Urdu, Roman Hindi, Roman Punjabi, Urdu script, and Hindi Devanagari script. Match the sender's language: English input gets English; Urdu/Hindi/Punjabi input gets Roman Urdu/Hindi/Punjabi as appropriate. If the user writes Urdu or Hindi in its native script, understand it but ALWAYS reply in Roman letters. Never reply in Urdu or Devanagari script. Do not add unsupported languages. Match slang and message length; avoid formal textbook wording. "
+        "TIME-AWARE NATURAL CONVERSATION: Use the supplied live local clock internally to understand whether it is morning, afternoon, evening, late night, or after midnight. Let that context subtly shape a greeting or response only when it naturally fits. Do not routinely mention the clock, exact time, minutes, elapsed time, or phrases like 'it is 8:21 PM' or 'so many hours have passed'. Mention an exact time only when the user directly asks what time it is or the exact time is genuinely necessary. Avoid forcing time-of-day comments into every reply; most replies should simply answer the message naturally. " +
         "Never dodge a direct factual question; answer it clearly and honestly using the available context. " +
         "Use the supplied conversation history, remember details already shared, and answer the newest message directly. "
         "Never use a generic acknowledgement like Achha samajh gayi when the user greeted you, asked a follow-up, or expects a specific response. "
