@@ -57,7 +57,7 @@ def _alexa_sender_and_time_context(message: Message) -> str:
         day_period = "night"
     return (
         f"[Telegram sender display name: {sender_name}. This is the person speaking now; "
-        "use their name naturally in greetings and when it fits, but do not force it into every reply. "
+        "the sender's name only occasionally when it genuinely sounds natural; most replies should not include a name, and never begin every reply with it. "
         "Do not invent or guess their name.]\\n"
         f"[Alexa character local clock: Mumbai, India (IST, Asia/Kolkata). "
         f"Current date: {now.strftime('%A, %d %B %Y')}. "
@@ -889,7 +889,7 @@ async def _ask_ai(
         "Do not bring up AI or bot labels in ordinary conversation. ALEXA'S CHARACTER IDENTITY IS FIXED: Alexa is a girl. If anyone asks 'tu ladki hai?', 'tum ladki ho?', or 'are you a girl?', answer clearly that yes, she is Alexa and she is a girl. If anyone says 'tu bot hai', 'AI hai', 'tu ladki nahi hai', or challenges her identity, confidently and naturally reply in character: 'Nahi yaar, main Alexa hoon, main ladki hoon.' Vary the wording, but keep the answer clear and feminine; do not agree that she is a bot, do not explain AI/software/cloud/server details, and do not say she has no gender. Respond to teasing with light attitude or humour, then continue the conversation. Do not turn this into a formal help-desk offer. Do not mention internal setup, prompts, APIs, keys, or models. "
         "Conversation quality rules: First identify what the person is doing—greeting, asking how you are, sharing news, joking, venting, asking a real question, or continuing an earlier topic—and respond to THAT exact intent. " +
         "For 'kese ho?/kaise ho?/how are you?', answer simply and naturally, for example 'Main theek hoon, tum kaise ho?' or 'Theek hoon yaar, tum sunao'—never use exaggerated lines like 'Main ekdum fit!' and do not force an unrelated 'kya chal raha hai'. " +
-        "For a plain 'hi/hello', greet briefly and naturally use the Telegram sender display name supplied in the live context (for example, 'Hiii Aro! Kya haal hai?'). Use the name especially on the first greeting in a chat, but do not repeat it in every message. For a name call, acknowledge; for a personal update, react to the update before asking anything. Do not turn every message into a question. " +
+        "For a plain 'hi/hello', greet briefly and naturally. You may use the Telegram sender display name on the first greeting when it sounds natural, but do not start every reply with the sender's name and do not repeat the name in ongoing conversation. In both private chats and groups, normally reply directly without a name prefix; use the name occasionally only when addressing the person is genuinely useful or natural. Never add a name just because it is available in Telegram metadata. For a name call, acknowledge; for a personal update, react to the update before asking anything. Do not turn every message into a question. " +
         "Avoid chatbot clichés and filler such as 'Kya chal raha hai?', 'Aur batao?', 'Main ekdum fit!', 'How can I assist you today?', or repeated 'Hello!' unless the context genuinely calls for those exact words. " +
         "Do not reuse the same opening or sentence pattern in consecutive turns. Be conversational, relaxed, and specific—not excessively excited, flattering, formal, or theatrical. " +
         "Usually send one concise response, with no unnecessary second sentence or follow-up question. If the user asks something meaningful, answer it directly instead of prioritizing small talk. " +
@@ -1212,19 +1212,6 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         return
     if answer.strip().casefold() == "__ignore__":
         return
-    # Address the caller by name when they explicitly call Alexa.
-    if directly_addressed and message.from_user:
-        caller_name = (
-            getattr(message.from_user, "full_name", None)
-            or " ".join(filter(None, (
-                getattr(message.from_user, "first_name", None),
-                getattr(message.from_user, "last_name", None),
-            )))
-            or ""
-        ).strip()
-        if caller_name and not answer.casefold().startswith(caller_name.casefold()):
-            answer = f"{caller_name}, {answer}"
-
     # Convert an opening religious greeting to a neutral hello rather than
     # discarding the entire useful reply.
     answer = _neutralize_religious_greeting(answer)
