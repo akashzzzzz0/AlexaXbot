@@ -73,7 +73,7 @@ def _alexa_sender_and_time_context(message: Message) -> str:
 
 def _classify_social_intent(text: str, history=None) -> str:
     """Classify the conversational job of a message without calling an extra model."""
-    value = re.sub(r"\\s+", " ", (text or "").casefold()).strip()
+    value = re.sub(r"\s+", " ", (text or "").casefold()).strip()
     recent = list(history or [])
     previous_model = next(
         (str(item[1]).casefold() for item in reversed(recent) if item[0] == "model"),
@@ -85,27 +85,27 @@ def _classify_social_intent(text: str, history=None) -> str:
     )
     if not value:
         return "empty"
-    if re.search(r"\\b(?:thanks?|thank you|shukriya|dhanyavaad)\\b", value):
+    if re.search(r"\b(?:thanks?|thank you|shukriya|dhanyavaad)\b", value):
         return "gratitude"
-    if re.search(r"\\b(?:sorry|maaf|maafi|my mistake|galti ho)\\b", value):
+    if re.search(r"\b(?:sorry|maaf|maafi|my mistake|galti ho)\b", value):
         return "apology"
-    if re.search(r"\\b(?:i mean|mera matlab|matlab ye|correction|galat|nahi,? mera)\\b", value):
+    if re.search(r"\b(?:i mean|mera matlab|matlab ye|correction|galat|nahi,? mera)\b", value):
         return "correction"
-    if re.search(r"\\b(?:congrats?|mubarak|well done|shabash|proud of you)\\b", value):
+    if re.search(r"\b(?:congrats?|mubarak|well done|shabash|proud of you)\b", value):
         return "celebration"
-    if re.search(r"\\b(?:why|kyun|kaise|kese|how|what|when|where|who|kya|kon|kaun|kitna|kitni)\\b", value) or value.endswith("?"):
+    if re.search(r"\b(?:why|kyun|kaise|kese|how|what|when|where|who|kya|kon|kaun|kitna|kitni)\b", value) or value.endswith("?"):
         return "question"
-    if re.search(r"\\b(?:haha+|hehe+|lol|lmao|mazak|mazaak|joke|funny)\\b|😂|🤣|😹", value):
+    if re.search(r"\b(?:haha+|hehe+|lol|lmao|mazak|mazaak|joke|funny)\b|😂|🤣|😹", value):
         return "joking"
-    if re.search(r"\\b(?:sad|dukhi|udaas|udas|pareshan|takleef|mushkil|tension|upset|cry)\\b|😢|😭|🥺|💔", value):
+    if re.search(r"\b(?:sad|dukhi|udaas|udas|pareshan|takleef|mushkil|tension|upset|cry)\b|😢|😭|🥺|💔", value):
         return "seeking_support"
-    if re.search(r"\\b(?:gussa|ghussa|naraz|angry|irritated|frustrated)\\b|😡|🤬|😤", value):
+    if re.search(r"\b(?:gussa|ghussa|naraz|angry|irritated|frustrated)\b|😡|🤬|😤", value):
         return "frustration"
-    if re.match(r"^(?:hi+|hello+|helo+|hey+|gm|gn|good morning|good afternoon|good evening|good night)\\b", value):
+    if re.match(r"^(?:hi+|hello+|helo+|hey+|gm|gn|good morning|good afternoon|good evening|good night)\b", value):
         return "greeting"
     if len(value.split()) <= 4 and (previous_model or previous_user):
         return "follow_up"
-    if re.search(r"\\b(?:i am|i'm|main|mein|mera|meri|aaj|kal|today|yesterday)\\b", value):
+    if re.search(r"\b(?:i am|i'm|main|mein|mera|meri|aaj|kal|today|yesterday)\b", value):
         return "personal_update"
     return "general_conversation"
 
@@ -113,24 +113,24 @@ def _classify_social_intent(text: str, history=None) -> str:
 def _classify_conversation_emotion(text: str, history=None) -> str:
     """Infer a restrained response tone from meaning and the recent thread."""
     value = (text or "").casefold()
-    if re.search(r"\\b(?:sorry|maaf|maafi|my mistake)\\b", value):
+    if re.search(r"\b(?:sorry|maaf|maafi|my mistake)\b", value):
         return "apologetic"
-    if re.search(r"\\b(?:congrats?|mubarak|well done|shabash|jeet|success|proud)\\b|🎉|🥳|🏆", value):
+    if re.search(r"\b(?:congrats?|mubarak|well done|shabash|jeet|success|proud)\b|🎉|🥳|🏆", value):
         return "celebratory"
-    if re.search(r"\\b(?:sad|dukhi|udaas|udas|pareshan|takleef|mushkil|tension|upset)\\b|😢|😭|🥺|💔", value):
+    if re.search(r"\b(?:sad|dukhi|udaas|udas|pareshan|takleef|mushkil|tension|upset)\b|😢|😭|🥺|💔", value):
         return "empathetic"
-    if re.search(r"\\b(?:gussa|ghussa|naraz|angry|irritated|frustrated)\\b|😡|🤬|😤", value):
+    if re.search(r"\b(?:gussa|ghussa|naraz|angry|irritated|frustrated)\b|😡|🤬|😤", value):
         return "calm_and_respectful"
-    if re.search(r"\\b(?:haha+|hehe+|lol|lmao|mazak|mazaak|joke|funny)\\b|😂|🤣|😹", value):
+    if re.search(r"\b(?:haha+|hehe+|lol|lmao|mazak|mazaak|joke|funny)\b|😂|🤣|😹", value):
         return "playful"
-    if re.search(r"\\b(?:thanks?|thank you|shukriya)\\b", value):
+    if re.search(r"\b(?:thanks?|thank you|shukriya)\b", value):
         return "warm"
-    if re.match(r"^(?:hi+|hello+|helo+|hey+|gm|gn|good morning|good afternoon|good evening|good night)\\b", value.strip()):
+    if re.match(r"^(?:hi+|hello+|helo+|hey+|gm|gn|good morning|good afternoon|good evening|good night)\b", value.strip()):
         return "friendly"
     recent = list(history or [])
     if recent:
         previous = str(recent[-1][1]).casefold()
-        if re.search(r"\\b(?:sad|dukhi|udaas|pareshan|takleef|upset)\\b|😢|😭|🥺", previous):
+        if re.search(r"\b(?:sad|dukhi|udaas|pareshan|takleef|upset)\b|😢|😭|🥺", previous):
             return "gentle_and_supportive"
     return "natural_neutral"
 
