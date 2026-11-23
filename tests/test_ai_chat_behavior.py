@@ -145,6 +145,16 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             ai_chat.is_alexa_trigger(_group_message("kya haal hai?", chat_id=chat_id))
         ))
 
+    def test_active_alexa_session_continues_for_same_member_without_retagging(self):
+        message = _group_message("aur sunao")
+        ai_chat._active_conversations.add((message.chat.id, message.from_user.id))
+        self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
+
+    def test_active_alexa_session_does_not_trigger_for_another_member(self):
+        message = _group_message("aur sunao")
+        ai_chat._active_conversations.add((message.chat.id, 77777))
+        self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
+
     def test_first_explicit_bot_username_mention_triggers_alexa(self):
         async def scenario():
             ai_chat._bot_username = None
