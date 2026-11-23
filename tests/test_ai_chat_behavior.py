@@ -155,6 +155,28 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ai_chat._active_conversations.add((message.chat.id, 77777))
         self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
+    def test_social_intent_classifies_question_and_contextual_followup(self):
+        self.assertEqual(ai_chat._classify_social_intent("Tum kahan ho?"), "question")
+        history = [("user", "Good morning"), ("model", "Good morning! Kese ho?")]
+        self.assertEqual(ai_chat._classify_social_intent("aur tum?", history), "question")
+        self.assertEqual(ai_chat._classify_social_intent("haan", history), "follow_up")
+
+    def test_social_intent_recognizes_correction_and_personal_update(self):
+        self.assertEqual(ai_chat._classify_social_intent("Nahi, mera matlab kal tha"), "correction")
+        self.assertEqual(ai_chat._classify_social_intent("Aaj mera exam hai"), "personal_update")
+
+    def test_emotion_classifier_prefers_supportive_tone_for_distress(self):
+        self.assertEqual(ai_chat._classify_conversation_emotion("Main bohat pareshan hoon"), "empathetic")
+        self.assertEqual(ai_chat._classify_conversation_emotion("Haha kya joke tha 😂"), "playful")
+        self.assertEqual(ai_chat._classify_conversation_emotion("Mubarak ho! 🎉"), "celebratory")
+
+    def test_social_context_instruction_is_guidance_not_hard_override(self):
+        context = ai_chat._social_context_instruction("Main bohat pareshan hoon")
+        self.assertIn("Detected intent: seeking_support", context)
+        self.assertIn("Suggested emotional tone: empathetic", context)
+        self.assertIn("not facts", context)
+
+
     def test_first_explicit_bot_username_mention_triggers_alexa(self):
         async def scenario():
             ai_chat._bot_username = None
