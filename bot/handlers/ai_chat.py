@@ -560,16 +560,23 @@ def _is_repeated_sender_burst(message: Message, now: float | None = None) -> boo
 
 
 def _should_smart_reply(message: Message, text: str) -> bool:
-    """Allow only plain greetings, at most once per group cooldown window."""
+    """Allow a low-noise greeting only when the group is not already talking."""
     if not _looks_like_smart_reply_candidate(text):
         return False
     if _message_mentions_another_member(message, text):
         return False
+    # Never interrupt a live member-to-member exchange with an unsolicited reply.
+    if _group_conversation_is_active(message.chat.id):
+        return False
+    now = time.monotonic()
     last_group_reply = _smart_reply_last_check.get(message.chat.id)
-    return (
-        last_group_reply is None
-        or time.monotonic() - last_group_reply >= _SMART_REPLY_GROUP_COOLDOWN_SECONDS
-    )
+    if last_group_reply is not None and now - last_group_reply < _SMART_REPLY_GROUP_COOLDOWN_SECONDS:
+        return False
+    user_key = (message.chat.id, message.from_user.id)
+    last_user_reply = _smart_reply_user_last_check.get(user_key)
+    if last_user_reply is not None and now - last_user_reply < _SMART_REPLY_USER_COOLDOWN_SECONDS:
+        return False
+    return True
 
 def _incoming_message_text(message: Message) -> str:
     """Read either ordinary Telegram text or a media caption."""
@@ -693,6 +700,11 @@ async def is_alexa_trigger(message: Message) -> bool:
     if re.search(r"(?i)(?<!\w)alexa(?!\w)", text):
         return True
     if _ALEXA_PREFIX_RE.match(text):
+        return True
+
+    # Continue this member's existing Alexa conversation without requiring
+    # them to repeat her name on every turn. Other members remain unaffected.
+    if session_key in _active_conversations:
         return True
 
     # Otherwise, only a plain greeting can receive a paced group reply.
