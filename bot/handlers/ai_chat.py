@@ -1232,12 +1232,7 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         _active_conversations.add(key)
     history = _conversations[key]
     provider_unavailable = False
-    if _is_bot_tease_statement(text):
-        answer = _bot_banter_reply(history)
-    else:
-        answer = None
     try:
-        if answer is None:
         # Reload from disk every turn: previous chats survive restarts and deployments.
         if key not in _history_loaded:
             persisted_history = await asyncio.to_thread(
@@ -1250,7 +1245,9 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         contextual_prompt = f"{social_context}\n{prompt_text}"
         # Every chat response must come from Cloudflare, Gemini, or Groq.
         # No canned/local reply is allowed when all three providers are unavailable.
-        if answer is None:
+        if _is_bot_tease_statement(text):
+            answer = _bot_banter_reply(history)
+        else:
             answer = await _ask_ai_with_typing(
                 message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
             )
