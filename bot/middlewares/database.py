@@ -104,6 +104,13 @@ class DatabaseMiddleware(BaseMiddleware):
                             except Exception as mission_error:
                                 logger.warning("Mission progress tracking failed", error=str(mission_error))
                     except Exception as e:
+                        # A failed flush (especially SQLite SQLITE_BUSY) leaves the
+                        # AsyncSession unusable until rollback. Do not let later group,
+                        # inbox, or handler queries inherit PendingRollbackError.
+                        try:
+                            await session.rollback()
+                        except Exception:
+                            pass
                         logger.warning("Could not get/create user or track mission progress", error=str(e))
                         data["db_user"] = None
 
@@ -215,6 +222,13 @@ class DatabaseMiddleware(BaseMiddleware):
                             member = await self._get_or_create_member(session, chat.id, user.id)
                             data["db_member"] = member
                     except Exception as e:
+                        try:
+                            await session.rollback()
+                        except Exception:
+                            pass
+                        data["db_group"] = None
+                        data["group_security"] = None
+                        data["db_member"] = None
                         logger.warning("Could not load group data from DB", error=str(e))
 
                 # Save private messages from non-owner users for the owner-only inbox.
@@ -245,6 +259,10 @@ class DatabaseMiddleware(BaseMiddleware):
                                     ))
                                     await session.flush()
                     except Exception as inbox_error:
+                        try:
+                            await session.rollback()
+                        except Exception:
+                            pass
                         logger.warning("Could not save private message to owner inbox", user_id=user.id, error=str(inbox_error))
 
                 # Store only group messages that Telegram actually delivers to ALEXA.
@@ -275,6 +293,10 @@ class DatabaseMiddleware(BaseMiddleware):
                                 ))
                                 await session.flush()
                     except Exception as group_inbox_error:
+                        try:
+                            await session.rollback()
+                        except Exception:
+                            pass
                         logger.warning("Could not save group message to owner inbox", chat_id=chat.id if chat else None, error=str(group_inbox_error))
 
                 # Emergency lockdown must run before command routers, not only in the catch-all handler.
@@ -317,6 +339,10 @@ class DatabaseMiddleware(BaseMiddleware):
                                 await session.commit()
                                 return None
 
+                # Persist middleware bookkeeping before feature handlers can
+                # perform slow Telegram/AI/network calls. This shortens the time
+                # SQLite write transactions remain open under concurrent polling.
+                await session.commit()
                 _db_ready = True
                 try:
                     result = await handler(event, data)
