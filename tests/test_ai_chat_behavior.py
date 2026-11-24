@@ -404,7 +404,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(ai_chat._is_bot_tease_statement(text))
                 reply = ai_chat._bot_banter_reply([])
-                self.assertNotRegex(reply.casefold(), r"\\b(?:bot|ai|robot)\\b")
+                self.assertNotRegex(reply.casefold(), r"\b(?:bot|ai|robot)\b")
         for text in ("Tum bot ho?", "Kya tum AI ho?"):
             with self.subTest(text=text):
                 self.assertFalse(ai_chat._is_bot_tease_statement(text))

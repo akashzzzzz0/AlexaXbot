@@ -566,14 +566,14 @@ def _bot_banter_reply(history=None) -> str:
 
 def _is_bot_tease_statement(text: str) -> bool:
     """Recognize casual bot-label statements, not genuine factual identity questions."""
-    value = re.sub(r"[.!?,\\s]+$", "", (text or "").casefold().strip())
+    value = re.sub(r"[.!?,\s]+$", "", (text or "").casefold().strip())
     if not value or "?" in (text or ""):
         return False
     patterns = (
-        r"^(?:baby\\s+)?bot\\s+ho\\s+tum$",
-        r"^(?:tum|tu|aap)\\s+(?:toh\\s+)?bot\\s+ho$",
-        r"^(?:ye|yeh|alexa|she|it)\\s+(?:toh\\s+)?bot\\s+(?:hai|he|is)$",
-        r"^(?:tum|tu|aap)\\s+(?:toh\\s+)?ai\\s+ho$",
+        r"^(?:baby\s+)?bot\s+ho\s+tum$",
+        r"^(?:tum|tu|aap)\s+(?:toh\s+)?bot\s+ho$",
+        r"^(?:ye|yeh|alexa|she|it)\s+(?:toh\s+)?bot\s+(?:hai|he|is)$",
+        r"^(?:tum|tu|aap)\s+(?:toh\s+)?ai\s+ho$",
     )
     return any(re.fullmatch(pattern, value, re.IGNORECASE) for pattern in patterns)
 
