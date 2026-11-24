@@ -1047,7 +1047,6 @@ def _is_identity_question(text: str) -> bool:
         r"\b(?:kya\s+)?(?:tum|tu|aap)\s+(?:bot|robot|ai)\s+(?:ho|hai|hain)\b",
         r"\b(?:are\s+you|r\s+you)\s+(?:a\s+)?(?:bot|robot|ai)\b",
         r"\b(?:you\s+are\s+)?(?:a\s+)?(?:bot|robot|ai)\s+ho\b",
-    )
         # A third member may comment on Alexa while others are chatting.
         r"\b(?:ye|yeh|ya|this)\s+(?:to\s+)?(?:bot|robot|ai)\s+(?:hai|he|is)\b",
         r"\b(?:alexa|she|it)\s+(?:to\s+)?(?:bot|robot|ai)\s+(?:hai|he|is)\b",
