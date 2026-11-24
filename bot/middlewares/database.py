@@ -28,6 +28,44 @@ async def _add_and_flush_with_busy_retry(session: AsyncSession, instance: Any) -
 
 
 
+async def _save_group_inbox_with_busy_retry(values: Dict[str, Any]) -> None:
+    """Insert a group inbox row in a fresh transaction, deduplicating redeliveries."""
+    from bot.database.connection import async_session_maker
+
+    for attempt in range(6):
+        try:
+            async with async_session_maker() as inbox_session:
+                dialect = inbox_session.get_bind().dialect.name
+                if dialect == "sqlite":
+                    from sqlalchemy.dialects.sqlite import insert
+                    statement = insert(GroupInboxMessage).values(**values).on_conflict_do_nothing(
+                        index_elements=[GroupInboxMessage.chat_id, GroupInboxMessage.telegram_message_id]
+                    )
+                    await inbox_session.execute(statement)
+                elif dialect == "postgresql":
+                    from sqlalchemy.dialects.postgresql import insert
+                    statement = insert(GroupInboxMessage).values(**values).on_conflict_do_nothing(
+                        index_elements=[GroupInboxMessage.chat_id, GroupInboxMessage.telegram_message_id]
+                    )
+                    await inbox_session.execute(statement)
+                else:
+                    existing = await inbox_session.scalar(select(GroupInboxMessage.id).where(
+                        GroupInboxMessage.chat_id == values["chat_id"],
+                        GroupInboxMessage.telegram_message_id == values["telegram_message_id"],
+                    ))
+                    if not existing:
+                        inbox_session.add(GroupInboxMessage(**values))
+                await inbox_session.commit()
+            return
+        except OperationalError as exc:
+            if "database is locked" not in str(exc).lower() or attempt == 5:
+                raise
+            await asyncio.sleep(min(0.1 * (2 ** attempt), 1.0))
+        except IntegrityError:
+            # A simultaneous redelivery may have inserted the same unique key.
+            return
+
+
 def _owner_inbox_preview(message: Message) -> str:
     """Store a compact media reference without changing the database schema."""
     import json
@@ -79,6 +117,7 @@ class DatabaseMiddleware(BaseMiddleware):
         _db_ready = False
         _mission_event_type = None
         _mission_user_id = None
+        _pending_group_inbox = None
         try:
             async with async_session_maker() as session:
                 data["db_session"] = session
@@ -275,35 +314,20 @@ class DatabaseMiddleware(BaseMiddleware):
                         # back the update's outer session or expire loaded ORM state.
                         logger.warning("Could not save private message to owner inbox", user_id=user.id, error=str(inbox_error))
 
-                # Store only group messages that Telegram actually delivers to ALEXA.
-                # Bot API privacy mode still determines which messages are visible.
+                # Stage group inbox data only. The insert runs after the
+                # middleware bookkeeping commit in its own short-lived session.
                 if isinstance(event, Update) and event.message and event.message.chat.type in ("group", "supergroup") and user and not user.is_bot:
-                    try:
-                        incoming = event.message
-                        sender = incoming.from_user
-                        already_saved = await session.scalar(select(GroupInboxMessage.id).where(
-                            GroupInboxMessage.chat_id == incoming.chat.id,
-                            GroupInboxMessage.telegram_message_id == incoming.message_id,
-                        ))
-                        if not already_saved:
-                            preview = _owner_inbox_preview(incoming)
-                            # The unique chat/message constraint is the final
-                            # guard against concurrent Telegram redeliveries.
-                            # Isolate its possible IntegrityError from the main
-                            # handler transaction with a nested savepoint.
-                            await _add_and_flush_with_busy_retry(session, GroupInboxMessage(
-                                chat_id=incoming.chat.id,
-                                telegram_message_id=incoming.message_id,
-                                sender_id=sender.id if sender else None,
-                                sender_name=((sender.full_name if sender else None) or "Unknown")[:256],
-                                sender_username=(sender.username[:64] if sender and sender.username else None),
-                                content_type=str(incoming.content_type),
-                                preview=preview[:1000],
-                            ))
-                    except Exception as group_inbox_error:
-                        # The insert is isolated by begin_nested(); preserve the
-                        # outer session and loaded SecuritySettings on failure.
-                        logger.warning("Could not save group message to owner inbox", chat_id=chat.id if chat else None, error=str(group_inbox_error))
+                    incoming = event.message
+                    sender = incoming.from_user
+                    _pending_group_inbox = {
+                        "chat_id": incoming.chat.id,
+                        "telegram_message_id": incoming.message_id,
+                        "sender_id": sender.id if sender else None,
+                        "sender_name": ((sender.full_name if sender else None) or "Unknown")[:256],
+                        "sender_username": (sender.username[:64] if sender and sender.username else None),
+                        "content_type": str(incoming.content_type),
+                        "preview": _owner_inbox_preview(incoming)[:1000],
+                    }
 
                 # Emergency lockdown must run before command routers, not only in the catch-all handler.
                 if isinstance(event, Update) and chat and chat.type in ("group", "supergroup") and data.get("group_security") and data["group_security"].emergency_mode and user and not user.is_bot:
@@ -350,6 +374,17 @@ class DatabaseMiddleware(BaseMiddleware):
                 # SQLite write transactions remain open under concurrent polling.
                 await session.commit()
                 _db_ready = True
+                # Group inbox writes use a fresh transaction so a read snapshot
+                # from update bookkeeping cannot block the SQLite writer.
+                if _pending_group_inbox:
+                    try:
+                        await _save_group_inbox_with_busy_retry(_pending_group_inbox)
+                    except Exception as group_inbox_error:
+                        logger.warning(
+                            "Could not save group message to owner inbox",
+                            chat_id=_pending_group_inbox.get("chat_id"),
+                            error=str(group_inbox_error),
+                        )
                 # Mission progress is written only after the update's bookkeeping
                 # transaction has committed. This avoids upgrading an older SQLite
                 # read snapshot into a writer while other Telegram updates are active.
