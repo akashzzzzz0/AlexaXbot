@@ -9,7 +9,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc
+from sqlalchemy import select, func, desc, delete
 from sqlalchemy.exc import IntegrityError
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from bot.database.models import User, Group, GroupMember, GroupSettings, ActionLog, SecuritySettings, BioLinkProtectionSetting, BioLinkProtectionConfig, ScamReview, InboxMessage, GlobalSetting, GroupPromotionOptIn, Referral, AffiliateRequest
@@ -2152,6 +2152,7 @@ async def owner_inbox(callback: CallbackQuery, db_session: AsyncSession, **kwarg
         handle = f" @{user.username}" if user.username else ""
         label = f"{'🆕 ' + str(unread) + ' · ' if unread else ''}{name}{handle}"[:60]
         builder.button(text=label, callback_data=f"owner:inbox:{user_id}")
+    builder.button(text="🗑️ Delete All Messages", callback_data="owner:inbox_delete_all_confirm")
     builder.button(text="🔄 Refresh", callback_data="owner:inbox")
     builder.button(text="◀️ Owner Panel", callback_data="owner:menu")
     builder.adjust(1)
@@ -2164,6 +2165,51 @@ async def owner_inbox(callback: CallbackQuery, db_session: AsyncSession, **kwarg
         parse_mode="HTML", reply_markup=builder.as_markup()
     )
     await callback.answer()
+
+
+@router.callback_query(F.data == "owner:inbox_delete_all_confirm")
+async def owner_inbox_delete_all_confirm(callback: CallbackQuery, **kwargs):
+    if not is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🗑️ YES, DELETE ALL", callback_data="owner:inbox_delete_all")
+    builder.button(text="❌ Cancel", callback_data="owner:inbox")
+    builder.adjust(1)
+    await callback.message.edit_text(
+        "⚠️ <b>DELETE ALL USER INBOX MESSAGES?</b>\\n\\n"
+        "This permanently removes every saved message from the User Messages / Inbox history. "
+        "It does not delete Telegram chats or messages, group inbox records, users, or any other bot data.\\n\\n"
+        "Confirm only if you want to clear this saved inbox.",
+        parse_mode="HTML",
+        reply_markup=builder.as_markup(),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "owner:inbox_delete_all")
+async def owner_inbox_delete_all(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    if not is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    try:
+        total = await db_session.scalar(select(func.count()).select_from(InboxMessage)) or 0
+        if total:
+            from sqlalchemy import delete
+            await db_session.execute(delete(InboxMessage))
+            await db_session.commit()
+        await callback.answer(f"Deleted {total} saved inbox message(s).", show_alert=True)
+        await callback.message.edit_text(
+            "📩 <b>USER MESSAGES</b>\\n\\n"
+            f"✅ Cleared <b>{total}</b> saved inbox message(s).\\n"
+            "No Telegram messages, user accounts, group inbox records, or other bot data were changed.",
+            parse_mode="HTML",
+            reply_markup=back_button_kb(None, "owner:menu"),
+        )
+    except Exception as exc:
+        await db_session.rollback()
+        logger.warning("owner_inbox_delete_all_failed", error=str(exc))
+        await callback.answer("Could not clear the inbox. No success was reported.", show_alert=True)
 
 
 @router.callback_query(F.data.startswith("owner:inbox_delete:"))
