@@ -361,7 +361,7 @@ async def _resolve_private_request_from_recent_add(bot, session: AsyncSession, r
 async def _verify_and_render_promotion_request(callback: CallbackQuery, session: AsyncSession, request_id: int):
     request = await session.get(GroupPromotionRequest, request_id)
     if not request or request.status not in {"pending", "approved"}:
-        await _safe_callback_answer(callback,"Promotion request not found or no longer active.", show_alert=True)
+        await _safe_callback_answer(callback, "Promotion request not found or no longer active.", show_alert=True)
         return
 
     if request.group_id <= _UNRESOLVED_PRIVATE_ID_BASE:
@@ -455,7 +455,7 @@ async def _verify_and_render_promotion_request(callback: CallbackQuery, session:
 async def _safe_callback_answer(callback: CallbackQuery, *args, **kwargs) -> None:
     """Ignore callback answers that Telegram has already expired or processed."""
     try:
-        await _safe_callback_answer(callback,*args, **kwargs)
+        await callback.answer(*args, **kwargs)
     except TelegramBadRequest as exc:
         message = str(exc).lower()
         if "query is too old" not in message and "query id is invalid" not in message:
