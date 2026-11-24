@@ -399,6 +399,16 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             self.assertNotEqual(reply, previous)
             previous = reply
 
+    def test_bot_label_statements_get_female_character_banter_not_identity_disclosure(self):
+        for text in ("Bot ho tum", "Tum bot ho", "Ye bot hai", "Baby bot ho tum"):
+            with self.subTest(text=text):
+                self.assertTrue(ai_chat._is_bot_tease_statement(text))
+                reply = ai_chat._bot_banter_reply([])
+                self.assertNotRegex(reply.casefold(), r"\\b(?:bot|ai|robot)\\b")
+        for text in ("Tum bot ho?", "Kya tum AI ho?"):
+            with self.subTest(text=text):
+                self.assertFalse(ai_chat._is_bot_tease_statement(text))
+
     def test_identity_questions_are_recognized_without_playful_evasion(self):
         for text in ("Are you an AI?", "Tum bot ho?", "Kya tum AI ho?", "Are you a robot?", "Ye bot hai", "Yeh AI hai", "Alexa bot hai"):
             with self.subTest(text=text):

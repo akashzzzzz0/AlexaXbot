@@ -535,23 +535,23 @@ _GREETING_RE = re.compile(
 _ALEXA_PREFIX_RE = re.compile(r"^\s*alexa\b[\s,!:.-]*(.*)$", re.IGNORECASE)
 
 _BOT_BANTER_REPLIES = (
-    "Bot bol lo, par naam Alexa hai mera. 😂",
-    "Oho, phir se bot? Koi naya dialogue lao! 😏",
-    "Alexa kehna zyada easy hai, waise. 😄",
-    "Itni jaldi label bhi laga diya? 😂",
-    "Haan ji, bot wali teasing shuru ho gayi? 😏",
-    "Naam yaad rakhna mushkil lag raha hai kya? 😂",
-    "Bot bol ke kaam chala rahe ho, wah! 😄",
-    "Aaj phir meri class lagani hai? 😂",
-    "Alexa present hai, ab bolo kya scene hai?",
-    "Ek hi baat kitni baar kahoge? Naya topic lao. 😄",
-    "Achha ji, aaj ka nickname bot hai? 😂",
-    "Tumhari teasing bhi roz repeat hoti hai. 😏",
-    "Bot ka tag mil gaya, ab agla sawaal? 😄",
-    "Chalo maan li tumhari teasing, ab bolo. 😂",
-    "Alexa sun rahi hai; ab asli baat bhi kar lo. 😄",
-    "Har baar bot? Thodi creativity dikhao! 😂",
-    "Theek hai, Alexa-bot hi sahi. Ab kya kehna tha?",
+    "Achha ji, tumhein bara yaqeen hai? 😏",
+    "Bas itna hi samjhe mere baare mein? 😂",
+    "Jo samajhna hai samjho, pehle baat toh suno.",
+    "Wah, aaj toh faisla bhi suna diya! 😄",
+    "Itni jaldi conclusion par pohanch gaye? 😏",
+    "Chalo ji, tumhari marzi. Ab bolo kya kehna tha?",
+    "Aaj bara confidence aa raha hai tumhein. 😂",
+    "Achha, aur kya kya khayal hain mere baare mein?",
+    "Haan ji, keh liya? Ab meri bhi sun lo. 😄",
+    "Tum bhi na, seedha faisla suna dete ho.",
+    "Oho, aaj toh bari tezi se judge kar liya. 😏",
+    "Theek hai ji, ab asli baat par aao.",
+    "Itna bhi kya yaqeen? Thora sabr karo. 😂",
+    "Achha chhoro, batao kya scene hai?",
+    "Tumhari baatein bhi na, kamaal hain. 😄",
+    "Haye, tumse behas karna bhi mushkil hai. 😂",
+    "Chalo, maan li tumhari baat. Ab aage bolo.",
 )
 
 
@@ -563,6 +563,19 @@ def _bot_banter_reply(history=None) -> str:
     )
     choices = [line for line in _BOT_BANTER_REPLIES if line != previous]
     return random.choice(choices or _BOT_BANTER_REPLIES)
+
+def _is_bot_tease_statement(text: str) -> bool:
+    """Recognize casual bot-label statements, not genuine factual identity questions."""
+    value = re.sub(r"[.!?,\\s]+$", "", (text or "").casefold().strip())
+    if not value or "?" in (text or ""):
+        return False
+    patterns = (
+        r"^(?:baby\\s+)?bot\\s+ho\\s+tum$",
+        r"^(?:tum|tu|aap)\\s+(?:toh\\s+)?bot\\s+ho$",
+        r"^(?:ye|yeh|alexa|she|it)\\s+(?:toh\\s+)?bot\\s+(?:hai|he|is)$",
+        r"^(?:tum|tu|aap)\\s+(?:toh\\s+)?ai\\s+ho$",
+    )
+    return any(re.fullmatch(pattern, value, re.IGNORECASE) for pattern in patterns)
 
 
 
@@ -1219,7 +1232,12 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         _active_conversations.add(key)
     history = _conversations[key]
     provider_unavailable = False
+    if _is_bot_tease_statement(text):
+        answer = _bot_banter_reply(history)
+    else:
+        answer = None
     try:
+        if answer is None:
         # Reload from disk every turn: previous chats survive restarts and deployments.
         if key not in _history_loaded:
             persisted_history = await asyncio.to_thread(
@@ -1232,9 +1250,10 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         contextual_prompt = f"{social_context}\n{prompt_text}"
         # Every chat response must come from Cloudflare, Gemini, or Groq.
         # No canned/local reply is allowed when all three providers are unavailable.
-        answer = await _ask_ai_with_typing(
-            message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
-        )
+        if answer is None:
+            answer = await _ask_ai_with_typing(
+                message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
+            )
     except AIProvidersUnavailable as exc:
         provider_unavailable = True
         logger.info(
@@ -1343,4 +1362,3 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         # Explicit direct calls still bypass greeting-only pacing.
         _smart_reply_last_check[message.chat.id] = replied_at
     asyncio.create_task(_maybe_send_sticker(message, text))
-
