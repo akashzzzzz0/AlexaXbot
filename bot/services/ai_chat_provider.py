@@ -214,9 +214,10 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
     result = data.get("result") if isinstance(data.get("result"), dict) else data
     choices = result.get("choices") or []
     message = (choices[0].get("message") or {}) if choices else {}
+    # Never expose reasoning_content: it is internal model reasoning, not a user reply.
+    # Only accept the public assistant message content (or legacy text completion).
     content = (
         message.get("content")
-        or message.get("reasoning_content")
         or (choices[0].get("text") if choices else "")
     )
     if isinstance(content, list):
