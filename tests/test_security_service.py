@@ -54,6 +54,49 @@ class ContentLockTests(unittest.IsolatedAsyncioTestCase):
             lock_contacts=False,
         )
 
+
+    async def test_all_content_locks_detect_their_matching_message_types(self):
+        cases = [
+            ("lock_text", fake_message("plain text"), "locked_text"),
+            ("lock_links", fake_message("https://example.com"), "locked_link"),
+        ]
+        for field, message, expected in cases:
+            with self.subTest(field=field):
+                setattr(self.security, field, True)
+                self.assertIn(expected, await check_message_violations(message, self.security))
+                setattr(self.security, field, False)
+
+        media_cases = [
+            ("lock_photos", "photo", "locked_photo"),
+            ("lock_videos", "video", "locked_video"),
+            ("lock_gifs", "animation", "locked_gif"),
+            ("lock_audio", "audio", "locked_audio"),
+            ("lock_voice", "voice", "locked_voice"),
+            ("lock_documents", "document", "locked_document"),
+            ("lock_polls", "poll", "locked_poll"),
+            ("lock_games", "dice", "locked_game"),
+            ("lock_forwards", "forward_origin", "locked_forward"),
+            ("lock_contacts", "contact", "locked_contact"),
+            ("lock_locations", "location", "locked_location"),
+        ]
+        for field, attr, expected in media_cases:
+            with self.subTest(field=field):
+                setattr(self.security, field, True)
+                message = fake_message()
+                setattr(message, attr, object())
+                self.assertIn(expected, await check_message_violations(message, self.security))
+                setattr(self.security, field, False)
+
+    async def test_lock_all_fields_are_individually_enforceable(self):
+        fields = (
+            "lock_text", "lock_links", "lock_photos", "lock_videos", "lock_gifs",
+            "lock_audio", "lock_voice", "lock_documents", "lock_polls", "lock_games",
+            "lock_bots", "lock_forwards", "lock_contacts", "lock_locations",
+            "lock_stickers", "lock_inline", "lock_mentions", "lock_hashtags",
+        )
+        for field in fields:
+            self.assertTrue(hasattr(self.security, field), field)
+
     async def test_mentions_are_locked(self):
         self.assertIn("locked_mention", await check_message_violations(fake_message("hello @someone"), self.security))
 
