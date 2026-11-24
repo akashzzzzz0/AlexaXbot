@@ -6,7 +6,7 @@ from aiogram.types import Message, TelegramObject
 from sqlalchemy import select
 
 from bot.database.models import GroupMember, SecuritySettings
-from bot.services.security_service import check_message_violations
+from bot.services.security_service import check_content_lock_violations
 import structlog
 
 logger = structlog.get_logger()
@@ -118,7 +118,7 @@ class ContentLockEnforcementMiddleware(BaseMiddleware):
             approved_sticker_user = bool(getattr(member, "approved_sticker", False))
 
         try:
-            violations = await check_message_violations(
+            violations = await check_content_lock_violations(
                 event,
                 security,
                 approved_sticker_user=approved_sticker_user,
