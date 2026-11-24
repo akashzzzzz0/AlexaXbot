@@ -9,7 +9,7 @@ from html import escape
 from aiogram import F, Router
 from aiogram.filters import StateFilter
 from aiogram.enums import ChatType
-from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError
+from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, ChatMemberUpdated, InlineKeyboardMarkup, Message
 from aiogram.dispatcher.event.bases import SkipHandler
@@ -361,7 +361,7 @@ async def _resolve_private_request_from_recent_add(bot, session: AsyncSession, r
 async def _verify_and_render_promotion_request(callback: CallbackQuery, session: AsyncSession, request_id: int):
     request = await session.get(GroupPromotionRequest, request_id)
     if not request or request.status not in {"pending", "approved"}:
-        await callback.answer("Promotion request not found or no longer active.", show_alert=True)
+        await _safe_callback_answer(callback,"Promotion request not found or no longer active.", show_alert=True)
         return
 
     if request.group_id <= _UNRESOLVED_PRIVATE_ID_BASE:
@@ -371,7 +371,7 @@ async def _verify_and_render_promotion_request(callback: CallbackQuery, session:
             builder.button(text="🔎 Verify Again", callback_data=f"owner:promo_request:verify:{request.id}")
             builder.button(text="❌ Reject Request", callback_data=f"owner:promo_request:reject:{request.id}")
             builder.adjust(1)
-            await callback.message.edit_text(
+            await _safe_edit_text(callback.message,
                 "🔎 <b>GROUP VERIFICATION — NOT COMPLETED</b>\n"
                 "━━━━━━━━━━━━━━━━━━\n"
                 f"🔗 <b>Submitted link:</b> {escape(request.group_link)}\n"
@@ -385,7 +385,7 @@ async def _verify_and_render_promotion_request(callback: CallbackQuery, session:
                 reply_markup=builder.as_markup(),
                 disable_web_page_preview=True,
             )
-            await callback.answer("Private group identity is not confirmed.", show_alert=True)
+            await _safe_callback_answer(callback,"Private group identity is not confirmed.", show_alert=True)
             return
 
     status, is_admin, can_invite, resolved = await _live_group_proof(callback.bot, request)
@@ -443,13 +443,32 @@ async def _verify_and_render_promotion_request(callback: CallbackQuery, session:
         builder.button(text="🔎 Verify Again", callback_data=f"owner:promo_request:verify:{request.id}")
     builder.button(text="❌ Reject Request", callback_data=f"owner:promo_request:reject:{request.id}")
     builder.adjust(1)
-    await callback.message.edit_text(
+    await _safe_edit_text(callback.message,
         proof_text,
         parse_mode="HTML",
         reply_markup=builder.as_markup(),
         disable_web_page_preview=True,
     )
-    await callback.answer("Live verification report refreshed.")
+    await _safe_callback_answer(callback,"Live verification report refreshed.")
+
+
+async def _safe_callback_answer(callback: CallbackQuery, *args, **kwargs) -> None:
+    """Ignore callback answers that Telegram has already expired or processed."""
+    try:
+        await _safe_callback_answer(callback,*args, **kwargs)
+    except TelegramBadRequest as exc:
+        message = str(exc).lower()
+        if "query is too old" not in message and "query id is invalid" not in message:
+            raise
+
+
+async def _safe_edit_text(message: Message, *args, **kwargs) -> None:
+    """Avoid noisy failures when a refresh produces identical Telegram content."""
+    try:
+        await message.edit_text(*args, **kwargs)
+    except TelegramBadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            raise
 
 
 def _is_owner(user_id: int) -> bool:
