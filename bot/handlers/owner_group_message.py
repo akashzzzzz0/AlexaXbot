@@ -23,7 +23,7 @@ class SelectedGroupMessageStates(StatesGroup):
     confirming = State()
 
 
-def _selection_keyboard(groups, selected_ids: set[int]):
+def _selection_keyboard(groups, selected_ids: set[int], page: int, page_count: int):
     builder = InlineKeyboardBuilder()
     for group in groups:
         selected = group.id in selected_ids
@@ -32,6 +32,10 @@ def _selection_keyboard(groups, selected_ids: set[int]):
             text=f"{'✅' if selected else '⬜'} {title}",
             callback_data=f"owner:group_message:toggle:{group.id}",
         )
+    if page > 0:
+        builder.button(text="⬅️ Previous", callback_data=f"owner:group_message:page:{page - 1}")
+    if page + 1 < page_count:
+        builder.button(text="Next ➡️", callback_data=f"owner:group_message:page:{page + 1}")
     builder.button(text="➡️ Compose Message", callback_data="owner:group_message:compose")
     builder.button(text="❌ Cancel", callback_data="owner:group_message:cancel")
     builder.button(text="◀️ Owner Panel", callback_data="owner:menu")
@@ -39,7 +43,7 @@ def _selection_keyboard(groups, selected_ids: set[int]):
     return builder.as_markup()
 
 
-async def _show_selection(callback: CallbackQuery, session: AsyncSession, state: FSMContext):
+async def _show_selection(callback: CallbackQuery, session: AsyncSession, state: FSMContext, page: int = 0):
     groups = (await session.scalars(
         select(Group).where(Group.is_active.is_(True)).order_by(Group.title.asc())
     )).all()
@@ -51,14 +55,20 @@ async def _show_selection(callback: CallbackQuery, session: AsyncSession, state:
             parse_mode="HTML",
         )
         return
+    page_size = 8
+    page_count = max(1, (len(groups) + page_size - 1) // page_size)
+    page = max(0, min(page, page_count - 1))
+    await state.update_data(group_selection_page=page)
+    visible_groups = groups[page * page_size:(page + 1) * page_size]
     chosen = sum(1 for group in groups if group.id in selected_ids)
     await callback.message.edit_text(
         "📨 <b>MESSAGE SELECTED GROUPS</b>\n\n"
         "Select one or more groups below. Only selected groups will receive the message.\n"
-        f"\nSelected: <b>{chosen}</b> / {len(groups)}\n\n"
+        f"\nSelected: <b>{chosen}</b> / {len(groups)}"
+        f"\nPage: <b>{page + 1}/{page_count}</b>\n\n"
         "After selecting groups, tap <b>Compose Message</b>.",
         parse_mode="HTML",
-        reply_markup=_selection_keyboard(groups, selected_ids),
+        reply_markup=_selection_keyboard(visible_groups, selected_ids, page, page_count),
     )
 
 
@@ -70,6 +80,20 @@ async def selected_group_message_open(callback: CallbackQuery, db_session: Async
     await state.clear()
     await state.update_data(selected_group_ids=[])
     await _show_selection(callback, db_session, state)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("owner:group_message:page:"))
+async def selected_group_message_page(callback: CallbackQuery, db_session: AsyncSession, state: FSMContext, **kwargs):
+    if not _is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    try:
+        page = int(callback.data.rsplit(":", 1)[1])
+    except (TypeError, ValueError):
+        await callback.answer("Invalid page.", show_alert=True)
+        return
+    await _show_selection(callback, db_session, state, page=page)
     await callback.answer()
 
 
@@ -94,7 +118,8 @@ async def selected_group_message_toggle(callback: CallbackQuery, db_session: Asy
     else:
         selected_ids.add(group_id)
     await state.update_data(selected_group_ids=list(selected_ids))
-    await _show_selection(callback, db_session, state)
+    page = int((await state.get_data()).get("group_selection_page", 0))
+    await _show_selection(callback, db_session, state, page=page)
     await callback.answer("Group selection updated.")
 
 
