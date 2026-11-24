@@ -403,7 +403,13 @@ async def _send_welcome_message(bot, db_session, chat, user):
     try:
         await bot.send_message(chat.id, welcome_text, parse_mode="HTML")
     except Exception as exc:
-        logger.warning("Welcome message failed", chat_id=chat.id, user_id=user.id, error=str(exc))
+        detail = str(exc).replace("\n", " ")[:500]
+        if "CHAT_WRITE_FORBIDDEN" in detail or "not enough rights to send text messages" in detail.casefold():
+            logger.warning("Welcome message blocked by Telegram chat permissions; allow Alexa to send messages",
+                           chat_id=chat.id, user_id=user.id, error=detail)
+        else:
+            logger.warning("Welcome message failed", chat_id=chat.id, user_id=user.id,
+                           error_type=type(exc).__name__, error=detail)
 
     # Send a private welcome only to this member if ALEXA successfully sent
     # them the join-request DM button for this exact group and they activated DM.
