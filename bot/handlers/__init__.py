@@ -5,6 +5,11 @@ from bot.handlers.auto_delete_middleware import StartMenuAutoDeleteMessageMiddle
 class DailyGroupMessageCounterMiddleware:
     """Count incoming human group messages for per-day activity reports."""
     async def __call__(self, handler, event, data):
+        # Run the feature handler BEFORE writing analytics. AI/network handlers
+        # may take several seconds; writing first would hold SQLite's single
+        # writer lock for the entire handler and block unrelated group updates.
+        result = await handler(event, data)
+
         message = event
         chat_type = getattr(getattr(message, "chat", None), "type", None)
         has_content = any(getattr(message, field, None) for field in (
@@ -26,8 +31,7 @@ class DailyGroupMessageCounterMiddleware:
             if session is not None:
                 day_key = datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
                 try:
-                    # Reuse the update's existing transaction; do not open a
-                    # second SQLite writer for every group message.
+                    # Keep the analytics write short and after slow feature work.
                     async with session.begin_nested():
                         row = await session.scalar(select(DailyGroupMessageStat).where(
                             DailyGroupMessageStat.group_id == message.chat.id,
@@ -52,7 +56,7 @@ class DailyGroupMessageCounterMiddleware:
                 except Exception:
                     # Optional analytics must never interrupt group handlers.
                     pass
-        return await handler(event, data)
+        return result
 
 
 
