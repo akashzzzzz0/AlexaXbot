@@ -148,6 +148,35 @@ def _social_context_instruction(text: str, history=None) -> str:
     )
 
 
+def _known_sender_name_context(history, current_text: str) -> str:
+    """Recover a name the sender explicitly shared earlier in this conversation."""
+    candidates = [
+        str(item_text)
+        for role, item_text in (history or [])
+        if role == "user"
+    ][-40:]
+    candidates.append(str(current_text or ""))
+    patterns = (
+        r"\bmy\s+name\s+is\s+([A-Za-z][A-Za-z'-]{1,30})",
+        r"\bmera\s+(?:naam|name)\s+(?:hai\s+)?([A-Za-z][A-Za-z'-]{1,30})",
+        r"\b([A-Za-z][A-Za-z'-]{1,30})\s+(?:naam|name)\s+(?:hai|ha)\s+mera\b",
+        r"\bname\s+ha\s+mera\s+([A-Za-z][A-Za-z'-]{1,30})",
+    )
+    for sentence in reversed(candidates):
+        for pattern in patterns:
+            match = re.search(pattern, sentence, re.IGNORECASE)
+            if match:
+                name = match.group(1).strip(" .,!?:;")
+                if name and name.casefold() not in {"hai", "ha", "mera", "my", "naam", "name"}:
+                    return (
+                        "[VERIFIED CONVERSATION FACT: The sender explicitly told you their "
+                        f"name is {name}. If they ask who they are or what you understood, "
+                        "use this fact naturally. Do not ask them to repeat it. Do not force "
+                        "their name into unrelated replies.]"
+                    )
+    return ""
+
+
 def _detect_user_gender_style(history, current_text: str) -> str:
     """Use only clear first-person self-identification; never guess from a name or ID."""
     girl_patterns = (
@@ -987,6 +1016,7 @@ async def _ask_ai(
     else:
         system_instruction += "The sender's gender is not clearly known. Keep the tone neutral and friendly; do not guess. "
     system_instruction += (
+        "CONVERSATION REASONING PRIORITY: Treat the chat as one continuous conversation, not isolated prompts. First identify what the newest message refers to, including the immediately preceding Alexa reply; then answer that exact point. If the user asks 'kya samjha?', 'kya samajh aaya?', 'what do you mean?', or a similar follow-up, explain the meaning of your own previous reply—not an unrelated fact about your persona. If the user has already supplied a name or corrected a fact, retrieve it from earlier turns and use it consistently; never claim not to know a fact that is plainly present in the chat. Do not change the subject to Alexa's gender, biography, or identity unless the newest message is actually about that subject. Prefer a relevant answer over a generic acknowledgement, joke, greeting, or follow-up question. " +
         "UNDERSTANDING FIRST: Before answering, silently work out the exact intent of the newest message. "
         "Read the whole message, not just its first few words. Handle multiple questions or instructions in one message and answer each relevant part. "
         "Be tolerant of typos, missing vowels, phonetic spellings, repeated letters, abbreviations, slang, code-switching, and informal Roman Urdu/Hindi/Punjabi; for example, 'kya kr rhy', 'kia kar rahe', 'smj', 'btana', and similar variants may express the same meaning. "
@@ -1254,7 +1284,8 @@ async def _process_alexa_ai_chat(message: Message) -> None:
             _history_loaded.add(key)
         gender_style = _detect_user_gender_style(history, original_text or text)
         social_context = _social_context_instruction(text, history)
-        contextual_prompt = f"{social_context}\n{prompt_text}"
+        known_name_context = _known_sender_name_context(history, original_text or text)
+        contextual_prompt = (f"{known_name_context}\n" if known_name_context else "") + f"{social_context}\n{prompt_text}"
         # Every chat response must come from Cloudflare, Gemini, or Groq.
         # No canned/local reply is allowed when all three providers are unavailable.
         if _is_bot_tease_statement(text):
