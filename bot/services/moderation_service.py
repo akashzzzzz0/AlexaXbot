@@ -240,6 +240,20 @@ async def mute_user(
     reason: str = "",
 ) -> bool:
     try:
+        # Check Telegram's live admin rights first so permission failures are
+        # reported clearly instead of attempting an action that cannot succeed.
+        bot_member = await bot.get_chat_member(group_id, bot.id)
+        if getattr(bot_member, "status", None) not in ("administrator", "creator"):
+            logger.warning("Mute unavailable: Alexa is not a group administrator", group_id=group_id)
+            return False
+        if getattr(bot_member, "status", None) != "creator" and not getattr(bot_member, "can_restrict_members", False):
+            logger.warning("Mute unavailable: Alexa lacks Restrict Members permission", group_id=group_id)
+            return False
+        target_member = await bot.get_chat_member(group_id, user_id)
+        if getattr(target_member, "status", None) in ("administrator", "creator"):
+            logger.warning("Mute unavailable: target is a group administrator", group_id=group_id, user_id=user_id)
+            return False
+
         until = None
         until_dt = None
         if duration and duration > 0:
