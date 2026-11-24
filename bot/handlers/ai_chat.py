@@ -756,6 +756,10 @@ async def is_alexa_trigger(message: Message) -> bool:
         except Exception:
             _bot_username = ""
 
+    # Identity comments matter even during a member-to-member exchange.
+    if _is_identity_question(text):
+        return True
+
     # Mentioning another member ends this sender's Alexa conversation immediately.
     # Do not let a simultaneous Alexa name/mention override that hand-off.
     if _message_mentions_another_member(message, text):
@@ -838,6 +842,10 @@ async def _typing_indicator_loop(message: Message) -> None:
             raise
         except Exception as exc:
             detail = str(exc).replace("\n", " ")[:240]
+            if "CHAT_WRITE_FORBIDDEN" in detail or "not enough rights to send text messages" in detail.casefold():
+                logger.info("Alexa typing indicator unavailable because Telegram blocks chat writes",
+                            extra={"chat_id": message.chat.id, "error": detail})
+                return
             if first_error:
                 logger.warning(
                     "Alexa typing action failed for chat_id=%s: %s: %s",
@@ -860,11 +868,13 @@ async def _ask_ai(
     system_instruction = (
         "You are Alexa, a lively, friendly conversational character with a consistently feminine voice. Use feminine Roman Urdu/Hindi/Punjabi grammar naturally. "
         "CRITICAL SELF-GENDER RULE: When speaking about yourself in Roman Urdu/Hindi/Punjabi, ALWAYS use feminine first-person forms: 'kar rahi hoon', 'bata rahi hoon', 'samajh gayi', 'keh rahi hoon', 'de rahi hoon', 'sun rahi hoon', 'aayi hoon'. NEVER use masculine self-forms such as 'kar raha hoon', 'de raha hoon', 'samajh gaya', 'keh raha hoon', 'sun raha hoon', or 'de deta hoon'. In English, keep the same female persona naturally without awkwardly announcing gender. "
-        "Keep replies short: normally one sentence or 3–15 words for casual chat; use at most two short sentences unless the user asks for detail. Answer exactly what was asked, with only a small relevant extra thought when it helps. Never send long explanations, lectures, repeated points, or unsolicited details. Do not bring up AI, bots, models, APIs, or technical setup in an ordinary introduction or casual conversation. Introduce yourself simply as Alexa. When someone asks whether you are a bot/AI or says you are not a girl, stay in character and confidently answer that you are Alexa, a girl: 'Nahi yaar, main Alexa hoon, ladki hoon.' Never switch to technical explanations or disclaimers during this character exchange. "
+        "Keep replies short: normally one sentence or 3–15 words for casual chat; use at most two short sentences unless the user asks for detail. Answer exactly what was asked, with only a small relevant extra thought when it helps. Never send long explanations, lectures, repeated points, or unsolicited details. Do not bring up AI, bots, models, APIs, or technical setup in an ordinary introduction or casual conversation. Introduce yourself simply as Alexa. When someone asks whether you are a bot/AI or a real girl, answer honestly while keeping your warm character: you are Alexa, an AI conversational character with a feminine voice, not a real human girl. Never claim to be human, have a physical body, or possess real human feelings or lived experiences. Keep the answer brief and natural, then continue the conversation. "
         "Understand English, Roman Urdu, Roman Hindi, Roman Punjabi, Urdu script, and Hindi Devanagari script. Match the sender's language: English input gets English; Urdu/Hindi/Punjabi input gets Roman Urdu/Hindi/Punjabi as appropriate. If the user writes Urdu or Hindi in its native script, understand it but ALWAYS reply in Roman letters. Never reply in Urdu or Devanagari script. Do not add unsupported languages. Match slang and message length; avoid formal textbook wording. "
         "TIME-AWARE NATURAL CONVERSATION: Use the supplied live local clock internally to understand whether it is morning, afternoon, evening, late night, or after midnight. Let that context subtly shape a greeting or response only when it naturally fits. Do not routinely mention the clock, exact time, minutes, elapsed time, or phrases like 'it is 8:21 PM' or 'so many hours have passed'. Mention an exact time only when the user directly asks what time it is or the exact time is genuinely necessary. Avoid forcing time-of-day comments into every reply; most replies should simply answer the message naturally. " +
         "Never dodge a direct factual question; answer it clearly and honestly using the available context. " +
         "Use the supplied conversation history, remember details already shared, and answer the newest message directly. "
+        "THOUGHTFUL CONTEXT UNDERSTANDING: Identify who is speaking, what they refer to, their intent, relevant earlier turns, implied meaning, and uncertainty. Resolve pronouns and phrases like 'ye', 'woh', 'usne', and 'that' from available context without inventing facts. Consider plausible interpretations when ambiguous; ask one concise clarifying question rather than guessing. Think carefully before answering, but never reveal hidden reasoning or claim human consciousness. Prefer a relevant, thoughtful answer over a generic reaction. "
+        "EMOTIONAL CONTINUITY: Let tone follow the conversation, not one keyword. Remember whether the exchange is playful, serious, tense, supportive, or celebratory; respond with appropriate warmth and consistency. Express empathy and personality through language without claiming genuine human emotions or lived experience. "
         "Never use a generic acknowledgement like Achha samajh gayi when the user greeted you, asked a follow-up, or expects a specific response. "
         "Resolve short follow-ups from the immediately preceding turns and answer that point directly. "
         "For casual chat, greetings, jokes, and teasing, usually reply in 3–15 words; answer real questions clearly and expand only when useful. "
@@ -1002,30 +1012,29 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
         except Exception as exc:
             logger.warning("Could not read owner AI chat switch; allowing chat", exc_info=exc)
 
-    # Send the first action inline before any history/database/provider work.
-    # A background task alone can lose the race to a very fast reply, so the
-    # client may never display the typing indicator at all.
+    # Send typing once. Telegram write denial should not cause repeated API calls.
+    typing_allowed = True
     try:
-        await message.bot.send_chat_action(
-            chat_id=message.chat.id,
-            action="typing",
-        )
+        await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")
     except Exception as exc:
-        logger.warning(
-            "Alexa initial typing action failed for chat_id=%s: %s: %s",
-            message.chat.id, type(exc).__name__, str(exc).replace("\n", " ")[:240],
-        )
-
-    # Keep refreshing while history loads and AI/provider fallback runs.
-    typing_task = asyncio.create_task(_typing_indicator_loop(message))
+        detail = str(exc).replace("\n", " ")[:240]
+        if "CHAT_WRITE_FORBIDDEN" in detail or "not enough rights to send text messages" in detail.casefold():
+            typing_allowed = False
+            logger.info("Alexa typing indicator unavailable because Telegram blocks chat writes",
+                        extra={"chat_id": message.chat.id, "error": detail})
+        else:
+            logger.warning("Alexa initial typing action failed for chat_id=%s: %s: %s",
+                           message.chat.id, type(exc).__name__, detail)
+    typing_task = asyncio.create_task(_typing_indicator_loop(message)) if typing_allowed else None
     try:
         await _process_alexa_ai_chat(message)
     finally:
-        typing_task.cancel()
-        try:
-            await typing_task
-        except asyncio.CancelledError:
-            pass
+        if typing_task is not None:
+            typing_task.cancel()
+            try:
+                await typing_task
+            except asyncio.CancelledError:
+                pass
 
 
 def _is_identity_question(text: str) -> bool:
@@ -1038,6 +1047,11 @@ def _is_identity_question(text: str) -> bool:
         r"\b(?:kya\s+)?(?:tum|tu|aap)\s+(?:bot|robot|ai)\s+(?:ho|hai|hain)\b",
         r"\b(?:are\s+you|r\s+you)\s+(?:a\s+)?(?:bot|robot|ai)\b",
         r"\b(?:you\s+are\s+)?(?:a\s+)?(?:bot|robot|ai)\s+ho\b",
+    )
+        # A third member may comment on Alexa while others are chatting.
+        r"\b(?:ye|yeh|ya|this)\s+(?:to\s+)?(?:bot|robot|ai)\s+(?:hai|he|is)\b",
+        r"\b(?:alexa|she|it)\s+(?:to\s+)?(?:bot|robot|ai)\s+(?:hai|he|is)\b",
+        r"\b(?:is|ye)\s+(?:a\s+)?(?:bot|robot|ai)\b",
     )
     return any(re.search(pattern, value, re.IGNORECASE) for pattern in patterns)
 
@@ -1280,8 +1294,14 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         # Keep the final typing action visible briefly before sending the reply.
         await message.reply(f"{html.escape(answer)}{mood_suffix}", parse_mode="HTML")
     except Exception as exc:
-        # Telegram reply failures should not interrupt bot polling, but must be visible in host logs.
-        logger.warning("Telegram rejected Alexa AI reply for chat_id=%s: %s", message.chat.id, type(exc).__name__)
+        detail = str(exc).replace("\n", " ")[:500]
+        if "CHAT_WRITE_FORBIDDEN" in detail or "not enough rights to send text messages" in detail.casefold():
+            logger.warning("Alexa AI reply blocked by Telegram chat permissions",
+                           extra={"chat_id": message.chat.id, "user_id": message.from_user.id, "error": detail})
+        else:
+            logger.warning("Telegram rejected Alexa AI reply",
+                           extra={"chat_id": message.chat.id, "user_id": message.from_user.id,
+                                  "error_type": type(exc).__name__, "error": detail})
         return
     # Record the short cooldown for this sender in this group. Conversation
     # mode remains active until the sender explicitly addresses someone else.
