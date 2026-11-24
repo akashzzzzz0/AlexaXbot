@@ -102,6 +102,10 @@ class DatabaseMiddleware(BaseMiddleware):
                                         if any(callback_data.startswith(prefix) for prefix in game_callbacks):
                                             await track_progress(session, db_user.id, "games")
                             except Exception as mission_error:
+                                # track_progress runs inside a nested transaction.
+                                # Its savepoint is rolled back automatically on error;
+                                # rolling back the outer session here would expire
+                                # group_security and other ORM objects already loaded.
                                 logger.warning("Mission progress tracking failed", error=str(mission_error))
                     except Exception as e:
                         # A failed flush (especially SQLite SQLITE_BUSY) leaves the
@@ -259,10 +263,8 @@ class DatabaseMiddleware(BaseMiddleware):
                                     ))
                                     await session.flush()
                     except Exception as inbox_error:
-                        try:
-                            await session.rollback()
-                        except Exception:
-                            pass
+                        # Inbox writes are isolated by begin_nested(); do not roll
+                        # back the update's outer session or expire loaded ORM state.
                         logger.warning("Could not save private message to owner inbox", user_id=user.id, error=str(inbox_error))
 
                 # Store only group messages that Telegram actually delivers to ALEXA.
@@ -293,10 +295,8 @@ class DatabaseMiddleware(BaseMiddleware):
                                 ))
                                 await session.flush()
                     except Exception as group_inbox_error:
-                        try:
-                            await session.rollback()
-                        except Exception:
-                            pass
+                        # The insert is isolated by begin_nested(); preserve the
+                        # outer session and loaded SecuritySettings on failure.
                         logger.warning("Could not save group message to owner inbox", chat_id=chat.id if chat else None, error=str(group_inbox_error))
 
                 # Emergency lockdown must run before command routers, not only in the catch-all handler.
