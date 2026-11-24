@@ -2177,7 +2177,7 @@ async def owner_inbox_delete_all_confirm(callback: CallbackQuery, **kwargs):
     builder.button(text="❌ Cancel", callback_data="owner:inbox")
     builder.adjust(1)
     await callback.message.edit_text(
-        "⚠️ <b>DELETE ALL USER INBOX MESSAGES?</b>\\n\\n"
+        "⚠️ <b>DELETE ALL USER INBOX MESSAGES?</b>\n\n"
         "This permanently removes every saved message from the User Messages / Inbox history. "
         "It does not delete Telegram chats or messages, group inbox records, users, or any other bot data.\\n\\n"
         "Confirm only if you want to clear this saved inbox.",
@@ -2195,12 +2195,11 @@ async def owner_inbox_delete_all(callback: CallbackQuery, db_session: AsyncSessi
     try:
         total = await db_session.scalar(select(func.count()).select_from(InboxMessage)) or 0
         if total:
-            from sqlalchemy import delete
             await db_session.execute(delete(InboxMessage))
             await db_session.commit()
         await callback.answer(f"Deleted {total} saved inbox message(s).", show_alert=True)
         await callback.message.edit_text(
-            "📩 <b>USER MESSAGES</b>\\n\\n"
+            "📩 <b>USER MESSAGES</b>\n\n"
             f"✅ Cleared <b>{total}</b> saved inbox message(s).\\n"
             "No Telegram messages, user accounts, group inbox records, or other bot data were changed.",
             parse_mode="HTML",
