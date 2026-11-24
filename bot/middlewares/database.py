@@ -1,5 +1,5 @@
 import asyncio
-from typing import Any, Awaitable, Callable, Dict
+from typing import Awaitable, Callable, Dict
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, Message, CallbackQuery, Update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,24 +9,6 @@ from bot.database.models import User, Wallet, Group, GroupMember, GroupMemberJoi
 import structlog
 
 logger = structlog.get_logger()
-
-async def _add_and_flush_with_busy_retry(session: AsyncSession, instance: Any) -> None:
-    """Persist one inbox row, retrying only transient SQLite writer contention."""
-    for attempt in range(6):
-        try:
-            async with session.begin_nested():
-                session.add(instance)
-                await session.flush()
-            return
-        except OperationalError as exc:
-            if "database is locked" not in str(exc).lower() or attempt == 5:
-                raise
-            # A shorter SQLite busy timeout lets concurrent Telegram updates
-            # take turns; bounded exponential backoff retries transient locks.
-            await asyncio.sleep(min(0.1 * (2 ** attempt), 1.0))
-
-
-
 
 async def _save_private_inbox_with_busy_retry(values: Dict[str, Any]) -> None:
     """Persist a private inbox row in a fresh transaction with redelivery checking."""
