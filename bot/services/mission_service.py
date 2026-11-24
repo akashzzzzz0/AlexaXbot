@@ -96,7 +96,7 @@ async def track_progress(session: AsyncSession, user_id: int, event_type: str) -
             if row is None:
                 row = UserMission(
                     user_id=user_id,
-                    mission_id=mission_id,
+                    mission_id=mission.id,
                     period=key,
                     progress=0,
                     completed=False,
@@ -133,7 +133,7 @@ async def track_progress(session: AsyncSession, user_id: int, event_type: str) -
         requirement = mission_requirement or 1
         statement = insert(UserMission).values(
             user_id=user_id,
-            mission_id=mission.id,
+            mission_id=mission_id,
             period=key,
             progress=1,
             completed=requirement <= 1,
@@ -151,4 +151,3 @@ async def track_progress(session: AsyncSession, user_id: int, event_type: str) -
             where=UserMission.completed.is_(False),
         )
         await _execute_with_sqlite_busy_retry(statement)
-    await session.flush()
