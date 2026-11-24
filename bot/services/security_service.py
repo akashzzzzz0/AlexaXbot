@@ -221,6 +221,99 @@ def count_hashtags(text: str) -> int:
     return len(re.findall(r"#\w+", text))
 
 
+def check_content_lock_violations(
+    message: Message,
+    security: SecuritySettings,
+    approved_sticker_user: bool = False,
+) -> list[str]:
+    """Return only content-lock violations; do not mutate anti-spam/flood state."""
+    violations = []
+    text = message.text or message.caption or ""
+
+    entities = list(getattr(message, "entities", None) or []) + list(getattr(message, "caption_entities", None) or [])
+    entity_links = []
+    has_hidden_mention = False
+    for entity in entities:
+        raw_type = getattr(entity, "type", None)
+        entity_type = getattr(raw_type, "value", raw_type)
+        if entity_type == "url":
+            entity_links.append("url_entity")
+        elif entity_type == "text_link" and getattr(entity, "url", None):
+            entity_links.append(entity.url)
+        elif entity_type == "text_mention":
+            has_hidden_mention = True
+
+    button_links = []
+    reply_markup = getattr(message, "reply_markup", None)
+    for row in (getattr(reply_markup, "inline_keyboard", None) or []):
+        for button in row:
+            button_url = getattr(button, "url", None)
+            if button_url:
+                button_links.append(button_url)
+            login_url = getattr(button, "login_url", None)
+            login_destination = getattr(login_url, "url", None)
+            if login_destination:
+                button_links.append(login_destination)
+    link_scan_text = " ".join([text, *entity_links, *button_links])
+
+    is_forwarded = any((
+        getattr(message, "forward_origin", None),
+        getattr(message, "forward_from", None),
+        getattr(message, "forward_from_chat", None),
+        getattr(message, "forward_sender_name", None),
+        getattr(message, "is_automatic_forward", False),
+    ))
+    sender = getattr(message, "from_user", None)
+    via_bot = getattr(message, "via_bot", None)
+
+    if security.lock_text and message.text and not message.caption:
+        violations.append("locked_text")
+    if security.lock_links and (
+        contains_link(link_scan_text) or "url_entity" in entity_links or bool(button_links)
+    ):
+        violations.append("locked_link")
+    if security.lock_bots and ((sender is not None and getattr(sender, "is_bot", False)) or via_bot):
+        violations.append("locked_bot")
+    if security.lock_inline and (
+        getattr(reply_markup, "inline_keyboard", None) or via_bot
+    ):
+        violations.append("locked_inline")
+    if security.lock_mentions and (count_mentions(text) > 0 or has_hidden_mention):
+        violations.append("locked_mention")
+    if security.lock_hashtags and count_hashtags(text) > 0:
+        violations.append("locked_hashtag")
+    if security.lock_photos and getattr(message, "photo", None):
+        violations.append("locked_photo")
+    if security.lock_videos and (
+        getattr(message, "video", None) or getattr(message, "video_note", None)
+    ):
+        violations.append("locked_video")
+    if security.lock_gifs and getattr(message, "animation", None):
+        violations.append("locked_gif")
+    if security.lock_games and (
+        getattr(message, "dice", None) or getattr(message, "game", None)
+    ):
+        violations.append("locked_game")
+    if security.lock_voice and getattr(message, "voice", None):
+        violations.append("locked_voice")
+    if security.lock_audio and getattr(message, "audio", None):
+        violations.append("locked_audio")
+    if security.lock_documents and getattr(message, "document", None):
+        violations.append("locked_document")
+    if security.lock_stickers and getattr(message, "sticker", None) and not approved_sticker_user:
+        violations.append("locked_sticker")
+    if security.lock_polls and getattr(message, "poll", None):
+        violations.append("locked_poll")
+    if security.lock_forwards and is_forwarded:
+        violations.append("locked_forward")
+    if security.lock_locations and getattr(message, "location", None):
+        violations.append("locked_location")
+    if security.lock_contacts and getattr(message, "contact", None):
+        violations.append("locked_contact")
+
+    return list(dict.fromkeys(violations))
+
+
 async def check_message_violations(
     message: Message,
     security: SecuritySettings,
@@ -337,53 +430,7 @@ async def check_message_violations(
         violations.append("mention_spam")
     if security.anti_hashtag_spam and count_hashtags(text) > 5:
         violations.append("hashtag_spam")
-    # Content locks are independent from spam thresholds: a locked type must be
-    # enforced even when the message is otherwise harmless.
-    if security.lock_text and message.text and not message.caption:
-        violations.append("locked_text")
-    if security.lock_links and (contains_link(link_scan_text) or "url_entity" in entity_links):
-        violations.append("locked_link")
-    if security.lock_bots and message.from_user and message.from_user.is_bot:
-        violations.append("locked_bot")
-    if security.lock_inline and getattr(message, "reply_markup", None) and getattr(message.reply_markup, "inline_keyboard", None):
-        violations.append("locked_inline")
-    if security.lock_mentions and count_mentions(text) > 0:
-        violations.append("locked_mention")
-    if security.lock_hashtags and count_hashtags(text) > 0:
-        violations.append("locked_hashtag")
-    if security.lock_photos and message.photo:
-        violations.append("locked_photo")
-    if security.lock_videos and (message.video or getattr(message, "video_note", None)):
-        violations.append("locked_video")
-    if security.lock_gifs and getattr(message, "animation", None):
-        violations.append("locked_gif")
-    if security.lock_games and (getattr(message, "dice", None) or getattr(message, "game", None)):
-        violations.append("locked_game")
-    if security.lock_voice and message.voice:
-        violations.append("locked_voice")
-    if security.lock_audio and message.audio:
-        violations.append("locked_audio")
-    if security.lock_documents and message.document:
-        violations.append("locked_document")
-    if security.lock_stickers and message.sticker and not approved_sticker_user:
-        violations.append("locked_sticker")
-    if security.lock_polls and message.poll:
-        violations.append("locked_poll")
-    if security.lock_forwards and is_forwarded:
-        violations.append("locked_forward")
-    if security.lock_locations and message.location:
-        violations.append("locked_location")
-    if security.lock_contacts and message.contact:
-        violations.append("locked_contact")
-    if security.lock_mentions and count_mentions(text) > 0:
-        violations.append("locked_mention")
-    if security.lock_hashtags and count_hashtags(text) > 0:
-        violations.append("locked_hashtag")
-    if security.lock_inline and getattr(message, "via_bot", None):
-        violations.append("locked_inline")
-    if security.lock_bots and getattr(message, "via_bot", None):
-        violations.append("locked_bot")
-
+    violations.extend(check_content_lock_violations(message, security, approved_sticker_user))
     return list(dict.fromkeys(violations))
 
 

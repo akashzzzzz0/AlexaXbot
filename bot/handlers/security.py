@@ -315,7 +315,7 @@ async def toggle_lock(callback: CallbackQuery, _: callable, db_session: AsyncSes
     security = await _get_or_create_security(db_session, callback.message.chat.id)
 
     field_map = {
-        'text': 'lock_text', 'links': 'lock_links', 'photos': 'lock_photos',
+        'text': 'lock_text', 'chat': 'lock_text', 'links': 'lock_links', 'photos': 'lock_photos',
         'videos': 'lock_videos', 'gifs': 'lock_gifs', 'audio': 'lock_audio',
         'voice': 'lock_voice', 'docs': 'lock_documents', 'polls': 'lock_polls',
         'games': 'lock_games', 'bots': 'lock_bots', 'forwards': 'lock_forwards',
@@ -511,7 +511,7 @@ async def cmd_lock(message: Message, _: callable, db_session: AsyncSession = Non
     is_locking = command == 'lock'
 
     field_map = {
-        'text': 'lock_text',
+        'text': 'lock_text', 'chat': 'lock_text',
         'link': 'lock_links', 'links': 'lock_links', 'url': 'lock_links', 'urls': 'lock_links',
         'photo': 'lock_photos', 'photos': 'lock_photos', 'image': 'lock_photos', 'images': 'lock_photos',
         'video': 'lock_videos', 'videos': 'lock_videos', 'videonote': 'lock_videos',
@@ -530,7 +530,7 @@ async def cmd_lock(message: Message, _: callable, db_session: AsyncSession = Non
     }
     all_fields = sorted(set(field_map.values()))
     if not lock_type:
-        await message.reply('Usage: /lock <all|text|links|photos|videos|gifs|audio|voice|docs|polls|games|bots|forwards|contacts|locations|stickers|inline|mentions|hashtags>\nUse /unlock <type> to turn a lock off.')
+        await message.reply('Usage: /lock <all|chat|text|links|photos|videos|gifs|audio|voice|docs|polls|games|bots|forwards|contacts|locations|stickers|inline|mentions|hashtags>\nUse /unlock <type> to turn a lock off.')
         return
 
     security = await _get_or_create_security(db_session, message.chat.id)

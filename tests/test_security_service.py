@@ -1,9 +1,21 @@
 """Regression tests for content-lock enforcement. Run after installing requirements."""
+import importlib.util
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from bot.database.models import SecuritySettings
 from bot.services.security_service import check_message_violations
+
+# Load the middleware module directly so this focused test does not import the
+# middleware package's unrelated Redis-backed throttling dependencies.
+_content_locks_spec = importlib.util.spec_from_file_location(
+    "content_locks_test_module",
+    Path(__file__).resolve().parents[1] / "bot" / "middlewares" / "content_locks.py",
+)
+content_locks = importlib.util.module_from_spec(_content_locks_spec)
+_content_locks_spec.loader.exec_module(content_locks)
 
 
 def fake_message(text="hello", *, is_bot=False, markup=None, sender_id=123, bot_id=None):
@@ -53,6 +65,173 @@ class ContentLockTests(unittest.IsolatedAsyncioTestCase):
             lock_polls=False, lock_forwards=False, lock_locations=False,
             lock_contacts=False,
         )
+
+
+    async def test_all_content_locks_detect_their_matching_message_types(self):
+        cases = [
+            ("lock_text", fake_message("plain text"), "locked_text"),
+            ("lock_links", fake_message("https://example.com"), "locked_link"),
+        ]
+        for field, message, expected in cases:
+            with self.subTest(field=field):
+                setattr(self.security, field, True)
+                self.assertIn(expected, await check_message_violations(message, self.security))
+                setattr(self.security, field, False)
+
+        media_cases = [
+            ("lock_photos", "photo", "locked_photo"),
+            ("lock_videos", "video", "locked_video"),
+            ("lock_gifs", "animation", "locked_gif"),
+            ("lock_audio", "audio", "locked_audio"),
+            ("lock_voice", "voice", "locked_voice"),
+            ("lock_documents", "document", "locked_document"),
+            ("lock_polls", "poll", "locked_poll"),
+            ("lock_games", "dice", "locked_game"),
+            ("lock_forwards", "forward_origin", "locked_forward"),
+            ("lock_contacts", "contact", "locked_contact"),
+            ("lock_locations", "location", "locked_location"),
+        ]
+        for field, attr, expected in media_cases:
+            with self.subTest(field=field):
+                setattr(self.security, field, True)
+                message = fake_message()
+                setattr(message, attr, object())
+                self.assertIn(expected, await check_message_violations(message, self.security))
+                setattr(self.security, field, False)
+
+    async def test_lock_all_fields_are_individually_enforceable(self):
+        fields = (
+            "lock_text", "lock_links", "lock_photos", "lock_videos", "lock_gifs",
+            "lock_audio", "lock_voice", "lock_documents", "lock_polls", "lock_games",
+            "lock_bots", "lock_forwards", "lock_contacts", "lock_locations",
+            "lock_stickers", "lock_inline", "lock_mentions", "lock_hashtags",
+        )
+        for field in fields:
+            self.assertTrue(hasattr(self.security, field), field)
+
+    async def test_content_lock_middleware_deletes_locked_text_and_stops_dispatch(self):
+        self.security.lock_text = True
+        event = SimpleNamespace(
+            chat=SimpleNamespace(id=-100123, type="supergroup"),
+            message_id=10,
+            from_user=SimpleNamespace(id=123, is_bot=False, username="member"),
+            sender_chat=None,
+            text="blocked text",
+            caption=None,
+            entities=[],
+            caption_entities=[],
+            reply_markup=None,
+            photo=None, video=None, video_note=None, animation=None, dice=None,
+            game=None, voice=None, audio=None, document=None, sticker=None,
+            poll=None, location=None, contact=None, forward_origin=None,
+            forward_from=None, forward_from_chat=None, forward_sender_name=None,
+            is_automatic_forward=False, via_bot=None, edit_date=None,
+        )
+        event.delete = AsyncMock()
+        event.bot = SimpleNamespace(
+            id=999,
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(status="member")),
+        )
+        handler = AsyncMock(return_value="handled")
+        with patch.object(content_locks, "Message", SimpleNamespace):
+            result = await content_locks.ContentLockEnforcementMiddleware()(
+                handler, event, {"group_security": self.security, "db_session": None}
+            )
+        event.delete.assert_awaited_once()
+        handler.assert_not_awaited()
+        self.assertIsNone(result)
+
+    async def test_content_lock_middleware_exempts_group_admins(self):
+        self.security.lock_text = True
+        event = SimpleNamespace(
+            chat=SimpleNamespace(id=-100123, type="supergroup"),
+            message_id=11,
+            from_user=SimpleNamespace(id=123, is_bot=False, username="admin"),
+            sender_chat=None,
+            text="admin text",
+            caption=None,
+            entities=[],
+            caption_entities=[],
+            reply_markup=None,
+            photo=None, video=None, video_note=None, animation=None, dice=None,
+            game=None, voice=None, audio=None, document=None, sticker=None,
+            poll=None, location=None, contact=None, forward_origin=None,
+            forward_from=None, forward_from_chat=None, forward_sender_name=None,
+            is_automatic_forward=False, via_bot=None, edit_date=None,
+        )
+        event.delete = AsyncMock()
+        event.bot = SimpleNamespace(
+            id=999,
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(status="administrator")),
+        )
+        handler = AsyncMock(return_value="handled")
+        with patch.object(content_locks, "Message", SimpleNamespace):
+            result = await content_locks.ContentLockEnforcementMiddleware()(
+                handler, event, {"group_security": self.security, "db_session": None}
+            )
+        event.delete.assert_not_awaited()
+        handler.assert_awaited_once()
+        self.assertEqual(result, "handled")
+
+    async def test_content_lock_middleware_preserves_approved_sticker_exemption(self):
+        self.security.lock_stickers = True
+        event = SimpleNamespace(
+            chat=SimpleNamespace(id=-100123, type="supergroup"),
+            message_id=12,
+            from_user=SimpleNamespace(id=123, is_bot=False, username="member"),
+            sender_chat=None,
+            text=None, caption=None, entities=[], caption_entities=[],
+            reply_markup=None, photo=None, video=None, video_note=None,
+            animation=None, dice=None, game=None, voice=None, audio=None,
+            document=None, sticker=object(), poll=None, location=None,
+            contact=None, forward_origin=None, forward_from=None,
+            forward_from_chat=None, forward_sender_name=None,
+            is_automatic_forward=False, via_bot=None, edit_date=None,
+        )
+        event.delete = AsyncMock()
+        event.bot = SimpleNamespace(
+            id=999,
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(status="member")),
+        )
+        handler = AsyncMock(return_value="handled")
+        approved = SimpleNamespace(group_id=-100123, user_id=123, approved_sticker=True)
+        with patch.object(content_locks, "Message", SimpleNamespace):
+            result = await content_locks.ContentLockEnforcementMiddleware()(
+                handler, event,
+                {"group_security": self.security, "db_session": None, "db_member": approved},
+            )
+        event.delete.assert_not_awaited()
+        handler.assert_awaited_once()
+        self.assertEqual(result, "handled")
+
+    async def test_content_lock_middleware_does_not_take_over_anti_link(self):
+        self.security.anti_link = True
+        event = SimpleNamespace(
+            chat=SimpleNamespace(id=-100123, type="supergroup"),
+            message_id=13,
+            from_user=SimpleNamespace(id=123, is_bot=False, username="member"),
+            sender_chat=None,
+            text="https://example.com",
+            caption=None, entities=[], caption_entities=[], reply_markup=None,
+            photo=None, video=None, video_note=None, animation=None, dice=None,
+            game=None, voice=None, audio=None, document=None, sticker=None,
+            poll=None, location=None, contact=None, forward_origin=None,
+            forward_from=None, forward_from_chat=None, forward_sender_name=None,
+            is_automatic_forward=False, via_bot=None, edit_date=None,
+        )
+        event.delete = AsyncMock()
+        event.bot = SimpleNamespace(
+            id=999,
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(status="member")),
+        )
+        handler = AsyncMock(return_value="handled")
+        with patch.object(content_locks, "Message", SimpleNamespace):
+            result = await content_locks.ContentLockEnforcementMiddleware()(
+                handler, event, {"group_security": self.security, "db_session": None}
+            )
+        event.delete.assert_not_awaited()
+        handler.assert_awaited_once()
+        self.assertEqual(result, "handled")
 
     async def test_mentions_are_locked(self):
         self.assertIn("locked_mention", await check_message_violations(fake_message("hello @someone"), self.security))
