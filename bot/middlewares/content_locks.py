@@ -70,8 +70,24 @@ class ContentLockEnforcementMiddleware(BaseMiddleware):
         if security is None or not any(bool(getattr(security, field, False)) for field in LOCK_FIELDS):
             return await handler(event, data)
 
-        # Telegram group administrators and the configured bot owner retain
-        # control of the group and are exempt from member content locks.
+        try:
+            violations = check_content_lock_violations(event, security)
+        except Exception as exc:
+            logger.exception(
+                "Content-lock scan failed",
+                group_id=event.chat.id,
+                message_id=event.message_id,
+                error=str(exc),
+            )
+            return await handler(event, data)
+
+        matched = [violation for violation in violations if violation.startswith("locked_")]
+        if not matched:
+            return await handler(event, data)
+
+        # Verify administrator exemptions only for messages that actually match
+        # a lock. This avoids a Telegram API request for every ordinary message
+        # while a group's locks are enabled.
         try:
             from bot.config import settings
             if sender is not None and settings.effective_owner_id and sender.id == settings.effective_owner_id:
@@ -86,8 +102,6 @@ class ContentLockEnforcementMiddleware(BaseMiddleware):
                 if status in ("administrator", "creator"):
                     return await handler(event, data)
             except Exception as exc:
-                # Fail closed for a configured lock if Telegram cannot verify
-                # the sender; deletion itself still reports missing bot rights.
                 logger.warning(
                     "Could not verify sender admin status for content locks; enforcing enabled locks",
                     group_id=event.chat.id,
@@ -95,8 +109,7 @@ class ContentLockEnforcementMiddleware(BaseMiddleware):
                     error=str(exc),
                 )
 
-        approved_sticker_user = False
-        if getattr(event, "sticker", None) is not None and sender is not None:
+        if getattr(event, "sticker", None) is not None and "locked_sticker" in matched and sender is not None:
             member = data.get("db_member")
             if member is None or getattr(member, "group_id", event.chat.id) != event.chat.id or getattr(member, "user_id", sender.id) != sender.id:
                 member = None
@@ -115,24 +128,14 @@ class ContentLockEnforcementMiddleware(BaseMiddleware):
                         user_id=sender.id,
                         error=str(exc),
                     )
-            approved_sticker_user = bool(getattr(member, "approved_sticker", False))
+            if bool(getattr(member, "approved_sticker", False)):
+                matched = [
+                    violation for violation in check_content_lock_violations(
+                        event, security, approved_sticker_user=True
+                    )
+                    if violation.startswith("locked_")
+                ]
 
-        try:
-            violations = check_content_lock_violations(
-                event,
-                security,
-                approved_sticker_user=approved_sticker_user,
-            )
-        except Exception as exc:
-            logger.exception(
-                "Content-lock scan failed",
-                group_id=event.chat.id,
-                message_id=event.message_id,
-                error=str(exc),
-            )
-            return await handler(event, data)
-
-        matched = [violation for violation in violations if violation.startswith("locked_")]
         if not matched:
             return await handler(event, data)
 
