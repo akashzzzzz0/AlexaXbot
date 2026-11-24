@@ -34,6 +34,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ai_chat._last_alexa_reply_at.clear()
         ai_chat._active_conversations.clear()
         ai_chat._group_recent_activity.clear()
+        ai_chat._group_recent_messages.clear()
 
     def test_daily_ranking_question_variants_are_recognized(self):
         for text in (
@@ -136,6 +137,31 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         second.from_user = SimpleNamespace(id=67890, is_bot=False)
         self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(second)))
 
+    def test_recent_group_context_includes_other_members_and_excludes_current_update(self):
+        first = _group_message("Kal match dekha?", chat_id=-100777)
+        first.message_id = 101
+        first.from_user.full_name = "Ayaan"
+        second = _group_message("Haan, bohat zabardast tha", chat_id=-100777)
+        second.message_id = 102
+        second.from_user.full_name = "Sara"
+        current = _group_message("Ye bot hai", chat_id=-100777)
+        current.message_id = 103
+        ai_chat._record_group_activity(first)
+        ai_chat._record_group_activity(second)
+        ai_chat._record_group_activity(current)
+        context = ai_chat._recent_group_conversation_context(current)
+        self.assertIn("Ayaan: Kal match dekha?", context)
+        self.assertIn("Sara: Haan, bohat zabardast tha", context)
+        self.assertNotIn("Ye bot hai", context)
+
+    def test_identity_comment_triggers_even_during_member_conversation(self):
+        chat_id = -100778
+        now = __import__("time").monotonic()
+        ai_chat._group_recent_activity[chat_id].append((now, 111))
+        ai_chat._group_recent_activity[chat_id].append((now, 222))
+        self.assertTrue(asyncio.run(
+            ai_chat.is_alexa_trigger(_group_message("ye bot hai", chat_id=chat_id))
+        ))
     def test_smart_reply_ignores_active_member_to_member_conversation(self):
         chat_id = -100555
         ai_chat._group_recent_activity[chat_id].clear()
