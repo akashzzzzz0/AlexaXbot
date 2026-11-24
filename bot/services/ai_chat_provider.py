@@ -173,6 +173,9 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
         "temperature": temperature,
         "max_tokens": max_tokens,
         "stream": False,
+        # GLM-4.7-Flash enables thinking by default. Disable it for chat
+        # completions so the public assistant content is returned in content.
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
