@@ -28,6 +28,27 @@ async def _add_and_flush_with_busy_retry(session: AsyncSession, instance: Any) -
 
 
 
+async def _save_private_inbox_with_busy_retry(values: Dict[str, Any]) -> None:
+    """Persist a private inbox row in a fresh transaction with redelivery checking."""
+    from bot.database.connection import async_session_maker
+
+    for attempt in range(6):
+        try:
+            async with async_session_maker() as inbox_session:
+                existing = await inbox_session.scalar(select(InboxMessage.id).where(
+                    InboxMessage.user_id == values["user_id"],
+                    InboxMessage.telegram_message_id == values["telegram_message_id"],
+                ))
+                if not existing:
+                    inbox_session.add(InboxMessage(**values))
+                    await inbox_session.commit()
+            return
+        except OperationalError as exc:
+            if "database is locked" not in str(exc).lower() or attempt == 5:
+                raise
+            await asyncio.sleep(min(0.1 * (2 ** attempt), 1.0))
+
+
 async def _save_group_inbox_with_busy_retry(values: Dict[str, Any]) -> None:
     """Insert a group inbox row in a fresh transaction, deduplicating redeliveries."""
     from bot.database.connection import async_session_maker
@@ -118,6 +139,7 @@ class DatabaseMiddleware(BaseMiddleware):
         _mission_event_type = None
         _mission_user_id = None
         _pending_group_inbox = None
+        _pending_private_inbox = None
         try:
             async with async_session_maker() as session:
                 data["db_session"] = session
@@ -284,35 +306,22 @@ class DatabaseMiddleware(BaseMiddleware):
                         data["db_member"] = None
                         logger.warning("Could not load group data from DB", error=str(e))
 
-                # Save private messages from non-owner users for the owner-only inbox.
-                # Only metadata is stored; the original message stays in the user's chat.
+                # Stage private inbox metadata. Persist it after the update's
+                # bookkeeping commit in a separate short-lived transaction.
                 if isinstance(event, Update) and event.message and event.message.chat.type == "private" and user and not user.is_bot:
                     try:
                         from bot.handlers.owner import is_owner
                         if not is_owner(user.id):
                             incoming = event.message
-                            # Telegram may redeliver an update after a timeout.
-                            # Match the group inbox behavior and avoid duplicate
-                            # private conversation rows for the same Telegram message.
-                            already_saved = await session.scalar(select(InboxMessage.id).where(
-                                InboxMessage.user_id == user.id,
-                                InboxMessage.telegram_message_id == incoming.message_id,
-                            ))
-                            if not already_saved:
-                                preview = _owner_inbox_preview(incoming)
-                                # Flush inside a savepoint so inbox persistence
-                                # errors cannot poison the main update transaction.
-                                await _add_and_flush_with_busy_retry(session, InboxMessage(
-                                    user_id=user.id,
-                                    telegram_message_id=incoming.message_id,
-                                    content_type=str(incoming.content_type),
-                                    preview=preview[:1000],
-                                    is_read=False,
-                                ))
-                    except Exception as inbox_error:
-                        # Inbox writes are isolated by begin_nested(); do not roll
-                        # back the update's outer session or expire loaded ORM state.
-                        logger.warning("Could not save private message to owner inbox", user_id=user.id, error=str(inbox_error))
+                            _pending_private_inbox = {
+                                "user_id": user.id,
+                                "telegram_message_id": incoming.message_id,
+                                "content_type": str(incoming.content_type),
+                                "preview": _owner_inbox_preview(incoming)[:1000],
+                                "is_read": False,
+                            }
+                    except Exception as inbox_stage_error:
+                        logger.warning("Could not stage private message for owner inbox", user_id=user.id, error=str(inbox_stage_error))
 
                 # Stage group inbox data only. The insert runs after the
                 # middleware bookkeeping commit in its own short-lived session.
@@ -374,6 +383,17 @@ class DatabaseMiddleware(BaseMiddleware):
                 # SQLite write transactions remain open under concurrent polling.
                 await session.commit()
                 _db_ready = True
+                # Private inbox writes use a fresh transaction so read snapshots
+                # cannot block SQLite writer upgrades under concurrent updates.
+                if _pending_private_inbox:
+                    try:
+                        await _save_private_inbox_with_busy_retry(_pending_private_inbox)
+                    except Exception as inbox_error:
+                        logger.warning(
+                            "Could not save private message to owner inbox",
+                            user_id=_pending_private_inbox.get("user_id"),
+                            error=str(inbox_error),
+                        )
                 # Group inbox writes use a fresh transaction so a read snapshot
                 # from update bookkeeping cannot block the SQLite writer.
                 if _pending_group_inbox:
