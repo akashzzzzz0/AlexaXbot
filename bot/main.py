@@ -395,10 +395,15 @@ async def main() -> None:
     # for every message and caused avoidable "database is locked" failures.
     from bot.middlewares.auto_delete import AutoDeleteCommandMiddleware
     from bot.middlewares.anti_link import AntiLinkEnforcementMiddleware
-    # Apply group Anti-Link checks before feature handlers.
+    from bot.middlewares.content_locks import ContentLockEnforcementMiddleware
+    # Apply group content locks and Anti-Link checks before feature handlers.
     dp.message.outer_middleware(AntiLinkEnforcementMiddleware())
     dp.edited_message.outer_middleware(AntiLinkEnforcementMiddleware())
     dp.message.outer_middleware(AutoDeleteCommandMiddleware())
+    # Content locks run first, including for edited messages; they only enforce
+    # lock_* violations and do not change Anti-Link or other protection behavior.
+    dp.message.outer_middleware(ContentLockEnforcementMiddleware())
+    dp.edited_message.outer_middleware(ContentLockEnforcementMiddleware())
 
     # IMPORTANT: Middleware registration order in aiogram 3.
     # outer_middleware uses LIFO — last registered runs FIRST.
