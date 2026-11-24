@@ -365,9 +365,11 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("Avoid chatbot clichés", system)
         self.assertNotIn("Sirf casual Roman Hindi/Hinglish", system)
         self.assertIn("ALEXA'S CHARACTER IDENTITY IS FIXED", system)
-        self.assertIn("fictional female character powered by AI", system)
-        self.assertIn("AI bot with a female character/personality", system)
-        self.assertIn("do not falsely deny being a bot", system)
+        self.assertIn("fictional female character", system)
+        self.assertIn("AI-powered", system)
+        self.assertIn("baby bot", system)
+        self.assertIn("NOT a direct identity question", system)
+        self.assertIn("do not add a disclosure unless they clearly ask", system)
         self.assertNotIn("not a real human girl", system)
         self.assertNotIn("do not agree that she is a bot", system)
         self.assertIn("consistently feminine", system)
@@ -403,6 +405,9 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                 self.assertTrue(ai_chat._is_identity_question(text))
         # A standalone "bot" is a casual nickname/tease, not a factual question.
         self.assertFalse(ai_chat._is_identity_question("bot"))
+        self.assertFalse(ai_chat._is_identity_question("Baby bot"))
+        self.assertFalse(ai_chat._is_identity_question("Baby bot, kitna sochogi?"))
+        self.assertTrue(ai_chat._is_identity_question("Tum bot ho?"))
 
 
     def test_smart_group_prompt_does_not_force_hindi_for_other_languages(self):
