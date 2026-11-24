@@ -81,6 +81,10 @@ def _classify_social_intent(text: str, history=None) -> str:
     )
     if not value:
         return "empty"
+    if re.search(r"\b(?:don't|dont|do not|stop|mat)\b.{0,45}\b(?:call|keh|bolo|address|ji|sir|madam)\b|\b(?:mujhe|mujy)\b.{0,45}\b(?:ji|sir|madam)\b.{0,25}\b(?:mat|na|pasand|uff|keh)\b|\b(?:uff|annoying|irritating)\b.{0,50}\b(?:ji|sir|madam|call|keh)\b", value):
+        return "address_preference_correction"
+    if re.search(r"\b(?:nahi bata|nahi bta|nahin bata|faida nahi|koi faida|leave it|forget it|not telling|no point|rehne do|chhoro|chorho)\b", value):
+        return "disengagement"
     if re.search(r"\b(?:thanks?|thank you|shukriya|dhanyavaad)\b", value):
         return "gratitude"
     if re.search(r"\b(?:sorry|maaf|maafi|my mistake|galti ho)\b", value):
@@ -143,6 +147,9 @@ def _social_context_instruction(text: str, history=None) -> str:
         "If the message is a correction, use the corrected information. "
         "If it is a question, answer it directly. If it is a personal update, react to the update first. "
         "If the sender is upset, be calm and supportive; do not tease. "
+        "If the sender corrects a preference or says they dislike a word, nickname, honorific, tone, or way you address them, treat that as clear feedback: acknowledge the exact issue briefly and stop using that form immediately in later replies in this conversation. Do not repeat the disliked word as a form of address, and do not make them explain the preference again. "
+        "If the sender says they will not explain, that there is no point telling you, or asks to leave it, respect the disengagement. Do not ask again, do not repeat 'batao', 'main sun rahi hoon', or 'kya hua'; if the cause is clear from recent turns, own the specific mistake and apologize briefly, then give them space. "
+
         "If the sender is joking, keep humour light and respectful. "
         "Never force the suggested emotion if the surrounding conversation contradicts it.]"
     )
@@ -1040,6 +1047,9 @@ async def _ask_ai(
         "whether the conversation is opening, continuing, correcting, joking, or ending. Avoid repeating the same "
         "meaning or sentence pattern from your recent replies. Be specific to this moment; do not force a greeting, "
         "identity explanation, question, joke, or generic 'I'm listening' line when it does not fit. "
+        "IMPORTANT: Treat feedback about how you address the sender as a conversation-level preference, not as a throwaway remark. If they object to an honorific or title, stop using it immediately; do not keep attaching it to their name. When they show frustration after you repeat a mistake, acknowledge the actual repeated mistake instead of asking 'kya hua?' or 'kya galti hui?'. If the reason is already visible in the recent turns, do not pretend you do not understand. "
+        "When the sender says they will not tell you, that telling you is pointless, or they want to drop the subject, stop requesting an explanation. Acknowledge what you already know, apologize if you caused it, and leave the next move to them without another question. "
+
     )
     messages = [
         {"role": role, "content": old_text}
