@@ -7,6 +7,7 @@ from html import escape
 
 import structlog
 from aiogram import Router, F
+from aiogram.exceptions import TelegramForbiddenError
 from aiogram.types import ChatJoinRequest, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from bot.config import settings
 
@@ -105,17 +106,22 @@ async def activate_join_request_dm(
     try:
         await callback.message.delete()
     except Exception as exc:
-        logger.info("Could not remove join-request verification message", user_id=callback.from_user.id, error=str(exc))
+        logger.debug("Could not remove join-request verification message", user_id=callback.from_user.id, error=str(exc))
 
     try:
         # Reuse the existing /start welcome experience and its existing buttons.
         # Pass callback.from_user because callback.message.from_user is the bot.
         from bot.handlers.start import _send_add_group_prompt
-        await _send_add_group_prompt(callback.message, db_user, user=callback.from_user)
-        logger.info("Join-request DM activated", user_id=callback.from_user.id)
+        sent = await _send_add_group_prompt(callback.message, db_user, user=callback.from_user)
+        if sent:
+            logger.info("Join-request DM activated", user_id=callback.from_user.id)
+        else:
+            # The helper already recorded that Telegram rejected the private DM.
+            # Do not send another message to the same unavailable chat.
+            logger.info("Join-request verification completed but welcome DM is unavailable", user_id=callback.from_user.id)
+    except TelegramForbiddenError as exc:
+        # Defensive guard for any Telegram call added to this flow in the future.
+        logger.info("Join-request welcome DM is unavailable", user_id=callback.from_user.id, error=str(exc))
     except Exception as exc:
+        # A welcome-screen failure must not undo verification or crash the callback.
         logger.warning("Could not show ALEXA welcome after join-request verification", user_id=callback.from_user.id, error=str(exc))
-        await callback.bot.send_message(
-            callback.message.chat.id,
-            "✅ Verification complete! ALEXA is active in this private chat. Send your message here anytime.",
-        )
