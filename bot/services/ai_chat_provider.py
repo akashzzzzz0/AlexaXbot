@@ -17,6 +17,7 @@ from bot.services.ollama_ai import get_ollama_api_key, ollama_chat
 _provider_retry_after: dict[str, float] = {}
 _provider_rate_limited_until: dict[str, float] = {}
 _provider_events: list[str] = []
+_provider_chain_logged = False
 
 
 class ProviderNoAnswer(Exception):
@@ -890,12 +891,35 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     if _env("ANTHROPIC_API_KEY"):
         providers.append(("anthropic", _anthropic_chat))
 
+    global _provider_chain_logged
+    configured_names = [name for name, _provider in providers]
+    if not _provider_chain_logged:
+        # Names only: never log API keys or other secret values.
+        print(
+            "Alexa chat providers configured:",
+            ", ".join(configured_names) if configured_names else "none",
+        )
+        _provider_chain_logged = True
+
     if not providers:
         raise AIProvidersUnavailable("no_chat_providers_configured")
     now = time.monotonic()
     available = [(name, provider) for name, provider in providers if _provider_retry_after.get(name, 0.0) <= now]
     if not available:
-        raise AIProvidersUnavailable("all_chat_providers_waiting_for_quota_reset")
+        waiting = sorted(
+            (
+                max(0.0, _provider_retry_after.get(name, now) - now),
+                name,
+            )
+            for name, _provider in providers
+        )
+        retry_summary = ", ".join(
+            f"{name}={int(seconds)}s" for seconds, name in waiting
+        )
+        raise AIProvidersUnavailable(
+            "all_chat_providers_waiting_for_quota_reset: "
+            f"configured={','.join(configured_names)}; retry_after={retry_summary}"
+        )
     loop = asyncio.get_running_loop()
     # Bound each provider attempt so one slow endpoint cannot prevent later
     # configured providers (including Anthropic) from being tried.
