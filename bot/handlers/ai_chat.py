@@ -1341,9 +1341,23 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         )
         answer = ""
 
-    # If generation failed for any reason, do not invent a local/canned answer.
-    if not answer and not provider_unavailable:
-        return
+    # Keep direct conversations responsive during provider outages. The local
+    # fallback is limited to private chats and explicit Alexa calls/replies;
+    # unsolicited group messages remain quiet to avoid interrupting members.
+    allow_local_fallback = (
+        message.chat.type == ChatType.PRIVATE
+        or directly_addressed
+        or replied_to_alexa
+        or session_was_active
+    )
+    if not answer and allow_local_fallback:
+        answer = _local_chat_fallback(original_text or text, history)
+        if not answer:
+            answer = _no_answer_clarification(original_text or text)
+        logger.warning(
+            "Alexa used local reply fallback because AI generation returned no answer",
+            extra={"chat_id": message.chat.id, "user_id": message.from_user.id},
+        )
 
     # Keep genuinely unhandled unsolicited group messages quiet to avoid spam.
     if not answer:
