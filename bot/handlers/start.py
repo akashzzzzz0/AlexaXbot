@@ -2,6 +2,7 @@ from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
+from aiogram.exceptions import TelegramForbiddenError
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot.config import settings
 from bot.keyboards.main_menu import main_menu_kb, back_button_kb
@@ -92,14 +93,45 @@ async def _send_add_group_prompt(message: Message, db_user=None, user=None):
             # callback handlers continue to work with their existing behavior.
             await message.answer_photo(photo=profile_photo)
         await message.answer(safe_caption, reply_markup=kb, parse_mode=None)
+        return True
+    except TelegramForbiddenError as exc:
+        # Telegram forbids outbound DMs when the user has not opened the bot,
+        # blocked it, or the private chat is otherwise unavailable. Retrying
+        # another message to the same chat cannot succeed and only creates noise.
+        logger.info(
+            "ALEXA welcome DM is unavailable; no retry attempted",
+            user_id=getattr(user, "id", None),
+            error=str(exc),
+        )
+        return False
     except Exception as exc:
-        logger.warning("Could not send ALEXA welcome with profile photo; retrying plain text", error=str(exc))
-        # Last-resort fallback preserves the existing welcome text.
+        logger.warning("Could not send ALEXA welcome with profile photo; retrying text", error=str(exc))
+        # A non-permission photo/markup failure may still allow a plain text welcome.
         try:
             await message.answer(safe_caption, reply_markup=kb, parse_mode=None)
+            return True
+        except TelegramForbiddenError as forbidden_exc:
+            logger.info(
+                "ALEXA welcome DM is unavailable; no retry attempted",
+                user_id=getattr(user, "id", None),
+                error=str(forbidden_exc),
+            )
+            return False
         except Exception as fallback_exc:
-            logger.warning("Could not send ALEXA welcome with buttons", error=str(fallback_exc))
-            await message.answer(safe_caption, parse_mode=None)
+            logger.warning("Could not send ALEXA welcome with buttons; trying plain text once", error=str(fallback_exc))
+            try:
+                await message.answer(safe_caption, parse_mode=None)
+                return True
+            except TelegramForbiddenError as forbidden_exc:
+                logger.info(
+                    "ALEXA welcome DM is unavailable; no retry attempted",
+                    user_id=getattr(user, "id", None),
+                    error=str(forbidden_exc),
+                )
+                return False
+            except Exception as final_exc:
+                logger.warning("Could not send ALEXA welcome text", error=str(final_exc))
+                return False
 
 @router.message(CommandStart())
 async def cmd_start(message: Message, _: callable, db_session: AsyncSession = None, db_user=None, state: FSMContext = None, **kwargs):
