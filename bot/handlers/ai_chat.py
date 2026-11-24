@@ -111,29 +111,46 @@ def _classify_social_intent(text: str, history=None) -> str:
 
 
 def _classify_conversation_emotion(text: str, history=None) -> str:
-    """Infer a restrained response tone from meaning and the recent thread."""
-    value = (text or "").casefold()
-    if re.search(r"\b(?:sorry|maaf|maafi|my mistake)\b", value):
+    """Infer a restrained emotional tone from wording and the recent conversational pattern."""
+    value = re.sub(r"\s+", " ", (text or "").casefold()).strip()
+    recent = list(history or [])
+    user_turns = [str(item[1]).casefold() for item in recent if item[0] == "user"][-5:]
+    assistant_turns = [str(item[1]).casefold() for item in recent if item[0] == "model"][-5:]
+    previous_user = user_turns[-1] if user_turns else ""
+    previous_reply = assistant_turns[-1] if assistant_turns else ""
+
+    # A boundary or withdrawal is not automatically sadness. Respect it gently.
+    if re.search(r"\b(?:mat\s+(?:pucho|poochho|pooch|puuch)|rehne\s+do|chhoro|chorho|nahi\s+batana|leave\s+it|forget\s+it)\b", value):
+        return "gentle_and_respectful"
+    if re.search(r"\b(?:sorry|maaf|maafi|my mistake|meri galti)\b", value):
         return "apologetic"
-    if re.search(r"\b(?:congrats?|mubarak|well done|shabash|jeet|success|proud)\b|🎉|🥳|🏆", value):
+    if re.search(r"\b(?:congrats?|mubarak|well done|shabash|jeet|success|proud|kamyaab)\b|🎉|🥳|🏆", value):
         return "celebratory"
-    if re.search(r"\b(?:sad|dukhi|udaas|udas|pareshan|takleef|mushkil|tension|upset)\b|😢|😭|🥺|💔", value):
+    if re.search(r"\b(?:sad|dukhi|udaas|udas|pareshan|takleef|mushkil|tension|upset|hurt|dil\s+(?:dukha|toot)|rona|ro\s+raha|ro\s+rahi)\b|😢|😭|🥺|💔", value):
         return "empathetic"
-    if re.search(r"\b(?:gussa|ghussa|naraz|angry|irritated|frustrated)\b|😡|🤬|😤", value):
+    if re.search(r"\b(?:gussa|ghussa|naraz|angry|irritated|frustrated|bakwas|samajh\s+nahi|phir\s+wohi|baar\s+baar|robotic|faltu)\b|😡|🤬|😤", value):
         return "calm_and_respectful"
     if re.search(r"\b(?:haha+|hehe+|lol|lmao|mazak|mazaak|joke|funny)\b|😂|🤣|😹", value):
         return "playful"
     if re.search(r"\b(?:thanks?|thank you|shukriya)\b", value):
         return "warm"
-    if re.match(r"^(?:hi+|hello+|helo+|hey+|gm|gn|good morning|good afternoon|good evening|good night)\b", value.strip()):
+    if re.match(r"^(?:hi+|hello+|helo+|hey+|gm|gn|good morning|good afternoon|good evening|good night)\b", value):
         return "friendly"
-    recent = list(history or [])
-    if recent:
-        previous = str(recent[-1][1]).casefold()
-        if re.search(r"\b(?:sad|dukhi|udaas|pareshan|takleef|upset)\b|😢|😭|🥺", previous):
-            return "gentle_and_supportive"
-    return "natural_neutral"
 
+    # Read the conversational pattern, not just isolated sentiment words.
+    if previous_reply and re.search(r"\b(?:kya hua|kya baat hai|batao|share karo)\b", previous_reply):
+        if re.fullmatch(r"(?:kuch\s+nahi|kuch\s+bhi\s+nahi|nahi|rehne\s+do|pata\s+nahi|mat\s+pucho)[.!?\s]*", value):
+            return "gentle_and_respectful"
+    if previous_user and re.search(r"\b(?:sad|dukhi|udaas|udas|pareshan|takleef|upset)\b|😢|😭|🥺", previous_user):
+        return "gentle_and_supportive"
+    if previous_reply and re.search(r"\b(?:sorry|maaf|meri\s+galti)\b", previous_reply):
+        if re.search(r"\b(?:theek|acha|chalo|koi\s+baat)\b", value):
+            return "reassuring_and_warm"
+    if re.search(r"\b(?:khush|bohat\s+acha|maza\s+aa|excited|yay|amazing|zabardast|kamal|great)\b|😊|😄|😁|🥳", value):
+        return "cheerful"
+    if re.search(r"\b(?:kyun|kaise|kese|what|why|how|really|sach\s+mein|waqai)\b|\?$", value):
+        return "curious"
+    return "natural_neutral"
 
 def _social_context_instruction(text: str, history=None) -> str:
     """Give the generator compact intent/emotion labels plus practical guardrails."""
