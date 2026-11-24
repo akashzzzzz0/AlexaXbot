@@ -511,7 +511,7 @@ async def cmd_lock(message: Message, _: callable, db_session: AsyncSession = Non
     is_locking = command == 'lock'
 
     field_map = {
-        'text': 'lock_text',
+        'text': 'lock_text', 'chat': 'lock_text',
         'link': 'lock_links', 'links': 'lock_links', 'url': 'lock_links', 'urls': 'lock_links',
         'photo': 'lock_photos', 'photos': 'lock_photos', 'image': 'lock_photos', 'images': 'lock_photos',
         'video': 'lock_videos', 'videos': 'lock_videos', 'videonote': 'lock_videos',
