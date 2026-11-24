@@ -6,14 +6,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot.database.models import Mission, UserMission
 
 
-async def _execute_with_sqlite_busy_retry(session: AsyncSession, statement) -> None:
-    """Retry short SQLite writes when another update briefly owns the writer lock."""
+async def _execute_with_sqlite_busy_retry(statement) -> None:
+    """Run each SQLite mission upsert in a fresh, short transaction.
+
+    Retrying a savepoint inside an older read transaction cannot recover from
+    SQLITE_BUSY_SNAPSHOT. A fresh session per attempt discards that snapshot
+    before retrying and commits the atomic upsert independently.
+    """
+    from bot.database.connection import async_session_maker
+
     for attempt in range(6):
         try:
-            # A savepoint keeps a failed SQLITE_BUSY statement from poisoning the
-            # caller's update transaction, which may already contain other work.
-            async with session.begin_nested():
-                await session.execute(statement)
+            async with async_session_maker() as write_session:
+                await write_session.execute(statement)
+                await write_session.commit()
             return
         except OperationalError as exc:
             if "database is locked" not in str(exc).lower() or attempt == 5:
@@ -90,7 +96,7 @@ async def track_progress(session: AsyncSession, user_id: int, event_type: str) -
             if row is None:
                 row = UserMission(
                     user_id=user_id,
-                    mission_id=mission.id,
+                    mission_id=mission_id,
                     period=key,
                     progress=0,
                     completed=False,
@@ -103,21 +109,28 @@ async def track_progress(session: AsyncSession, user_id: int, event_type: str) -
         await session.flush()
         return
 
-    missions = (
-        await session.execute(
-            select(Mission).where(
-                Mission.is_active.is_(True),
-                Mission.requirement_type == event_type,
+    # Read mission definitions in a short-lived session and close it before
+    # writing. The upserts below each use a fresh transaction, avoiding a
+    # read-to-write lock upgrade under concurrent Telegram polling.
+    from bot.database.connection import async_session_maker
+    async with async_session_maker() as read_session:
+        missions = (
+            await read_session.execute(
+                select(Mission).where(
+                    Mission.is_active.is_(True),
+                    Mission.requirement_type == event_type,
+                )
             )
-        )
-    ).scalars().all()
+        ).scalars().all()
+        mission_specs = [
+            (mission.id, mission.type, mission.requirement_value)
+            for mission in missions
+        ]
 
-    for mission in missions:
-        key = period_key(mission.type)
+    for mission_id, mission_type, mission_requirement in mission_specs:
+        key = period_key(mission_type)
         # One atomic upsert both creates the period row and records this event.
-        # This halves SQLite write transactions for each mission update and avoids
-        # a separate INSERT followed by UPDATE while other Telegram updates write.
-        requirement = mission.requirement_value or 1
+        requirement = mission_requirement or 1
         statement = insert(UserMission).values(
             user_id=user_id,
             mission_id=mission.id,
@@ -137,5 +150,5 @@ async def track_progress(session: AsyncSession, user_id: int, event_type: str) -
             # Completed rows remain unchanged and do not accumulate progress.
             where=UserMission.completed.is_(False),
         )
-        await _execute_with_sqlite_busy_retry(session, statement)
+        await _execute_with_sqlite_busy_retry(statement)
     await session.flush()
