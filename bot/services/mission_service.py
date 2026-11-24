@@ -114,37 +114,28 @@ async def track_progress(session: AsyncSession, user_id: int, event_type: str) -
 
     for mission in missions:
         key = period_key(mission.type)
-        # Insert-if-absent uses the unique key atomically. This avoids the
-        # SELECT-then-INSERT race that previously raised IntegrityError.
+        # One atomic upsert both creates the period row and records this event.
+        # This halves SQLite write transactions for each mission update and avoids
+        # a separate INSERT followed by UPDATE while other Telegram updates write.
+        requirement = mission.requirement_value or 1
         statement = insert(UserMission).values(
             user_id=user_id,
             mission_id=mission.id,
             period=key,
-            progress=0,
-            completed=False,
+            progress=1,
+            completed=requirement <= 1,
         )
-        statement = statement.on_conflict_do_nothing(
-            index_elements=[UserMission.user_id, UserMission.mission_id, UserMission.period]
-        )
-        await _execute_with_sqlite_busy_retry(session, statement)
-
-        # Increment in SQL so concurrent updates do not overwrite one another.
-        # Completed rows stay completed and no longer accumulate progress.
-        increment_statement = (
-            update(UserMission)
-            .where(
-                UserMission.user_id == user_id,
-                UserMission.mission_id == mission.id,
-                UserMission.period == key,
-                UserMission.completed.is_(False),
-            )
-            .values(
-                progress=UserMission.progress + 1,
-                completed=case(
-                    (UserMission.progress + 1 >= (mission.requirement_value or 1), True),
+        statement = statement.on_conflict_do_update(
+            index_elements=[UserMission.user_id, UserMission.mission_id, UserMission.period],
+            set_={
+                "progress": UserMission.progress + 1,
+                "completed": case(
+                    (UserMission.progress + 1 >= requirement, True),
                     else_=False,
                 ),
-            )
+            },
+            # Completed rows remain unchanged and do not accumulate progress.
+            where=UserMission.completed.is_(False),
         )
-        await _execute_with_sqlite_busy_retry(session, increment_statement)
+        await _execute_with_sqlite_busy_retry(session, statement)
     await session.flush()

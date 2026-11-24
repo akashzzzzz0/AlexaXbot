@@ -4,6 +4,19 @@ from aiogram.types import TelegramObject, Message, CallbackQuery
 from bot.config import settings
 
 
+async def _safe_answer(event: TelegramObject, text: str, *, show_alert: bool = False) -> None:
+    """Answer moderation updates without raising when the bot cannot post in the chat."""
+    try:
+        if isinstance(event, CallbackQuery):
+            await event.answer(text, show_alert=show_alert)
+        elif isinstance(event, Message):
+            await event.answer(text)
+    except Exception:
+        # For example, Telegram returns CHAT_ADMIN_REQUIRED when ALEXA lacks
+        # permission to send messages. The permission check must not crash updates.
+        return
+
+
 class AdminActionMiddleware(BaseMiddleware):
     """Require Telegram group admins for sensitive group-management actions."""
     def __init__(self, prefixes=(), commands=()):
@@ -53,24 +66,24 @@ class AdminActionMiddleware(BaseMiddleware):
 
         if chat is None or chat.type not in ("group", "supergroup"):
             if isinstance(event, CallbackQuery):
-                await event.answer("This action is available to group admins only.", show_alert=True)
+                await _safe_answer(event, "This action is available to group admins only.", show_alert=True)
             else:
-                await event.answer("This action is available to group admins only.")
+                await _safe_answer(event, "This action is available to group admins only.")
             return None
 
         try:
             member = await event.bot.get_chat_member(chat.id, actor.id)
             if member.status not in ("administrator", "creator"):
                 if isinstance(event, CallbackQuery):
-                    await event.answer("Only group admins can use this control.", show_alert=True)
+                    await _safe_answer(event, "Only group admins can use this control.", show_alert=True)
                 else:
-                    await event.answer("Only group admins can use this command.")
+                    await _safe_answer(event, "Only group admins can use this command.")
                 return None
         except Exception:
             if isinstance(event, CallbackQuery):
-                await event.answer("Could not verify your admin status. Try again.", show_alert=True)
+                await _safe_answer(event, "Could not verify your admin status. Try again.", show_alert=True)
             else:
-                await event.answer("Could not verify your admin status. Try again.")
+                await _safe_answer(event, "Could not verify your admin status. Try again.")
             return None
 
         return await handler(event, data)
