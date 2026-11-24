@@ -171,7 +171,8 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
         "model": model,
         "messages": chat_messages,
         "temperature": temperature,
-        "max_completion_tokens": max_tokens,
+        "max_tokens": max_tokens,
+        "stream": False,
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
@@ -213,7 +214,11 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
     result = data.get("result") if isinstance(data.get("result"), dict) else data
     choices = result.get("choices") or []
     message = (choices[0].get("message") or {}) if choices else {}
-    content = message.get("content", "")
+    content = (
+        message.get("content")
+        or message.get("reasoning_content")
+        or (choices[0].get("text") if choices else "")
+    )
     if isinstance(content, list):
         content = "".join(
             str(part.get("text", ""))
@@ -224,11 +229,19 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
         content
         or result.get("response")
         or result.get("output_text")
+        or data.get("response")
         or ""
     ).strip()
     if not answer:
-        # Keep the diagnostic useful without exposing prompt or credentials.
-        raise RuntimeError("cloudflare_empty_response")
+        # Log only response structure, never prompts, tokens, or raw body.
+        result_keys = sorted(result.keys()) if isinstance(result, dict) else []
+        choice_keys = sorted(choices[0].keys()) if choices and isinstance(choices[0], dict) else []
+        raise RuntimeError(
+            "cloudflare_empty_response:"
+            + "top_keys=" + ",".join(sorted(data.keys()))
+            + ";result_keys=" + ",".join(result_keys)
+            + ";choice_keys=" + ",".join(choice_keys)
+        )
     return answer
 
 
