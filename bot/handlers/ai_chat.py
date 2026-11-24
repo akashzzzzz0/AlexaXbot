@@ -83,7 +83,7 @@ def _classify_social_intent(text: str, history=None) -> str:
         return "empty"
     if re.search(r"\b(?:don't|dont|do not|stop|mat)\b.{0,45}\b(?:call|keh|bolo|address|ji|sir|madam)\b|\b(?:mujhe|mujy)\b.{0,45}\b(?:ji|sir|madam)\b.{0,25}\b(?:mat|na|pasand|uff|keh)\b|\b(?:uff|annoying|irritating)\b.{0,50}\b(?:ji|sir|madam|call|keh)\b", value):
         return "address_preference_correction"
-    if re.search(r"\b(?:nahi bata|nahi bta|nahin bata|faida nahi|koi faida|leave it|forget it|not telling|no point|rehne do|chhoro|chorho)\b", value):
+    if re.search(r"\b(?:mat\s+(?:pucho|poochho|pooch|puuch)|nahi\s+(?:puchna|poochna|batana|batao)|nahi bata|nahi bta|nahin bata|faida nahi|koi faida|leave it|forget it|not telling|no point|rehne do|chhoro|chorho)\b", value):
         return "disengagement"
     if re.search(r"\b(?:thanks?|thank you|shukriya|dhanyavaad)\b", value):
         return "gratitude"
@@ -148,7 +148,7 @@ def _social_context_instruction(text: str, history=None) -> str:
         "If it is a question, answer it directly. If it is a personal update, react to the update first. "
         "If the sender is upset, be calm and supportive; do not tease. "
         "If the sender corrects a preference or says they dislike a word, nickname, honorific, tone, or way you address them, treat that as clear feedback: acknowledge the exact issue briefly and stop using that form immediately in later replies in this conversation. Do not repeat the disliked word as a form of address, and do not make them explain the preference again. "
-        "If the sender says they will not explain, that there is no point telling you, or asks to leave it, respect the disengagement. Do not ask again, do not repeat 'batao', 'main sun rahi hoon', or 'kya hua'; if the cause is clear from recent turns, own the specific mistake and apologize briefly, then give them space. "
+        "If the sender says 'mat pucho yaar/yr', 'mat pucho', 'rehne do', or otherwise signals they do not want to discuss something, recognize this as a gentle boundary and possible sign that something is bothering them. Respect it without asking what happened. Reply with a natural, brief, caring acknowledgment that leaves the door open without pressure, such as 'Acha, nahi poochti. Jab mann ho bata dena.' Do not use stiff compliance phrases like 'Bilkul, koi sawaal nahi. Bas yahin hoon.' Do not ask again, do not repeat 'batao', 'main sun rahi hoon', or 'kya hua'; if the cause is clear from recent turns, own the specific mistake and apologize briefly, then give them space. "
 
         "If the sender is joking, keep humour light and respectful. "
         "Never force the suggested emotion if the surrounding conversation contradicts it.]"
