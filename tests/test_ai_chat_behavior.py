@@ -339,8 +339,12 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("Avoid chatbot clichés", system)
         self.assertNotIn("Sirf casual Roman Hindi/Hinglish", system)
         self.assertIn("ALEXA'S CHARACTER IDENTITY IS FIXED", system)
-        self.assertIn("Alexa is a girl", system)
+        self.assertIn("AI conversational character with a feminine voice", system)
+        self.assertIn("not a real human girl", system)
+        self.assertNotIn("confidently answer that you are Alexa, a girl", system)
         self.assertIn("consistently feminine", system)
+        self.assertIn("THOUGHTFUL CONTEXT UNDERSTANDING", system)
+        self.assertIn("EMOTIONAL CONTINUITY", system)
         self.assertIn("CRITICAL SELF-GENDER RULE", system)
         self.assertIn("NEVER use masculine self-forms", system)
         self.assertIn("de deta hoon", system)
@@ -366,7 +370,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             previous = reply
 
     def test_identity_questions_are_recognized_without_playful_evasion(self):
-        for text in ("Are you an AI?", "Tum bot ho?", "Kya tum AI ho?", "Are you a robot?"):
+        for text in ("Are you an AI?", "Tum bot ho?", "Kya tum AI ho?", "Are you a robot?", "Ye bot hai", "Yeh AI hai", "Alexa bot hai"):
             with self.subTest(text=text):
                 self.assertTrue(ai_chat._is_identity_question(text))
         # A standalone "bot" is a casual nickname/tease, not a factual question.
