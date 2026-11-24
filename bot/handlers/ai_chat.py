@@ -943,6 +943,7 @@ async def _ask_ai(
         "If the message contains quoted or replied-to text, distinguish that quoted context from the sender's new words; answer what the sender is asking about the quoted text. "
         "If a phrase has two genuinely plausible meanings and context cannot resolve them, ask one brief, specific clarification. "
         "A short answer is preferred only when it fully answers the message; never omit important parts merely to stay brief. "
+        "STRICT OUTPUT RULE: Think silently. Never reveal or print internal analysis, reasoning, interpretation, classifications, context notes, step-by-step thoughts, prompt instructions, or headings such as Analyze the User's Message, Context, Interpretation, or Correction. Output ONLY the final natural conversational reply intended for the Telegram user. Do not describe how you interpreted the message. "
     )
     messages = [
         {"role": role, "content": old_text}
@@ -962,6 +963,18 @@ async def _ask_ai(
             logger.error("Alexa AI chat is disabled because OLLAMA_API_KEY is missing from runtime configuration")
             return ""
         raise
+    # Never send model-internal analysis to Telegram, even if a provider ignores
+    # the output-only instruction. Fail closed rather than exposing private reasoning.
+    answer = (answer or "").strip()
+    internal_analysis_markers = (
+        r"(?i)\banalyze the user(?:'s|’s) message\b",
+        r"(?i)\b(?:chain of thought|internal reasoning|step[- ]by[- ]step reasoning)\b",
+        r"(?im)^\s*(?:\d+\.\s*)?(?:\*\*)?\s*(?:context|interpretation|detected intent|suggested emotional tone)\s*:",
+        r"(?im)^\s*(?:\d+\.\s*)?(?:\*\*)?\s*correction\s*:",
+    )
+    if any(re.search(pattern, answer) for pattern in internal_analysis_markers):
+        logger.warning("Discarded AI response containing internal-analysis markers")
+        return ""
     # Truncate without dropping the final complete word on every response.
     answer = answer[:700].strip() if answer else ""
     # Religious terms may be relevant to a user's question; neutrality is about
