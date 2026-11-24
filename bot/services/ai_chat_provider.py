@@ -179,7 +179,8 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
         + "/ai/run/"
         + model
     )
-    timeout = httpx.Timeout(14.0, connect=5.0)
+    # Give Cloudflare enough time to complete inference before the provider-chain timeout.
+    timeout = httpx.Timeout(28.0, connect=8.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post(
             endpoint,
@@ -938,7 +939,11 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             failures.append("provider_chain_deadline_reached")
             break
         try:
-            provider_timeout = ollama_provider_timeout if name == "ollama" else standard_provider_timeout
+            provider_timeout = (
+                32.0 if name == "cloudflare"
+                else ollama_provider_timeout if name == "ollama"
+                else standard_provider_timeout
+            )
             answer = await asyncio.wait_for(
                 provider(messages, system=system, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode),
                 timeout=min(provider_timeout, remaining),
