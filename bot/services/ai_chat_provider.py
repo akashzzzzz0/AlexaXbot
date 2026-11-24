@@ -889,7 +889,14 @@ def _provider_cooldown_seconds(name: str, exc: Exception) -> float:
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
     """Try the configured providers sequentially; unavailable providers cool down and recover."""
     providers = []
-    if _cloudflare_account_id() and _cloudflare_api_token():
+    cloudflare_account_id = _cloudflare_account_id()
+    cloudflare_api_token = _cloudflare_api_token()
+    cloudflare_missing = []
+    if not cloudflare_account_id:
+        cloudflare_missing.append("CLOUDFLARE_ACCOUNT_ID")
+    if not cloudflare_api_token:
+        cloudflare_missing.append("CLOUDFLARE_API_TOKEN")
+    if not cloudflare_missing:
         providers.append(("cloudflare", _cloudflare_chat))
     if _gemini_api_key():
         providers.append(("gemini", _gemini_chat))
@@ -935,6 +942,11 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             "Alexa chat providers configured:",
             ", ".join(configured_names) if configured_names else "none",
         )
+        if cloudflare_missing:
+            print(
+                "Alexa Cloudflare chat provider skipped: missing "
+                + ", ".join(cloudflare_missing)
+            )
         _provider_chain_logged = True
 
     if not providers:
@@ -957,10 +969,20 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             f"configured={','.join(configured_names)}; retry_after={retry_summary}"
         )
     loop = asyncio.get_running_loop()
-    # Bound each provider attempt so one slow endpoint cannot prevent later
-    # configured providers (including Anthropic) from being tried.
-    chain_deadline = 30.0
-    standard_provider_timeout = 8.0
+    # Give every currently available provider its own bounded attempt. The old
+    # fixed 30-second chain deadline could expire after only 3-4 providers,
+    # leaving the remaining configured fallbacks untried.
+    def _attempt_timeout(provider_name):
+        if provider_name == "cloudflare":
+            # Cloudflare's adapter has a 10-second HTTP timeout; do not cancel
+            # it at 8 seconds before its own timeout can report the real result.
+            return 11.0
+        if provider_name == "ollama":
+            return 10.0
+        return 8.0
+
+    chain_budget = sum(_attempt_timeout(name) for name, _provider in available)
+    chain_deadline = max(30.0, chain_budget + 2.0)
     deadline = loop.time() + chain_deadline
     failures = []
     for name, provider in available:
@@ -969,25 +991,9 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             failures.append("provider_chain_deadline_reached")
             break
         try:
-            # The outer provider-chain timeout must not be shorter than the
-            # adapter's own HTTP timeout, otherwise asyncio cancels valid requests
-            # before their configured network timeout can complete.
-            if name == "cloudflare":
-                provider_timeout = 8.0
-            elif name == "ollama":
-                provider_timeout = 10.0
-            elif name == "gemini":
-                provider_timeout = 8.0
-            elif name.startswith("groq_key_"):
-                provider_timeout = 8.0
-            elif name == "openai":
-                provider_timeout = 8.0
-            elif name == "grok":
-                provider_timeout = 12.0
-            elif name == "alexa_own_ai":
-                provider_timeout = 8.0
-            else:
-                provider_timeout = 8.0
+            # Each attempt is bounded, while the overall deadline above is
+            # sized to let every available provider in the fallback chain run.
+            provider_timeout = _attempt_timeout(name)
             answer = await asyncio.wait_for(
                 provider(messages, system=system, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode),
                 timeout=min(provider_timeout, remaining),
