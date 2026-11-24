@@ -186,7 +186,7 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
         + "/ai/v1/chat/completions"
     )
     # Give Cloudflare enough time to complete inference before the provider-chain timeout.
-    timeout = httpx.Timeout(45.0, connect=8.0)
+    timeout = httpx.Timeout(10.0, connect=5.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post(
             endpoint,
@@ -959,8 +959,8 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     loop = asyncio.get_running_loop()
     # Bound each provider attempt so one slow endpoint cannot prevent later
     # configured providers (including Anthropic) from being tried.
-    chain_deadline = 180.0
-    standard_provider_timeout = 14.0
+    chain_deadline = 30.0
+    standard_provider_timeout = 8.0
     deadline = loop.time() + chain_deadline
     failures = []
     for name, provider in available:
@@ -973,21 +973,21 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             # adapter's own HTTP timeout, otherwise asyncio cancels valid requests
             # before their configured network timeout can complete.
             if name == "cloudflare":
-                provider_timeout = 50.0
+                provider_timeout = 8.0
             elif name == "ollama":
-                provider_timeout = 65.0
+                provider_timeout = 10.0
             elif name == "gemini":
-                provider_timeout = 14.0
+                provider_timeout = 8.0
             elif name.startswith("groq_key_"):
-                provider_timeout = 16.0
+                provider_timeout = 8.0
             elif name == "openai":
-                provider_timeout = 13.0
+                provider_timeout = 8.0
             elif name == "grok":
                 provider_timeout = 12.0
             elif name == "alexa_own_ai":
-                provider_timeout = 170.0
+                provider_timeout = 8.0
             else:
-                provider_timeout = standard_provider_timeout
+                provider_timeout = 8.0
             answer = await asyncio.wait_for(
                 provider(messages, system=system, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode),
                 timeout=min(provider_timeout, remaining),
