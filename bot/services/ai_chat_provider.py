@@ -163,7 +163,7 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
     model = (
         getattr(settings, "CLOUDFLARE_AI_MODEL", "")
         or os.getenv("CLOUDFLARE_AI_MODEL", "")
-        or "@cf/google/gemma-4-26b-a4b-it"
+        or "@cf/zai-org/glm-4.7-flash"
     ).strip()
     payload = {
         "messages": chat_messages,
@@ -180,7 +180,7 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
         + model
     )
     # Give Cloudflare enough time to complete inference before the provider-chain timeout.
-    timeout = httpx.Timeout(28.0, connect=8.0)
+    timeout = httpx.Timeout(45.0, connect=8.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post(
             endpoint,
@@ -940,7 +940,7 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             break
         try:
             provider_timeout = (
-                32.0 if name == "cloudflare"
+                50.0 if name == "cloudflare"
                 else ollama_provider_timeout if name == "ollama"
                 else standard_provider_timeout
             )
