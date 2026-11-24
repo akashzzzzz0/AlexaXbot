@@ -398,6 +398,7 @@ def _history_db_init() -> None:
             )
         _history_initialized = True
 
+
 def _history_db_load(chat_id: int, user_id: int) -> list[tuple[str, str]]:
     _history_db_init()
     with sqlite3.connect(_HISTORY_DB, timeout=10) as db:
