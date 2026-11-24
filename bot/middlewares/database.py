@@ -12,16 +12,18 @@ logger = structlog.get_logger()
 
 async def _add_and_flush_with_busy_retry(session: AsyncSession, instance: Any) -> None:
     """Persist one inbox row, retrying only transient SQLite writer contention."""
-    for attempt in range(4):
+    for attempt in range(6):
         try:
             async with session.begin_nested():
                 session.add(instance)
                 await session.flush()
             return
         except OperationalError as exc:
-            if "database is locked" not in str(exc).lower() or attempt == 3:
+            if "database is locked" not in str(exc).lower() or attempt == 5:
                 raise
-            await asyncio.sleep(0.15 * (attempt + 1))
+            # A shorter SQLite busy timeout lets concurrent Telegram updates
+            # take turns; bounded exponential backoff retries transient locks.
+            await asyncio.sleep(min(0.1 * (2 ** attempt), 1.0))
 
 
 

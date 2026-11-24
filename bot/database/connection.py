@@ -54,7 +54,7 @@ def _init_engine():
     if clean_url.startswith("sqlite+"):
         # SQLite's busy timeout is in seconds for the driver. Give other
         # transactions time to finish instead of failing immediately under load.
-        connect_args = {"timeout": 30}
+        connect_args = {"timeout": 5}
 
     engine_options = {
         "echo": False,
@@ -83,7 +83,7 @@ def _init_engine():
         def _configure_sqlite(dbapi_connection, connection_record):
             cursor = dbapi_connection.cursor()
             try:
-                cursor.execute("PRAGMA busy_timeout=30000")
+                cursor.execute("PRAGMA busy_timeout=5000")
                 cursor.execute("PRAGMA synchronous=NORMAL")
                 cursor.execute("PRAGMA temp_store=MEMORY")
                 cursor.execute("PRAGMA cache_size=-20000")

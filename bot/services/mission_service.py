@@ -8,7 +8,7 @@ from bot.database.models import Mission, UserMission
 
 async def _execute_with_sqlite_busy_retry(session: AsyncSession, statement) -> None:
     """Retry short SQLite writes when another update briefly owns the writer lock."""
-    for attempt in range(4):
+    for attempt in range(6):
         try:
             # A savepoint keeps a failed SQLITE_BUSY statement from poisoning the
             # caller's update transaction, which may already contain other work.
@@ -16,9 +16,9 @@ async def _execute_with_sqlite_busy_retry(session: AsyncSession, statement) -> N
                 await session.execute(statement)
             return
         except OperationalError as exc:
-            if "database is locked" not in str(exc).lower() or attempt == 3:
+            if "database is locked" not in str(exc).lower() or attempt == 5:
                 raise
-            await asyncio.sleep(0.15 * (attempt + 1))
+            await asyncio.sleep(min(0.1 * (2 ** attempt), 1.0))
 
 
 DEFAULT_MISSIONS = [
