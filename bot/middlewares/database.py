@@ -77,6 +77,8 @@ class DatabaseMiddleware(BaseMiddleware):
 
         from bot.database.connection import async_session_maker
         _db_ready = False
+        _mission_event_type = None
+        _mission_user_id = None
         try:
             async with async_session_maker() as session:
                 data["db_session"] = session
@@ -100,31 +102,21 @@ class DatabaseMiddleware(BaseMiddleware):
                         if private_interaction:
                             db_user.dm_started = True
                         if isinstance(event, Update):
-                            try:
-                                from bot.services.mission_service import track_progress
-                                # A savepoint prevents mission failures from leaving the
-                                # update's main database session in a failed state.
-                                async with session.begin_nested():
-                                    if event.message and event.message.text:
-                                        raw = event.message.text.strip()
-                                        if raw.startswith("/"):
-                                            command = raw.split(None, 1)[0].split("@", 1)[0].lower().lstrip("/")
-                                            game_commands = {"dice", "rps", "quiz", "wheel", "roulette", "cards", "card", "mines", "bomb", "treasure", "numwar", "bluff", "hack", "kill", "rob"}
-                                            if command in game_commands:
-                                                await track_progress(session, db_user.id, "games")
-                                        elif raw:
-                                            await track_progress(session, db_user.id, "messages")
-                                    elif event.callback_query:
-                                        callback_data = event.callback_query.data or ""
-                                        game_callbacks = ("game:treasure", "game:wheel", "game:cards", "game:numwar", "game:mines", "dice:daily", "rps:play:", "roulette:", "quiz_ans:")
-                                        if any(callback_data.startswith(prefix) for prefix in game_callbacks):
-                                            await track_progress(session, db_user.id, "games")
-                            except Exception as mission_error:
-                                # track_progress runs inside a nested transaction.
-                                # Its savepoint is rolled back automatically on error;
-                                # rolling back the outer session here would expire
-                                # group_security and other ORM objects already loaded.
-                                logger.warning("Mission progress tracking failed", error=str(mission_error))
+                            if event.message and event.message.text:
+                                raw = event.message.text.strip()
+                                if raw.startswith("/"):
+                                    command = raw.split(None, 1)[0].split("@", 1)[0].lower().lstrip("/")
+                                    game_commands = {"dice", "rps", "quiz", "wheel", "roulette", "cards", "card", "mines", "bomb", "treasure", "numwar", "bluff", "hack", "kill", "rob"}
+                                    if command in game_commands:
+                                        _mission_event_type = "games"
+                                elif raw:
+                                    _mission_event_type = "messages"
+                            elif event.callback_query:
+                                callback_data = event.callback_query.data or ""
+                                game_callbacks = ("game:treasure", "game:wheel", "game:cards", "game:numwar", "game:mines", "dice:daily", "rps:play:", "roulette:", "quiz_ans:")
+                                if any(callback_data.startswith(prefix) for prefix in game_callbacks):
+                                    _mission_event_type = "games"
+                            _mission_user_id = db_user.id
                     except Exception as e:
                         # A failed flush (especially SQLite SQLITE_BUSY) leaves the
                         # AsyncSession unusable until rollback. Do not let later group,
@@ -358,6 +350,15 @@ class DatabaseMiddleware(BaseMiddleware):
                 # SQLite write transactions remain open under concurrent polling.
                 await session.commit()
                 _db_ready = True
+                # Mission progress is written only after the update's bookkeeping
+                # transaction has committed. This avoids upgrading an older SQLite
+                # read snapshot into a writer while other Telegram updates are active.
+                if _mission_event_type and _mission_user_id:
+                    try:
+                        from bot.services.mission_service import track_progress
+                        await track_progress(session, _mission_user_id, _mission_event_type)
+                    except Exception as mission_error:
+                        logger.warning("Mission progress tracking failed", error=str(mission_error))
                 try:
                     result = await handler(event, data)
                     await session.commit()
