@@ -249,7 +249,11 @@ async def _gemini_chat(messages, *, system="", temperature=0.7, max_tokens=500, 
     timeout = httpx.Timeout(11.5, connect=5.0)
     url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"
     async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(url, params={"key": api_key}, json=payload)
+        response = await client.post(
+            url,
+            json=payload,
+            headers={"x-goog-api-key": api_key},
+        )
         if response.status_code >= 400:
             try:
                 detail = response.json().get("error", {}).get("message", response.text[:300])
