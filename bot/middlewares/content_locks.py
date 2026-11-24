@@ -118,7 +118,7 @@ class ContentLockEnforcementMiddleware(BaseMiddleware):
             approved_sticker_user = bool(getattr(member, "approved_sticker", False))
 
         try:
-            violations = await check_content_lock_violations(
+            violations = check_content_lock_violations(
                 event,
                 security,
                 approved_sticker_user=approved_sticker_user,
