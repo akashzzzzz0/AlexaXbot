@@ -1,7 +1,24 @@
 from datetime import date
+import asyncio
 from sqlalchemy import select, update, case
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot.database.models import Mission, UserMission
+
+
+async def _execute_with_sqlite_busy_retry(session: AsyncSession, statement) -> None:
+    """Retry short SQLite writes when another update briefly owns the writer lock."""
+    for attempt in range(4):
+        try:
+            # A savepoint keeps a failed SQLITE_BUSY statement from poisoning the
+            # caller's update transaction, which may already contain other work.
+            async with session.begin_nested():
+                await session.execute(statement)
+            return
+        except OperationalError as exc:
+            if "database is locked" not in str(exc).lower() or attempt == 3:
+                raise
+            await asyncio.sleep(0.15 * (attempt + 1))
 
 
 DEFAULT_MISSIONS = [
@@ -109,11 +126,11 @@ async def track_progress(session: AsyncSession, user_id: int, event_type: str) -
         statement = statement.on_conflict_do_nothing(
             index_elements=[UserMission.user_id, UserMission.mission_id, UserMission.period]
         )
-        await session.execute(statement)
+        await _execute_with_sqlite_busy_retry(session, statement)
 
         # Increment in SQL so concurrent updates do not overwrite one another.
         # Completed rows stay completed and no longer accumulate progress.
-        await session.execute(
+        increment_statement = (
             update(UserMission)
             .where(
                 UserMission.user_id == user_id,
@@ -129,4 +146,5 @@ async def track_progress(session: AsyncSession, user_id: int, event_type: str) -
                 ),
             )
         )
+        await _execute_with_sqlite_busy_retry(session, increment_statement)
     await session.flush()
