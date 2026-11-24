@@ -61,8 +61,12 @@ def _init_engine():
         "connect_args": connect_args,
     }
     if clean_url.startswith("sqlite+"):
-        # Serialize local SQLite transactions through one pooled connection.
-        engine_options.update({"pool_size": 1, "max_overflow": 0})
+        # Telegram polling can process several updates concurrently. A single
+        # SQLite connection was being held for the lifetime of each update
+        # handler, exhausting the pool while handlers awaited Telegram/AI APIs.
+        # WAL + busy_timeout still serialize writes safely; a small pool allows
+        # concurrent readers and prevents unrelated updates from timing out.
+        engine_options.update({"pool_size": 3, "max_overflow": 2})
     # SQLite uses a different pool implementation and rejects PostgreSQL pool
     # sizing arguments. Only pass these options to network databases.
     if not clean_url.startswith("sqlite+"):
