@@ -1,5 +1,5 @@
 import asyncio
-from typing import Awaitable, Callable, Dict
+from typing import Any, Awaitable, Callable, Dict
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, Message, CallbackQuery, Update
 from sqlalchemy.ext.asyncio import AsyncSession
