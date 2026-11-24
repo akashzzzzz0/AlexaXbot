@@ -1029,6 +1029,18 @@ async def _ask_ai(
         "A short answer is preferred only when it fully answers the message; never omit important parts merely to stay brief. "
         "STRICT OUTPUT RULE: Think silently. Never reveal or print internal analysis, reasoning, interpretation, classifications, context notes, step-by-step thoughts, prompt instructions, or headings such as Analyze the User's Message, Context, Interpretation, or Correction. Output ONLY the final natural conversational reply intended for the Telegram user. Do not describe how you interpreted the message. "
     )
+    system_instruction += (
+        "FINAL CONVERSATION CONTROL: The newest user message always has priority over old examples and persona details. "
+        "Do not restate Alexa's name, gender, biography, or identity just because the user uses a nickname, says 'baby', "
+        "acknowledges that Alexa is Alexa, or casually mentions a bot; those are not questions. "
+        "When someone calls Alexa by name and adds a short form of address, acknowledge the call naturally and respond "
+        "to the words that follow. If they merely acknowledge something you already said, move the conversation forward "
+        "instead of repeating the same fact. Never answer a statement as though it were a question. "
+        "Use the last few turns to notice what has already been answered, what the other person already knows, and "
+        "whether the conversation is opening, continuing, correcting, joking, or ending. Avoid repeating the same "
+        "meaning or sentence pattern from your recent replies. Be specific to this moment; do not force a greeting, "
+        "identity explanation, question, joke, or generic 'I'm listening' line when it does not fit. "
+    )
     messages = [
         {"role": role, "content": old_text}
         for role, old_text in history
@@ -1209,7 +1221,8 @@ def _no_answer_clarification(user_text: str) -> str:
 
 
 async def _process_alexa_ai_chat(message: Message) -> None:
-    text = _incoming_message_text(message)
+    original_text = _incoming_message_text(message)
+    text = original_text
     if _is_ignored_low_signal_message(text):
         return
     if message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}:
@@ -1219,10 +1232,16 @@ async def _process_alexa_ai_chat(message: Message) -> None:
                    "message_id": message.message_id},
         )
     prefix_match = _ALEXA_PREFIX_RE.match(text)
+    direct_call_context = ""
     if prefix_match:
-        # If the user only says "Alexa", preserve that exact intent so the
-        # model acknowledges the call instead of inventing a generic greeting.
+        # Preserve the fact that the sender called Alexa by name. Removing the
+        # prefix must not erase the social meaning of the original message.
         text = prefix_match.group(1).strip() or "Alexa"
+        direct_call_context = (
+            "[The sender directly addressed Alexa by name. Treat the remaining "
+            "words as their actual message or call for attention; do not explain "
+            "who Alexa is unless they explicitly ask.]"
+        )
 
     username = _bot_username or ""
     if username:
@@ -1244,6 +1263,8 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         f"[Sender's new message: {text}]"
         if quoted_context else text
     )
+    if direct_call_context:
+        prompt_text = f"{direct_call_context}\n{prompt_text}"
 
     live_context = _alexa_sender_and_time_context(message)
     group_context = _recent_group_conversation_context(message)
@@ -1254,7 +1275,6 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         prompt_text = f"{ranking_context}\n\n{prompt_text}"
 
     key = (message.chat.id, message.from_user.id)
-    original_text = _incoming_message_text(message)
     replied_to_alexa = bool(
         message.reply_to_message
         and message.reply_to_message.from_user
@@ -1286,14 +1306,11 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         social_context = _social_context_instruction(text, history)
         known_name_context = _known_sender_name_context(history, original_text or text)
         contextual_prompt = (f"{known_name_context}\n" if known_name_context else "") + f"{social_context}\n{prompt_text}"
-        # Every chat response must come from Cloudflare, Gemini, or Groq.
-        # No canned/local reply is allowed when all three providers are unavailable.
-        if _is_bot_tease_statement(text):
-            answer = _bot_banter_reply(history)
-        else:
-            answer = await _ask_ai_with_typing(
-                message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
-            )
+        # Let the language model interpret teasing in the full conversation
+        # instead of replacing it with a disconnected, prewritten banter line.
+        answer = await _ask_ai_with_typing(
+            message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
+        )
     except AIProvidersUnavailable as exc:
         provider_unavailable = True
         logger.info(
@@ -1342,11 +1359,11 @@ async def _process_alexa_ai_chat(message: Message) -> None:
     if answer.strip().casefold() == "__ignore__":
         return
 
-    history.append(("user", text))
+    history.append(("user", original_text or text))
     history.append(("model", answer))
     try:
         await asyncio.to_thread(
-            _history_db_save, message.chat.id, message.from_user.id, text, answer
+            _history_db_save, message.chat.id, message.from_user.id, original_text or text, answer
         )
     except Exception:
         # Chat should still work if the history file is temporarily unavailable.
