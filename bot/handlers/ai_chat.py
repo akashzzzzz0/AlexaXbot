@@ -797,6 +797,7 @@ async def is_alexa_trigger(message: Message) -> bool:
             _bot_username = (me.username or "").casefold()
         except Exception:
             _bot_username = ""
+
     # Identity comments matter even during a member-to-member exchange.
     if _is_identity_question(text):
         return True
@@ -1197,7 +1198,8 @@ async def _process_alexa_ai_chat(message: Message) -> None:
     if not text:
         text = "Say hello and start a friendly conversation."
     quoted_context = _reply_context_text(message)
-    prompt_text = (        f"[The sender is replying to this earlier Alexa message: {quoted_context}]\n"
+    prompt_text = (
+        f"[The sender is replying to this earlier Alexa message: {quoted_context}]\n"
         f"[Sender's new message: {text}]"
         if quoted_context else text
     )
