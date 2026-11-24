@@ -960,7 +960,7 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     # Bound each provider attempt so one slow endpoint cannot prevent later
     # configured providers (including Anthropic) from being tried.
     chain_deadline = 180.0
-    standard_provider_timeout = 10.0
+    standard_provider_timeout = 14.0
     deadline = loop.time() + chain_deadline
     failures = []
     for name, provider in available:
@@ -985,7 +985,7 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             elif name == "grok":
                 provider_timeout = 12.0
             elif name == "alexa_own_ai":
-                provider_timeout = 90.0
+                provider_timeout = 170.0
             else:
                 provider_timeout = standard_provider_timeout
             answer = await asyncio.wait_for(
