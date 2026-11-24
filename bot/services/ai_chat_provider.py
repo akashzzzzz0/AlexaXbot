@@ -961,7 +961,6 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     # configured providers (including Anthropic) from being tried.
     chain_deadline = 180.0
     standard_provider_timeout = 10.0
-    ollama_provider_timeout = 15.0
     deadline = loop.time() + chain_deadline
     failures = []
     for name, provider in available:
@@ -970,11 +969,25 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             failures.append("provider_chain_deadline_reached")
             break
         try:
-            provider_timeout = (
-                50.0 if name == "cloudflare"
-                else ollama_provider_timeout if name == "ollama"
-                else standard_provider_timeout
-            )
+            # The outer provider-chain timeout must not be shorter than the
+            # adapter's own HTTP timeout, otherwise asyncio cancels valid requests
+            # before their configured network timeout can complete.
+            if name == "cloudflare":
+                provider_timeout = 50.0
+            elif name == "ollama":
+                provider_timeout = 65.0
+            elif name == "gemini":
+                provider_timeout = 14.0
+            elif name.startswith("groq_key_"):
+                provider_timeout = 16.0
+            elif name == "openai":
+                provider_timeout = 13.0
+            elif name == "grok":
+                provider_timeout = 12.0
+            elif name == "alexa_own_ai":
+                provider_timeout = 90.0
+            else:
+                provider_timeout = standard_provider_timeout
             answer = await asyncio.wait_for(
                 provider(messages, system=system, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode),
                 timeout=min(provider_timeout, remaining),
