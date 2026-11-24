@@ -552,13 +552,19 @@ async def add_filter(message: Message, db_session: AsyncSession, **kwargs):
     target_username = None
     response_type = "text"
     if replied:
-        # Saved-message filters are always group-wide. No user ID or username
-        # is required: anyone in this group can trigger the configured keyword.
-        response = json.dumps({
-            "chat_id": message.chat.id,
-            "message_id": replied.message_id,
-        })
-        response_type = "copy"
+        # Save stickers by file_id so replay does not depend on Telegram being
+        # able to copy the original message later (for example, after source
+        # message restrictions or cleanup). Other media/text keep copy support.
+        if replied.sticker:
+            response = replied.sticker.file_id
+            response_type = "sticker"
+        else:
+            # Saved-message filters are group-wide: anyone can trigger them.
+            response = json.dumps({
+                "chat_id": message.chat.id,
+                "message_id": replied.message_id,
+            })
+            response_type = "copy"
     else:
         response = parts[2] if len(parts) > 2 else None
         if not response:
@@ -646,10 +652,11 @@ async def trigger_group_filters(message: Message, db_session: AsyncSession, **kw
         except Exception as exc:
             logger = __import__("logging").getLogger(__name__)
             logger.warning(
-                "Group filter replay failed chat_id=%s keyword=%s error=%s",
+                "Group filter replay failed chat_id=%s keyword=%s error_type=%s error=%s",
                 message.chat.id,
                 keyword,
                 type(exc).__name__,
+                str(exc),
             )
         return
 
