@@ -1,11 +1,21 @@
 """Regression tests for content-lock enforcement. Run after installing requirements."""
+import importlib.util
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from bot.database.models import SecuritySettings
 from bot.services.security_service import check_message_violations
-from bot.middlewares import content_locks
+
+# Load the middleware module directly so this focused test does not import the
+# middleware package's unrelated Redis-backed throttling dependencies.
+_content_locks_spec = importlib.util.spec_from_file_location(
+    "content_locks_test_module",
+    Path(__file__).resolve().parents[1] / "bot" / "middlewares" / "content_locks.py",
+)
+content_locks = importlib.util.module_from_spec(_content_locks_spec)
+_content_locks_spec.loader.exec_module(content_locks)
 
 
 def fake_message(text="hello", *, is_bot=False, markup=None, sender_id=123, bot_id=None):
