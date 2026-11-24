@@ -165,10 +165,13 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
         or os.getenv("CLOUDFLARE_AI_MODEL", "")
         or "@cf/zai-org/glm-4.7-flash"
     ).strip()
+    # Use Cloudflare's OpenAI-compatible chat endpoint. Its response follows
+    # the standard choices[].message.content shape used by the other adapters.
     payload = {
+        "model": model,
         "messages": chat_messages,
         "temperature": temperature,
-        "max_tokens": max_tokens,
+        "max_completion_tokens": max_tokens,
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
@@ -176,8 +179,7 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
     endpoint = (
         "https://api.cloudflare.com/client/v4/accounts/"
         + account_id
-        + "/ai/run/"
-        + model
+        + "/ai/v1/chat/completions"
     )
     # Give Cloudflare enough time to complete inference before the provider-chain timeout.
     timeout = httpx.Timeout(45.0, connect=8.0)
@@ -206,14 +208,26 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
             )
         data = response.json()
 
-    result = data.get("result") or {}
+    # Accept both the OpenAI-compatible response and the legacy Workers AI
+    # envelope, including text-block content returned as an array.
+    result = data.get("result") if isinstance(data.get("result"), dict) else data
     choices = result.get("choices") or []
-    choice_text = (
-        (choices[0].get("message") or {}).get("content")
-        if choices else ""
-    )
-    answer = str(result.get("response") or choice_text or "").strip()
+    message = (choices[0].get("message") or {}) if choices else {}
+    content = message.get("content", "")
+    if isinstance(content, list):
+        content = "".join(
+            str(part.get("text", ""))
+            for part in content
+            if isinstance(part, dict) and part.get("type", "text") == "text"
+        )
+    answer = str(
+        content
+        or result.get("response")
+        or result.get("output_text")
+        or ""
+    ).strip()
     if not answer:
+        # Keep the diagnostic useful without exposing prompt or credentials.
         raise RuntimeError("cloudflare_empty_response")
     return answer
 
