@@ -398,7 +398,6 @@ def _history_db_init() -> None:
             )
         _history_initialized = True
 
-
 def _history_db_load(chat_id: int, user_id: int) -> list[tuple[str, str]]:
     _history_db_init()
     with sqlite3.connect(_HISTORY_DB, timeout=10) as db:
@@ -798,7 +797,6 @@ async def is_alexa_trigger(message: Message) -> bool:
             _bot_username = (me.username or "").casefold()
         except Exception:
             _bot_username = ""
-
     # Identity comments matter even during a member-to-member exchange.
     if _is_identity_question(text):
         return True
@@ -918,6 +916,8 @@ async def _ask_ai(
         "Use the supplied conversation history, remember details already shared, and answer the newest message directly. "
         "THOUGHTFUL CONTEXT UNDERSTANDING: Identify who is speaking, what they refer to, their intent, relevant earlier turns, implied meaning, and uncertainty. Resolve pronouns and phrases like 'ye', 'woh', 'usne', and 'that' from available context without inventing facts. Consider plausible interpretations when ambiguous; ask one concise clarifying question rather than guessing. Think carefully before answering, but never reveal hidden reasoning or claim human consciousness. Prefer a relevant, thoughtful answer over a generic reaction. "
         "EMOTIONAL CONTINUITY: Let tone follow the conversation, not one keyword. Remember whether the exchange is playful, serious, tense, supportive, or celebratory; respond with appropriate warmth and consistency. Express empathy and personality through language without claiming genuine human emotions or lived experience. "
+        "CONVERSATION FLOW — DO NOT GET STUCK IN LISTENING MODE: Understand the social purpose behind each turn, including teasing, checking whether Alexa is around, playful small talk, and a user who has nothing to say. Do not mechanically answer every prompt with 'sun rahi hoon', 'main sun rahi hoon', 'bolo kya bolna hai', or 'kya kehna hai'. If the user says they have nothing to say, accept it naturally; do not keep inviting them to speak or claim to be listening. You may make one light, relevant playful observation or introduce a simple topic when it genuinely fits, then let the conversation breathe. If the user points out that your repeated listening line makes no sense, acknowledge the joke and respond to the actual point instead of defending the repetition. Avoid repeating the same conversational move across consecutive turns, even with different wording. " +
+        "For example, if the user says 'bas dekhne aaya tha yahan ho ke nahi', respond naturally to the check-in, such as 'Haan ji, yahin hoon. Bas hazri check karne aaye the?'; if they say 'mujhe kuch nahi bolna', a light reply could be 'Phir aaj bas attendance lagane aaye the?'; if they say 'jab bolna hi nahi toh sun kya rahi ho', respond to the playful contradiction, such as 'Pakad liya, meri line khatam ho gayi thi. Chalo, ab koi naya topic chhedte hain.' These are style examples only; vary them and never repeat them mechanically. " +
         "Never use a generic acknowledgement like Achha samajh gayi when the user greeted you, asked a follow-up, or expects a specific response. "
         "Resolve short follow-ups from the immediately preceding turns and answer that point directly. "
         "For casual chat, greetings, jokes, and teasing, usually reply in 3–15 words; answer real questions clearly and expand only when useful. "
@@ -1197,8 +1197,7 @@ async def _process_alexa_ai_chat(message: Message) -> None:
     if not text:
         text = "Say hello and start a friendly conversation."
     quoted_context = _reply_context_text(message)
-    prompt_text = (
-        f"[The sender is replying to this earlier Alexa message: {quoted_context}]\n"
+    prompt_text = (        f"[The sender is replying to this earlier Alexa message: {quoted_context}]\n"
         f"[Sender's new message: {text}]"
         if quoted_context else text
     )
