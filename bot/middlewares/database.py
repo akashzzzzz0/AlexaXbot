@@ -1,13 +1,29 @@
+import asyncio
 from typing import Any, Awaitable, Callable, Dict
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, Message, CallbackQuery, Update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from bot.database.models import User, Wallet, Group, GroupMember, GroupMemberJoin, SecuritySettings, GroupDisabledCommand, InboxMessage, GroupInboxMessage
 import structlog
 
 logger = structlog.get_logger()
+
+async def _add_and_flush_with_busy_retry(session: AsyncSession, instance: Any) -> None:
+    """Persist one inbox row, retrying only transient SQLite writer contention."""
+    for attempt in range(4):
+        try:
+            async with session.begin_nested():
+                session.add(instance)
+                await session.flush()
+            return
+        except OperationalError as exc:
+            if "database is locked" not in str(exc).lower() or attempt == 3:
+                raise
+            await asyncio.sleep(0.15 * (attempt + 1))
+
+
 
 
 def _owner_inbox_preview(message: Message) -> str:
@@ -102,6 +118,10 @@ class DatabaseMiddleware(BaseMiddleware):
                                         if any(callback_data.startswith(prefix) for prefix in game_callbacks):
                                             await track_progress(session, db_user.id, "games")
                             except Exception as mission_error:
+                                # track_progress runs inside a nested transaction.
+                                # Its savepoint is rolled back automatically on error;
+                                # rolling back the outer session here would expire
+                                # group_security and other ORM objects already loaded.
                                 logger.warning("Mission progress tracking failed", error=str(mission_error))
                     except Exception as e:
                         # A failed flush (especially SQLite SQLITE_BUSY) leaves the
@@ -249,20 +269,16 @@ class DatabaseMiddleware(BaseMiddleware):
                                 preview = _owner_inbox_preview(incoming)
                                 # Flush inside a savepoint so inbox persistence
                                 # errors cannot poison the main update transaction.
-                                async with session.begin_nested():
-                                    session.add(InboxMessage(
-                                        user_id=user.id,
-                                        telegram_message_id=incoming.message_id,
-                                        content_type=str(incoming.content_type),
-                                        preview=preview[:1000],
-                                        is_read=False,
-                                    ))
-                                    await session.flush()
+                                await _add_and_flush_with_busy_retry(session, InboxMessage(
+                                    user_id=user.id,
+                                    telegram_message_id=incoming.message_id,
+                                    content_type=str(incoming.content_type),
+                                    preview=preview[:1000],
+                                    is_read=False,
+                                ))
                     except Exception as inbox_error:
-                        try:
-                            await session.rollback()
-                        except Exception:
-                            pass
+                        # Inbox writes are isolated by begin_nested(); do not roll
+                        # back the update's outer session or expire loaded ORM state.
                         logger.warning("Could not save private message to owner inbox", user_id=user.id, error=str(inbox_error))
 
                 # Store only group messages that Telegram actually delivers to ALEXA.
@@ -281,22 +297,18 @@ class DatabaseMiddleware(BaseMiddleware):
                             # guard against concurrent Telegram redeliveries.
                             # Isolate its possible IntegrityError from the main
                             # handler transaction with a nested savepoint.
-                            async with session.begin_nested():
-                                session.add(GroupInboxMessage(
-                                    chat_id=incoming.chat.id,
-                                    telegram_message_id=incoming.message_id,
-                                    sender_id=sender.id if sender else None,
-                                    sender_name=((sender.full_name if sender else None) or "Unknown")[:256],
-                                    sender_username=(sender.username[:64] if sender and sender.username else None),
-                                    content_type=str(incoming.content_type),
-                                    preview=preview[:1000],
-                                ))
-                                await session.flush()
+                            await _add_and_flush_with_busy_retry(session, GroupInboxMessage(
+                                chat_id=incoming.chat.id,
+                                telegram_message_id=incoming.message_id,
+                                sender_id=sender.id if sender else None,
+                                sender_name=((sender.full_name if sender else None) or "Unknown")[:256],
+                                sender_username=(sender.username[:64] if sender and sender.username else None),
+                                content_type=str(incoming.content_type),
+                                preview=preview[:1000],
+                            ))
                     except Exception as group_inbox_error:
-                        try:
-                            await session.rollback()
-                        except Exception:
-                            pass
+                        # The insert is isolated by begin_nested(); preserve the
+                        # outer session and loaded SecuritySettings on failure.
                         logger.warning("Could not save group message to owner inbox", chat_id=chat.id if chat else None, error=str(group_inbox_error))
 
                 # Emergency lockdown must run before command routers, not only in the catch-all handler.
