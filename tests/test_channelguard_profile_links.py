@@ -2,7 +2,7 @@
 import unittest
 from types import SimpleNamespace
 
-from bot.handlers.welcome import _channelguard_profile_links
+from bot.handlers.welcome import _channelguard_profile_links, _channelguard_notice
 
 
 class FakeBot:
@@ -57,6 +57,39 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(available)
         self.assertEqual([item[0] for item in evidence], ["connected_channel_description"])
 
+
+    async def test_obfuscated_bio_urls_are_normalized_and_detected(self):
+        for bio in (
+            "hxxps://example[.]com/promo",
+            "visit example dot com",
+            "https://exa mple.com",
+        ):
+            with self.subTest(bio=bio):
+                bot = FakeBot({
+                    105: SimpleNamespace(bio=bio, personal_chat=None),
+                })
+                evidence, available = await _channelguard_profile_links(bot, 105, force_refresh=True)
+                self.assertTrue(available)
+                self.assertEqual([item[0] for item in evidence], ["bio"])
+
+    async def test_official_alexa_link_is_not_flagged_in_profile(self):
+        bot = FakeBot({
+            106: SimpleNamespace(
+                bio="Official bot: https://t.me/AlexaSuper_Bot",
+                personal_chat=None,
+            ),
+        })
+        evidence, available = await _channelguard_profile_links(bot, 106, force_refresh=True)
+        self.assertTrue(available)
+        self.assertEqual(evidence, [])
+
+    async def test_warning_notice_matches_admin_card_layout_and_actions(self):
+        text, markup = _channelguard_notice(-100123, 107, "Test Member", "warned", 1, 77)
+        self.assertIn("Warning Issued", text)
+        self.assertIn("[107]", text)
+        self.assertIn("URL found in bio/profile", text)
+        labels = [button.text for row in markup.inline_keyboard for button in row]
+        self.assertEqual(labels, ["❌ Cancel Warning", "✅ Whitelist", "🗑 Close"])
 
     async def test_successful_profile_reads_are_cached_for_repeated_messages(self):
         bot = FakeBot({
