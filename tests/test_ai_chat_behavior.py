@@ -201,7 +201,9 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                 ("user", "Mat pucho"),
                 ("model", "Achha, nahi poochti. Jab mann ho bata dena."),
             ])
-            with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock()) as provider:
+            with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock()) as provider, \
+                 patch.object(ai_chat, "_history_db_save"), \
+                 patch.object(ai_chat, "_maybe_send_sticker", AsyncMock()):
                 await ai_chat._process_alexa_ai_chat(message)
             provider.assert_not_awaited()
             message.reply.assert_awaited_once()
