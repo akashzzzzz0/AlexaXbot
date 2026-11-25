@@ -200,8 +200,10 @@ def _conversation_context_instruction(text: str, history=None) -> str:
         lines.append(f"Previous Alexa reply: {previous_alexa[:350]}")
     if intent == "attention_call":
         lines.append("This is a fresh call for attention. Acknowledge briefly; do not continue the previous topic unless a new question or detail is included.")
-    elif intent == "follow_up":
-        lines.append("Resolve this short follow-up against the immediately preceding sender message and Alexa reply; do not invent a new topic.")
+    elif intent == "follow_up" or (
+        intent == "question" and len(str(text or "").split()) <= 5 and recent
+    ):
+        lines.append("Resolve this short follow-up or compact question against the immediately preceding sender message and Alexa reply; do not invent a new topic.")
     elif intent == "correction":
         lines.append("Prefer the newest corrected detail and acknowledge the actual correction.")
     elif intent == "topic_change":
@@ -1482,7 +1484,7 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         or replied_to_alexa
         or session_was_active
     )
-    if not answer and allow_local_fallback:
+    if not answer and allow_local_fallback and provider_unavailable:
         answer = _local_chat_fallback(original_text or text, history)
         if not answer:
             answer = _no_answer_clarification(original_text or text)
