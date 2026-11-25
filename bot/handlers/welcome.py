@@ -1,4 +1,5 @@
 import asyncio
+import re
 from aiogram import Router, F
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.types import Message, ChatMemberUpdated, ChatPermissions, CallbackQuery
@@ -90,6 +91,19 @@ async def _send_temporary_notice(bot, chat_id: int, text: str):
 _channelguard_profile_cache = {}
 
 
+def _normalize_channelguard_profile_text(value: str) -> str:
+    """Normalize common link obfuscations before scanning profile text."""
+    text = str(value or "").casefold()
+    text = text.translate(str.maketrans({
+        "\u200b": "", "\u200c": "", "\u200d": "", "\ufeff": "",
+        "。": ".", "．": ".", "｡": ".",
+    }))
+    text = re.sub(r"(?i)hxxps?\s*:\s*/\s*/", "https://", text)
+    text = re.sub(r"(?i)\s*(?:\[dot\]|\(dot\)|\{dot\}|\[\.\]|\(\.\)|\{\.\}|\bdot\b)\s*", ".", text)
+    text = re.sub(r"(?<=\w)\s*\.\s*(?=\w)", ".", text)
+    return text
+
+
 async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool = False):
     """Return actual URLs in exposed profile fields, caching successful reads briefly.
 
@@ -107,7 +121,7 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
     bio = getattr(profile, "bio", None)
     available = bio is not None
     evidence = []
-    if bio and contains_non_alexa_link(str(bio)):
+    if bio and contains_non_alexa_link(_normalize_channelguard_profile_text(str(bio))):
         evidence.append(("bio", str(bio)))
 
     linked_channel = getattr(profile, "personal_chat", None)
@@ -128,7 +142,7 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
             or getattr(linked_channel, "description", None)
             or ""
         )
-        if description and contains_non_alexa_link(str(description)):
+        if description and contains_non_alexa_link(_normalize_channelguard_profile_text(str(description))):
             evidence.append(("connected_channel_description", str(description)))
     if available:
         _channelguard_profile_cache[cache_key] = (now, evidence, available)
@@ -173,7 +187,7 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
             GroupMember.user_id == user_id,
         )
     if member.is_whitelisted:
-        return None, 0
+        return None, 0, None
 
     channelguard_count = await db_session.scalar(
         select(func.count()).select_from(Warning).where(
@@ -193,17 +207,17 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
     ) or 0
     if recent_warning_count:
         # One persistent bio URL must not create a new warning on every message.
-        return "duplicate", int(channelguard_count)
+        return "duplicate", int(channelguard_count), None
 
     count = int(channelguard_count) + 1
-    db_session.add(
-        Warning(
-            group_id=group_id,
-            user_id=user_id,
-            admin_id=None,
-            reason="ChannelGuard: profile link detected",
-        )
+    warning = Warning(
+        group_id=group_id,
+        user_id=user_id,
+        admin_id=None,
+        reason="ChannelGuard: profile link detected",
     )
+    db_session.add(warning)
+    await db_session.flush()
     member.warn_count = (member.warn_count or 0) + 1
     await log_action(
         db_session,
@@ -225,31 +239,31 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
             "Bio-link warning limit reached",
         )
         await db_session.commit()
-        return ("muted" if muted else "mute_failed"), count
+        return ("muted" if muted else "mute_failed"), count, warning.id
 
     await db_session.commit()
-    return "warned", count
+    return "warned", count, warning.id
 
 
-def _channelguard_notice(user_id: int, display_name: str, state: str, count: int):
+def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: str, count: int, warning_id=None):
     user_link = mention_user(user_id, display_name or f"User {user_id}")
     if state == "duplicate":
         return None, None
     if state == "warned":
         warning_emoji = '<tg-emoji emoji-id="6267144651153609853">⚠️</tg-emoji>'
         return (
-            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\n"
-            f"User: {user_link}\n"
-            "Reason: Link found in profile bio\n"
-            f"Warning: {min(count, 3)}/3\n"
-            "Please remove any links from your bio to avoid further restrictions.",
-            None,
+            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\n\n"
+            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
+            "❌ <b>Reason:</b> URL found in bio/profile\n"
+            f"⚠️ <b>Warning:</b> {min(count, 3)}/3\n\n"
+            "<b>Notice:</b> Please remove any links from your bio.",
+            _bio_warning_card_keyboard(group_id, user_id, warning_id) if warning_id else None,
         )
     if state == "muted":
         return (
             f"🔇 {user_link} has been muted for 1 hour after reaching 3/3 warnings.\n"
             "Remove the link from your bio or connected channel, then tap Unmute.",
-            _bio_admin_action_keyboard,
+            _bio_admin_action_keyboard(group_id, user_id),
         )
     if state == "mute_failed":
         return (
@@ -487,14 +501,14 @@ async def on_new_member(event: ChatMemberUpdated, db_session: AsyncSession, **kw
             try:
                 evidence, profile_available = await _channelguard_profile_links(event.bot, user.id)
                 if evidence:
-                    state, count = await _channelguard_warn_and_mute(
+                    state, count, warning_id = await _channelguard_warn_and_mute(
                         event.bot, db_session, chat.id, user, (f"@{user.username}" if user.username else (user.full_name or user.first_name or "User"))
                     )
-                    notice, keyboard_builder = _channelguard_notice(
-                        user.id, user.full_name or user.first_name or "User", state, count
+                    notice, markup = _channelguard_notice(
+                        chat.id, user.id, user.full_name or user.first_name or "User",
+                        state, count, warning_id,
                     )
                     if notice:
-                        markup = keyboard_builder(chat.id, user.id) if keyboard_builder else None
                         await event.bot.send_message(chat.id, notice, parse_mode="HTML", reply_markup=markup)
                     if state in ("muted", "mute_failed"):
                         return
@@ -596,6 +610,104 @@ async def _handle_captcha(event, db_session, security, user, chat, _):
             challenge.message_id = msg.message_id
         except Exception as e:
             logger.error("Captcha message failed", error=str(e))
+
+
+def _bio_warning_card_keyboard(group_id: int, user_id: int, warning_id: int):
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="❌ Cancel Warning",
+        callback_data=f"bio_warning:cancel:{group_id}:{user_id}:{warning_id}",
+    )
+    builder.button(
+        text="✅ Whitelist",
+        callback_data=f"bio_warning:whitelist:{group_id}:{user_id}:{warning_id}",
+    )
+    builder.button(
+        text="🗑 Close",
+        callback_data=f"bio_warning:close:{group_id}:{user_id}:{warning_id}",
+    )
+    builder.adjust(2, 1)
+    return builder.as_markup()
+
+
+@router.callback_query(F.data.startswith("bio_warning:"))
+async def channelguard_warning_card_action(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    """Admin-only actions attached to an individual ChannelGuard warning card."""
+    try:
+        _, action, raw_group, raw_user, raw_warning = (callback.data or "").split(":", 4)
+        group_id, user_id, warning_id = int(raw_group), int(raw_user), int(raw_warning)
+    except (ValueError, TypeError):
+        await callback.answer("This warning action is invalid.", show_alert=True)
+        return
+    if action not in {"cancel", "whitelist", "close"}:
+        await callback.answer("Unknown warning action.", show_alert=True)
+        return
+    if not callback.message or callback.message.chat.id != group_id:
+        await callback.answer("This warning belongs to another group.", show_alert=True)
+        return
+    if action == "close":
+        try:
+            await callback.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+        await callback.answer("Warning card closed.")
+        return
+    try:
+        admin = await callback.bot.get_chat_member(group_id, callback.from_user.id)
+        status = str(getattr(admin.status, "value", admin.status))
+        if status not in {"administrator", "creator", "owner"}:
+            await callback.answer("Only group admins can use these actions.", show_alert=True)
+            return
+    except Exception:
+        await callback.answer("Could not verify your group admin status.", show_alert=True)
+        return
+
+    warning = await db_session.scalar(
+        select(Warning).where(
+            Warning.id == warning_id,
+            Warning.group_id == group_id,
+            Warning.user_id == user_id,
+            Warning.reason.like("ChannelGuard:%"),
+        )
+    )
+    if warning is None:
+        await callback.answer("This warning was already removed or no longer exists.", show_alert=True)
+        return
+    member = await db_session.scalar(
+        select(GroupMember).where(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id == user_id,
+        )
+    )
+    if action == "whitelist":
+        if member is None:
+            await callback.answer("Member record not found; no changes made.", show_alert=True)
+            return
+        member.is_whitelisted = True
+        await db_session.commit()
+        await callback.message.edit_reply_markup(reply_markup=None)
+        await callback.answer("Member added to the Bio Link whitelist.")
+        return
+
+    try:
+        await db_session.delete(warning)
+        if member is not None:
+            member.warn_count = max(0, (member.warn_count or 0) - 1)
+        await log_action(
+            db_session, group_id, "bio_warning_cancelled", user_id, callback.from_user.id,
+            {"warning_id": warning_id, "reason": "Admin cancelled ChannelGuard warning"},
+        )
+        await db_session.commit()
+    except Exception as exc:
+        await db_session.rollback()
+        logger.warning("Could not cancel ChannelGuard warning", group_id=group_id, user_id=user_id, warning_id=warning_id, error=str(exc))
+        await callback.answer("Could not cancel this warning. Try again.", show_alert=True)
+        return
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    await callback.answer("ChannelGuard warning cancelled.")
 
 
 def _bio_admin_action_keyboard(group_id: int, user_id: int, *, include_whitelist: bool = True):
@@ -1174,21 +1286,19 @@ async def group_message_handler(message: Message, db_session: AsyncSession, db_u
                         message.bot, message.from_user.id
                     )
                     if evidence:
-                        state, count = await _channelguard_warn_and_mute(
+                        state, count, warning_id = await _channelguard_warn_and_mute(
                             message.bot,
                             db_session,
                             db_group.id,
                             message.from_user,
                             message.from_user.full_name or message.from_user.first_name or "User",
                         )
-                        notice, keyboard_builder = _channelguard_notice(
-                            message.from_user.id,
+                        notice, markup = _channelguard_notice(
+                            db_group.id, message.from_user.id,
                             message.from_user.full_name or message.from_user.first_name or "User",
-                            state,
-                            count,
+                            state, count, warning_id,
                         )
                         if notice:
-                            markup = keyboard_builder(db_group.id, message.from_user.id) if keyboard_builder else None
                             await message.bot.send_message(
                                 message.chat.id, notice, parse_mode="HTML", reply_markup=markup
                             )

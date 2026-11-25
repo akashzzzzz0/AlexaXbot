@@ -1,8 +1,27 @@
 """Regression tests for ChannelGuard's exposed profile-link detection."""
+import importlib.util
+import sys
+import types
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
-from bot.handlers.welcome import _channelguard_profile_links
+# Bypass unrelated eager package initializers; this focused test only needs the
+# i18n module itself, not the Redis throttling middleware package.
+_middlewares_package = types.ModuleType("bot.middlewares")
+_middlewares_package.__path__ = [str(Path(__file__).resolve().parents[1] / "bot" / "middlewares")]
+sys.modules.setdefault("bot.middlewares", _middlewares_package)
+
+# Load the handler directly so unrelated eager imports in bot.handlers.__init__
+# (for example Pillow-backed rankings) are not test prerequisites.
+_welcome_spec = importlib.util.spec_from_file_location(
+    "channelguard_welcome_test_module",
+    Path(__file__).resolve().parents[1] / "bot" / "handlers" / "welcome.py",
+)
+_welcome = importlib.util.module_from_spec(_welcome_spec)
+_welcome_spec.loader.exec_module(_welcome)
+_channelguard_profile_links = _welcome._channelguard_profile_links
+_channelguard_notice = _welcome._channelguard_notice
 
 
 class FakeBot:
@@ -57,6 +76,39 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(available)
         self.assertEqual([item[0] for item in evidence], ["connected_channel_description"])
 
+
+    async def test_obfuscated_bio_urls_are_normalized_and_detected(self):
+        for bio in (
+            "hxxps://example[.]com/promo",
+            "visit example dot com",
+            "https://exa mple.com",
+        ):
+            with self.subTest(bio=bio):
+                bot = FakeBot({
+                    105: SimpleNamespace(bio=bio, personal_chat=None),
+                })
+                evidence, available = await _channelguard_profile_links(bot, 105, force_refresh=True)
+                self.assertTrue(available)
+                self.assertEqual([item[0] for item in evidence], ["bio"])
+
+    async def test_official_alexa_link_is_not_flagged_in_profile(self):
+        bot = FakeBot({
+            106: SimpleNamespace(
+                bio="Official bot: https://t.me/AlexaSuper_Bot",
+                personal_chat=None,
+            ),
+        })
+        evidence, available = await _channelguard_profile_links(bot, 106, force_refresh=True)
+        self.assertTrue(available)
+        self.assertEqual(evidence, [])
+
+    async def test_warning_notice_matches_admin_card_layout_and_actions(self):
+        text, markup = _channelguard_notice(-100123, 107, "Test Member", "warned", 1, 77)
+        self.assertIn("Warning Issued", text)
+        self.assertIn("[107]", text)
+        self.assertIn("URL found in bio/profile", text)
+        labels = [button.text for row in markup.inline_keyboard for button in row]
+        self.assertEqual(labels, ["❌ Cancel Warning", "✅ Whitelist", "🗑 Close"])
 
     async def test_successful_profile_reads_are_cached_for_repeated_messages(self):
         bot = FakeBot({
