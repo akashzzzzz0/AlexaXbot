@@ -207,7 +207,7 @@ def _conversation_context_instruction(text: str, history=None) -> str:
     elif intent == "topic_change":
         lines.append("The sender is moving to a new topic. Follow it; do not force the old topic.")
     lines.append("Avoid repeating the previous reply. If the reference is genuinely ambiguous, ask one short clarification rather than guessing.")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 def _known_sender_name_context(history, current_text: str) -> str:
     """Recover a name the sender explicitly shared earlier in this conversation."""
