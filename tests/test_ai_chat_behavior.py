@@ -181,6 +181,36 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ai_chat._active_conversations.add((message.chat.id, 77777))
         self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
+    def test_standalone_baby_is_classified_as_an_attention_call(self):
+        history = [("user", "Mat pucho"), ("model", "Achha, nahi poochti. Jab mann ho bata dena.")]
+        self.assertEqual(ai_chat._classify_social_intent("Baby", history), "attention_call")
+        guidance = ai_chat._social_context_instruction("Baby", history)
+        self.assertIn("calling for your attention", guidance)
+        self.assertIn("do not continue the previous topic", guidance)
+
+    def test_standalone_baby_does_not_repeat_the_previous_boundary_reply(self):
+        async def scenario():
+            message = _group_message("Baby")
+            message.chat.type = ChatType.PRIVATE
+            message.reply = AsyncMock()
+            message.bot.send_chat_action = AsyncMock()
+            key = (message.chat.id, message.from_user.id)
+            ai_chat._history_loaded.add(key)
+            ai_chat._conversations[key].clear()
+            ai_chat._conversations[key].extend([
+                ("user", "Mat pucho"),
+                ("model", "Achha, nahi poochti. Jab mann ho bata dena."),
+            ])
+            with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock()) as provider:
+                await ai_chat._process_alexa_ai_chat(message)
+            provider.assert_not_awaited()
+            message.reply.assert_awaited_once()
+            self.assertIn("Haan bolo?", message.reply.await_args.args[0])
+            self.assertNotIn("nahi poochti", message.reply.await_args.args[0].casefold())
+            ai_chat._history_loaded.discard(key)
+            ai_chat._conversations.pop(key, None)
+        asyncio.run(scenario())
+
     def test_social_intent_classifies_question_and_contextual_followup(self):
         self.assertEqual(ai_chat._classify_social_intent("Tum kahan ho?"), "question")
         history = [("user", "Good morning"), ("model", "Good morning! Kese ho?")]
