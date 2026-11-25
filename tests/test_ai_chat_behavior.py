@@ -181,6 +181,48 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ai_chat._active_conversations.add((message.chat.id, 77777))
         self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
+    def test_standalone_baby_is_classified_as_an_attention_call(self):
+        history = [("user", "Mat pucho"), ("model", "Achha, nahi poochti. Jab mann ho bata dena.")]
+        self.assertEqual(ai_chat._classify_social_intent("Baby", history), "attention_call")
+        guidance = ai_chat._social_context_instruction("Baby", history)
+        self.assertIn("calling for your attention", guidance)
+        self.assertIn("do not continue the previous topic", guidance)
+
+    def test_standalone_baby_does_not_repeat_the_previous_boundary_reply(self):
+        async def scenario():
+            message = _group_message("Baby")
+            message.chat.type = ChatType.PRIVATE
+            message.reply = AsyncMock()
+            message.bot.send_chat_action = AsyncMock()
+            key = (message.chat.id, message.from_user.id)
+            ai_chat._history_loaded.add(key)
+            ai_chat._conversations[key].clear()
+            ai_chat._conversations[key].extend([
+                ("user", "Mat pucho"),
+                ("model", "Achha, nahi poochti. Jab mann ho bata dena."),
+            ])
+            with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock()) as provider, \
+                 patch.object(ai_chat, "_history_db_save"), \
+                 patch.object(ai_chat, "_maybe_send_sticker", AsyncMock()):
+                await ai_chat._process_alexa_ai_chat(message)
+            provider.assert_not_awaited()
+            message.reply.assert_awaited_once()
+            self.assertIn("Haan bolo?", message.reply.await_args.args[0])
+            self.assertNotIn("nahi poochti", message.reply.await_args.args[0].casefold())
+            ai_chat._history_loaded.discard(key)
+            ai_chat._conversations.pop(key, None)
+        asyncio.run(scenario())
+
+    def test_conversation_state_instruction_resolves_followups_and_topic_changes(self):
+        history = [("user", "UK ka live time batao"), ("model", "London mein abhi 8:30 PM hai.")]
+        followup = ai_chat._conversation_context_instruction("aur Pakistan ka?", history)
+        self.assertIn("Previous sender message: UK ka live time batao", followup)
+        self.assertIn("Previous Alexa reply: London mein abhi 8:30 PM hai.", followup)
+        self.assertIn("immediately preceding", followup)
+        self.assertEqual(ai_chat._classify_social_intent("Anyway, ek aur baat"), "topic_change")
+        changed = ai_chat._conversation_context_instruction("Anyway, ek aur baat", history)
+        self.assertIn("moving to a new topic", changed)
+
     def test_social_intent_classifies_question_and_contextual_followup(self):
         self.assertEqual(ai_chat._classify_social_intent("Tum kahan ho?"), "question")
         history = [("user", "Good morning"), ("model", "Good morning! Kese ho?")]
@@ -454,15 +496,15 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         ai_chat._history_initialized = self.previous_initialized
         self.temp_dir.cleanup()
 
-    def test_own_ai_receives_and_persists_twenty_recent_messages(self):
-        self.assertEqual(ai_chat._HISTORY_LIMIT, 20)
-        self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 20)
-        for index in range(12):
+    def test_own_ai_receives_and_persists_forty_recent_messages(self):
+        self.assertEqual(ai_chat._HISTORY_LIMIT, 40)
+        self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 40)
+        for index in range(24):
             ai_chat._history_db_save(987654, 123456, f"user-{index}", f"assistant-{index}")
         history = ai_chat._history_db_load(987654, 123456)
-        self.assertEqual(len(history), 20)
-        self.assertEqual(history[0], ("user", "user-2"))
-        self.assertEqual(history[-1], ("model", "assistant-11"))
+        self.assertEqual(len(history), 40)
+        self.assertEqual(history[0], ("user", "user-4"))
+        self.assertEqual(history[-1], ("model", "assistant-23"))
 
 
 if __name__ == "__main__":
