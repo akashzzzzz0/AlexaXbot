@@ -213,6 +213,16 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             ai_chat._conversations.pop(key, None)
         asyncio.run(scenario())
 
+    def test_conversation_state_instruction_resolves_followups_and_topic_changes(self):
+        history = [("user", "UK ka live time batao"), ("model", "London mein abhi 8:30 PM hai.")]
+        followup = ai_chat._conversation_context_instruction("aur Pakistan ka?", history)
+        self.assertIn("Previous sender message: UK ka live time batao", followup)
+        self.assertIn("Previous Alexa reply: London mein abhi 8:30 PM hai.", followup)
+        self.assertIn("immediately preceding", followup)
+        self.assertEqual(ai_chat._classify_social_intent("Anyway, ek aur baat"), "topic_change")
+        changed = ai_chat._conversation_context_instruction("Anyway, ek aur baat", history)
+        self.assertIn("moving to a new topic", changed)
+
     def test_social_intent_classifies_question_and_contextual_followup(self):
         self.assertEqual(ai_chat._classify_social_intent("Tum kahan ho?"), "question")
         history = [("user", "Good morning"), ("model", "Good morning! Kese ho?")]
@@ -486,15 +496,15 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         ai_chat._history_initialized = self.previous_initialized
         self.temp_dir.cleanup()
 
-    def test_own_ai_receives_and_persists_twenty_recent_messages(self):
-        self.assertEqual(ai_chat._HISTORY_LIMIT, 20)
-        self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 20)
-        for index in range(12):
+    def test_own_ai_receives_and_persists_forty_recent_messages(self):
+        self.assertEqual(ai_chat._HISTORY_LIMIT, 40)
+        self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 40)
+        for index in range(24):
             ai_chat._history_db_save(987654, 123456, f"user-{index}", f"assistant-{index}")
         history = ai_chat._history_db_load(987654, 123456)
-        self.assertEqual(len(history), 20)
-        self.assertEqual(history[0], ("user", "user-2"))
-        self.assertEqual(history[-1], ("model", "assistant-11"))
+        self.assertEqual(len(history), 40)
+        self.assertEqual(history[0], ("user", "user-4"))
+        self.assertEqual(history[-1], ("model", "assistant-23"))
 
 
 if __name__ == "__main__":
