@@ -1,10 +1,18 @@
 """Regression tests for ChannelGuard's exposed profile-link detection."""
 import importlib.util
+import sys
+import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-# Load this handler directly so unrelated eager imports in bot.handlers.__init__
+# Bypass unrelated eager package initializers; this focused test only needs the
+# i18n module itself, not the Redis throttling middleware package.
+_middlewares_package = types.ModuleType("bot.middlewares")
+_middlewares_package.__path__ = [str(Path(__file__).resolve().parents[1] / "bot" / "middlewares")]
+sys.modules.setdefault("bot.middlewares", _middlewares_package)
+
+# Load the handler directly so unrelated eager imports in bot.handlers.__init__
 # (for example Pillow-backed rankings) are not test prerequisites.
 _welcome_spec = importlib.util.spec_from_file_location(
     "channelguard_welcome_test_module",
