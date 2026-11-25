@@ -82,7 +82,7 @@ def _classify_social_intent(text: str, history=None) -> str:
     if not value:
         return "empty"
     # A standalone nickname/name is a call for attention, not a continuation.
-    if re.fullmatch(r"(?:baby|alexa|oye|oy+|suno|sun\\s+na|hey|hello|hi)[.!?,\\s]*", value):
+    if re.fullmatch(r"(?:baby|alexa|oye|oy+|suno|sun\s+na|hey|hello|hi)[.!?,\s]*", value):
         return "attention_call"
     if re.search(r"\b(?:don't|dont|do not|stop|mat)\b.{0,45}\b(?:call|keh|bolo|address|ji|sir|madam)\b|\b(?:mujhe|mujy)\b.{0,45}\b(?:ji|sir|madam)\b.{0,25}\b(?:mat|na|pasand|uff|keh)\b|\b(?:uff|annoying|irritating)\b.{0,50}\b(?:ji|sir|madam|call|keh)\b", value):
         return "address_preference_correction"
@@ -1410,7 +1410,7 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         # Short acknowledgements after a time answer also stay on the same topic.
         # A standalone "Baby" is a fresh attention signal, not a continuation
         # of the previous topic. Avoid replaying a stale contextual response.
-        normalized_call = re.sub(r"[.!?,\\s]+$", "", (text or "").casefold().strip())
+        normalized_call = re.sub(r"[.!?,\s]+$", "", (text or "").casefold().strip())
         if normalized_call == "baby":
             answer = "Haan bolo?"
         else:
