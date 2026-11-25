@@ -81,6 +81,9 @@ def _classify_social_intent(text: str, history=None) -> str:
     )
     if not value:
         return "empty"
+    # A standalone nickname/name is a call for attention, not a continuation.
+    if re.fullmatch(r"(?:baby|alexa|oye|oy+|suno|sun\\s+na|hey|hello|hi)[.!?,\\s]*", value):
+        return "attention_call"
     if re.search(r"\b(?:don't|dont|do not|stop|mat)\b.{0,45}\b(?:call|keh|bolo|address|ji|sir|madam)\b|\b(?:mujhe|mujy)\b.{0,45}\b(?:ji|sir|madam)\b.{0,25}\b(?:mat|na|pasand|uff|keh)\b|\b(?:uff|annoying|irritating)\b.{0,50}\b(?:ji|sir|madam|call|keh)\b", value):
         return "address_preference_correction"
     if re.search(r"\b(?:mat\s+(?:pucho|poochho|pooch|puuch)|nahi\s+(?:puchna|poochna|batana|batao)|nahi bata|nahi bta|nahin bata|faida nahi|koi faida|leave it|forget it|not telling|no point|rehne do|chhoro|chorho)\b", value):
@@ -156,9 +159,16 @@ def _social_context_instruction(text: str, history=None) -> str:
     """Give the generator compact intent/emotion labels plus practical guardrails."""
     intent = _classify_social_intent(text, history)
     emotion = _classify_conversation_emotion(text, history)
+    attention_call_guidance = (
+        "The sender is simply calling for your attention. Acknowledge the call briefly and naturally "
+        "(for example, 'Haan bolo?'); do not continue the previous topic, repeat the previous answer, "
+        "or assume the sender is still discussing the earlier subject. "
+        if intent == "attention_call" else ""
+    )
     return (
         "[SOCIAL CONVERSATION ANALYSIS — internal guidance only. "
         f"Detected intent: {intent}. Suggested emotional tone: {emotion}. "
+        f"{attention_call_guidance}"
         "Use the full message and recent turns to verify these hints; they are not facts. "
         "Answer the actual intent, preserve the topic, and resolve short references from context. "
         "If the message is a correction, use the corrected information. "
@@ -1398,7 +1408,13 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         contextual_prompt = (f"{known_name_context}\n" if known_name_context else "") + f"{social_context}\n{prompt_text}"
         # Exact clock questions are deterministic facts, not language-model guesses.
         # Short acknowledgements after a time answer also stay on the same topic.
-        answer = _deterministic_context_reply(text, history)
+        # A standalone "Baby" is a fresh attention signal, not a continuation
+        # of the previous topic. Avoid replaying a stale contextual response.
+        normalized_call = re.sub(r"[.!?,\\s]+$", "", (text or "").casefold().strip())
+        if normalized_call == "baby":
+            answer = "Haan bolo?"
+        else:
+            answer = _deterministic_context_reply(text, history)
         if not answer:
             # Let the language model interpret ordinary conversation in full context.
             answer = await _ask_ai_with_typing(
