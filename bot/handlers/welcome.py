@@ -263,7 +263,7 @@ def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: 
         return (
             f"🔇 {user_link} has been muted for 1 hour after reaching 3/3 warnings.\n"
             "Remove the link from your bio or connected channel, then tap Unmute.",
-            _bio_admin_action_keyboard,
+            _bio_admin_action_keyboard(group_id, user_id),
         )
     if state == "mute_failed":
         return (
@@ -685,9 +685,7 @@ async def channelguard_warning_card_action(callback: CallbackQuery, db_session: 
             return
         member.is_whitelisted = True
         await db_session.commit()
-        await callback.message.edit_reply_markup(
-            reply_markup=_bio_admin_action_keyboard(group_id, user_id, include_whitelist=False)
-        )
+        await callback.message.edit_reply_markup(reply_markup=None)
         await callback.answer("Member added to the Bio Link whitelist.")
         return
 
