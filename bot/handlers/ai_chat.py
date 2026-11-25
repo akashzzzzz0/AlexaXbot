@@ -90,7 +90,7 @@ def _classify_social_intent(text: str, history=None) -> str:
         return "disengagement"
     if re.search(r"\b(?:thanks?|thank you|shukriya|dhanyavaad)\b", value):
         return "gratitude"
-    if re.search(r"^(?:anyway|by the way|waise|acha chhoro|topic change|new topic|different question)\\b", value):
+    if re.search(r"^(?:anyway|by the way|waise|acha chhoro|topic change|new topic|different question)\b", value):
         return "topic_change"
     if re.search(r"\b(?:sorry|maaf|maafi|my mistake|galti ho)\b", value):
         return "apology"
@@ -1434,9 +1434,9 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         conversation_state = _conversation_context_instruction(text, history)
         known_name_context = _known_sender_name_context(history, original_text or text)
         contextual_prompt = (
-            (f"{known_name_context}\\n" if known_name_context else "")
-            + f"{social_context}\\n"
-            + (f"{conversation_state}\\n" if conversation_state else "")
+            (f"{known_name_context}\n" if known_name_context else "")
+            + f"{social_context}\n"
+            + (f"{conversation_state}\n" if conversation_state else "")
             + prompt_text
         )
         # Exact clock questions are deterministic facts, not language-model guesses.
