@@ -1,8 +1,19 @@
 """Regression tests for ChannelGuard's exposed profile-link detection."""
+import importlib.util
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
-from bot.handlers.welcome import _channelguard_profile_links, _channelguard_notice
+# Load this handler directly so unrelated eager imports in bot.handlers.__init__
+# (for example Pillow-backed rankings) are not test prerequisites.
+_welcome_spec = importlib.util.spec_from_file_location(
+    "channelguard_welcome_test_module",
+    Path(__file__).resolve().parents[1] / "bot" / "handlers" / "welcome.py",
+)
+_welcome = importlib.util.module_from_spec(_welcome_spec)
+_welcome_spec.loader.exec_module(_welcome)
+_channelguard_profile_links = _welcome._channelguard_profile_links
+_channelguard_notice = _welcome._channelguard_notice
 
 
 class FakeBot:
