@@ -1249,6 +1249,67 @@ def _no_answer_clarification(user_text: str) -> str:
     return "Haan ji, sun rahi hoon. Zara doosre alfaaz mein samjha do?"
 
 
+
+_TIME_ZONE_TARGETS = (
+    (("england", "uk", "united kingdom", "britain", "london"), "Europe/London", "England"),
+    (("india", "bharat", "hindustan"), "Asia/Kolkata", "India"),
+    (("pakistan",), "Asia/Karachi", "Pakistan"),
+    (("dubai", "uae", "united arab emirates"), "Asia/Dubai", "Dubai"),
+    (("new york", "usa eastern", "eastern time"), "America/New_York", "New York"),
+)
+
+def _time_target_in_text(text: str):
+    value = re.sub(r"\s+", " ", (text or "").casefold()).strip()
+    for aliases, timezone_name, display_name in _TIME_ZONE_TARGETS:
+        for alias in aliases:
+            if re.search(rf"(?<![a-z]){re.escape(alias)}(?![a-z])", value):
+                return timezone_name, display_name
+    return None
+
+
+def _deterministic_context_reply(user_text: str, history=None) -> str | None:
+    """Answer exact clock questions from timezone data and keep simple acknowledgements on-topic."""
+    value = re.sub(r"\s+", " ", (user_text or "").casefold()).strip()
+    recent = list(history or [])
+    asks_time = bool(re.search(
+        r"\b(?:time|waqt|kitne\s+baje|kya\s+baje|what\s+time)\b", value
+    ))
+    if asks_time:
+        target = _time_target_in_text(value)
+        if target is None:
+            # Short follow-ups such as "time batao" inherit the most recent
+            # country explicitly mentioned by the user, not an old assistant guess.
+            for role, old_text in reversed(recent):
+                if role != "user":
+                    continue
+                target = _time_target_in_text(str(old_text))
+                if target:
+                    break
+        if target:
+            timezone_name, display_name = target
+            now = datetime.now(ZoneInfo(timezone_name))
+            exact_time = now.strftime("%I:%M %p").lstrip("0")
+            return f"{display_name} mein abhi {exact_time} hai."
+
+    # Acknowledge a time answer briefly; do not let the model invent a new
+    # topic (for example, an unrelated college or meeting story).
+    if value.strip(" .,!؟?") in {"acha", "achha", "ok", "okay", "theek hai", "hmm", "haan"}:
+        previous_user = next(
+            (str(item[1]).casefold() for item in reversed(recent) if item[0] == "user"),
+            "",
+        )
+        previous_reply = next(
+            (str(item[1]).casefold() for item in reversed(recent) if item[0] == "model"),
+            "",
+        )
+        if (
+            re.search(r"\b(?:time|waqt|kitne\s+baje|what\s+time)\b", previous_user)
+            and re.search(r"\b\d{1,2}:\d{2}\s*(?:am|pm)\b", previous_reply)
+        ):
+            return "Haan, bilkul."
+    return None
+
+
 async def _process_alexa_ai_chat(message: Message) -> None:
     original_text = _incoming_message_text(message)
     text = original_text
@@ -1335,11 +1396,14 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         social_context = _social_context_instruction(text, history)
         known_name_context = _known_sender_name_context(history, original_text or text)
         contextual_prompt = (f"{known_name_context}\n" if known_name_context else "") + f"{social_context}\n{prompt_text}"
-        # Let the language model interpret teasing in the full conversation
-        # instead of replacing it with a disconnected, prewritten banter line.
-        answer = await _ask_ai_with_typing(
-            message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
-        )
+        # Exact clock questions are deterministic facts, not language-model guesses.
+        # Short acknowledgements after a time answer also stay on the same topic.
+        answer = _deterministic_context_reply(text, history)
+        if not answer:
+            # Let the language model interpret ordinary conversation in full context.
+            answer = await _ask_ai_with_typing(
+                message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
+            )
     except AIProvidersUnavailable as exc:
         provider_unavailable = True
         logger.info(
