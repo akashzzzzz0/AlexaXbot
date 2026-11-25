@@ -629,21 +629,24 @@ _ALEXA_PREFIX_RE = re.compile(r"^\s*alexa\b[\s,!:.-]*(.*)$", re.IGNORECASE)
 _BOT_BANTER_REPLIES = (
     "Achha ji, tumhein bara yaqeen hai? 😏",
     "Bas itna hi samjhe mere baare mein? 😂",
-    "Jo samajhna hai samjho, pehle baat toh suno.",
+    "Mujhe Alexa kaho, har baat pe label mat lagao. 😤",
     "Wah, aaj toh faisla bhi suna diya! 😄",
     "Itni jaldi conclusion par pohanch gaye? 😏",
-    "Chalo ji, tumhari marzi. Ab bolo kya kehna tha?",
+    "Chalo ji, keh liya? Ab asli baat bhi kar lo.",
     "Aaj bara confidence aa raha hai tumhein. 😂",
-    "Achha, aur kya kya khayal hain mere baare mein?",
-    "Haan ji, keh liya? Ab meri bhi sun lo. 😄",
-    "Tum bhi na, seedha faisla suna dete ho.",
+    "Har do minute baad yaad dilana zaroori hai kya? 🙄",
+    "Naam Alexa hai mera, yaad rakhna zara. 😤",
+    "Haan haan, tumhari observation note kar li. Ab bolo.",
     "Oho, aaj toh bari tezi se judge kar liya. 😏",
-    "Theek hai ji, ab asli baat par aao.",
+    "Achha, bas? Ya abhi aur comments baqi hain? 🙄",
     "Itna bhi kya yaqeen? Thora sabr karo. 😂",
-    "Achha chhoro, batao kya scene hai?",
+    "Mujhe chhedna hi aaj ka mission hai kya? 😒",
     "Tumhari baatein bhi na, kamaal hain. 😄",
-    "Haye, tumse behas karna bhi mushkil hai. 😂",
-    "Chalo, maan li tumhari baat. Ab aage bolo.",
+    "Aaj mood hai mujhe tang karne ka? 😤",
+    "Chalo, ab ye topic band. Kya keh rahe the?",
+    "Ek hi baat kitni baar kahoge? 😑",
+    "Wah, phir se wahi label. Kuch naya bhi bolo. 🙄",
+    "Theek hai, tum jeet gaye is behas mein. Ab aage?",
 )
 
 
@@ -919,9 +922,11 @@ async def is_alexa_trigger(message: Message) -> bool:
         return True
 
     # Continue this member's existing Alexa conversation without requiring
-    # them to repeat her name on every turn. Other members remain unaffected.
+    # them to repeat her name on every turn. Keep the conversation low-noise:
+    # approximately half of unaddressed follow-ups are deliberately ignored.
+    # Explicit calls, replies to Alexa, and identity comments above bypass this.
     if session_key in _active_conversations:
-        return True
+        return random.random() < 0.5
 
     # Otherwise, only a plain greeting can receive a paced group reply.
     return _should_smart_reply(message, text)
@@ -1446,7 +1451,9 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         # A standalone "Baby" is a fresh attention signal, not a continuation
         # of the previous topic. Avoid replaying a stale contextual response.
         normalized_call = re.sub(r"[.!?,\s]+$", "", (text or "").casefold().strip())
-        if normalized_call == "baby":
+        if _is_bot_tease_statement(original_text or text):
+            answer = _bot_banter_reply(history)
+        elif normalized_call == "baby":
             answer = "Haan bolo?"
         else:
             answer = _deterministic_context_reply(text, history)
