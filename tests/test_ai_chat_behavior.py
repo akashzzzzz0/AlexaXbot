@@ -96,9 +96,10 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             with self.subTest(text=text):
                 # Each sample represents a fresh group so the intentional
                 # per-group anti-spam cooldown does not suppress later samples.
-                self.assertTrue(asyncio.run(
-                    ai_chat.is_alexa_trigger(_group_message(text, chat_id=-100123-index))
-                ))
+                with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+                    self.assertTrue(asyncio.run(
+                        ai_chat.is_alexa_trigger(_group_message(text, chat_id=-100123-index))
+                    ))
 
     def test_private_captioned_message_can_trigger_alexa(self):
         message = _group_message("ignored")
@@ -367,9 +368,10 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
     def test_oy_oye_are_group_greeting_triggers(self):
         for index, text in enumerate(("oy", "oyyy", "oye", "oyeee")):
             with self.subTest(text=text):
-                self.assertTrue(asyncio.run(
-                    ai_chat.is_alexa_trigger(_group_message(text, chat_id=-100800-index))
-                ))
+                with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+                    self.assertTrue(asyncio.run(
+                        ai_chat.is_alexa_trigger(_group_message(text, chat_id=-100800-index))
+                    ))
 
     def test_good_morning_gets_a_natural_reply_and_repeats_are_contextual(self):
         first = ai_chat._short_social_reply("Good morning", [])
