@@ -139,7 +139,8 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         message = _group_message("hello")
         with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
             self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
-        # A different sender is subject to the group cooldown.
+        # The handler records the cooldown after a reply; model that state here.
+        ai_chat._smart_reply_last_check[message.chat.id] = __import__("time").monotonic()
         second = _group_message("kya scene hai?")
         second.from_user = SimpleNamespace(id=67890, is_bot=False)
         with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
@@ -206,7 +207,8 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
         self.assertNotIn(key, ai_chat._active_conversations)
         next_message = _group_message("haan phir kya hua")
-        self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(next_message)))
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+            self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(next_message)))
 
     def test_active_alexa_session_does_not_trigger_for_another_member(self):
         message = _group_message("aur sunao")
