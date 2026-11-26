@@ -537,7 +537,8 @@ _smart_reply_spam_last_message: dict[tuple[int, int], int] = {}
 _smart_reply_spam_burst: dict[tuple[int, int], bool] = {}
 _SMART_REPLY_SPAM_WINDOW_SECONDS = 12.0
 _SMART_REPLY_SPAM_MIN_MESSAGES = 2
-_SMART_REPLY_GROUP_COOLDOWN_SECONDS = 3600.0
+_SMART_REPLY_GROUP_COOLDOWN_SECONDS = 90.0
+_SMART_REPLY_CHANCE = 0.5
 _SMART_REPLY_USER_COOLDOWN_SECONDS = 45.0
 
 # Track recent human participation so opportunistic replies never cut into
@@ -721,8 +722,20 @@ def _short_social_reply(text: str, history=None) -> str | None:
 
 
 def _looks_like_smart_reply_candidate(text: str) -> bool:
-    """Only plain greetings may start a conversation without addressing Alexa."""
-    return bool(_GREETING_RE.fullmatch((text or "").strip()))
+    """Select meaningful unaddressed messages, not every line of group chat."""
+    value = re.sub(r"\s+", " ", (text or "").strip())
+    if not value or _is_ignored_low_signal_message(value):
+        return False
+    if _GREETING_RE.fullmatch(value):
+        return True
+    # Ignore one-word reactions and fragments unless they are a clear question.
+    if len(value.split()) < 3 and not value.endswith("?"):
+        return False
+    intent = _classify_social_intent(value)
+    return intent in {
+        "question", "seeking_support", "frustration", "celebration",
+        "joking", "personal_update", "general_conversation", "follow_up",
+    }
 
 
 def _smart_group_reply_fallback(user_text: str) -> str:
@@ -775,12 +788,12 @@ def _is_repeated_sender_burst(message: Message, now: float | None = None) -> boo
 
 
 def _should_smart_reply(message: Message, text: str) -> bool:
-    """Allow a low-noise greeting only when the group is not already talking."""
+    """Sometimes join meaningful group chat, but never interrupt two active members."""
     if not _looks_like_smart_reply_candidate(text):
         return False
     if _message_mentions_another_member(message, text):
         return False
-    # Never interrupt a live member-to-member exchange with an unsolicited reply.
+    # Two distinct members recently talking means Alexa stays out completely.
     if _group_conversation_is_active(message.chat.id):
         return False
     now = time.monotonic()
@@ -791,7 +804,8 @@ def _should_smart_reply(message: Message, text: str) -> bool:
     last_user_reply = _smart_reply_user_last_check.get(user_key)
     if last_user_reply is not None and now - last_user_reply < _SMART_REPLY_USER_COOLDOWN_SECONDS:
         return False
-    return True
+    # Roughly half of untagged messages are deliberately left unanswered.
+    return random.random() < _SMART_REPLY_CHANCE
 
 def _incoming_message_text(message: Message) -> str:
     """Read either ordinary Telegram text or a media caption."""
@@ -926,9 +940,13 @@ async def is_alexa_trigger(message: Message) -> bool:
     # approximately half of unaddressed follow-ups are deliberately ignored.
     # Explicit calls, replies to Alexa, and identity comments above bypass this.
     if session_key in _active_conversations:
-        return random.random() < 0.5
+        # An old Alexa session must not override a live conversation between
+        # two other members. Explicit calls above still bypass this guard.
+        if _group_conversation_is_active(message.chat.id):
+            return False
+        return random.random() < _SMART_REPLY_CHANCE
 
-    # Otherwise, only a plain greeting can receive a paced group reply.
+    # Otherwise, meaningful untagged messages may receive a selective reply.
     return _should_smart_reply(message, text)
 
 
