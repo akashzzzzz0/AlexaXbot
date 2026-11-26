@@ -415,10 +415,17 @@ async def _send_welcome_message(bot, db_session, chat, user):
     for key, val in replacements.items():
         welcome_text = welcome_text.replace(key, val)
     try:
-        await bot.send_message(chat.id, welcome_text, parse_mode="HTML")
+        media_type = getattr(ws, "media_type", None) if ws else None
+        media_file_id = getattr(ws, "media_file_id", None) if ws else None
+        if media_file_id and media_type == "photo":
+            await bot.send_photo(chat.id, media_file_id, caption=welcome_text, parse_mode="HTML")
+        elif media_file_id and media_type == "video":
+            await bot.send_video(chat.id, media_file_id, caption=welcome_text, parse_mode="HTML")
+        else:
+            await bot.send_message(chat.id, welcome_text, parse_mode="HTML")
     except Exception as exc:
         detail = str(exc).replace("\n", " ")[:500]
-        if "CHAT_WRITE_FORBIDDEN" in detail or "not enough rights to send text messages" in detail.casefold():
+        if "CHAT_WRITE_FORBIDDEN" in detail or "not enough rights to send" in detail.casefold():
             logger.warning("Welcome message blocked by Telegram chat permissions; allow Alexa to send messages",
                            chat_id=chat.id, user_id=user.id, error=detail)
         else:
