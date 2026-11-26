@@ -96,9 +96,10 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             with self.subTest(text=text):
                 # Each sample represents a fresh group so the intentional
                 # per-group anti-spam cooldown does not suppress later samples.
-                self.assertTrue(asyncio.run(
-                    ai_chat.is_alexa_trigger(_group_message(text, chat_id=-100123-index))
-                ))
+                with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+                    self.assertTrue(asyncio.run(
+                        ai_chat.is_alexa_trigger(_group_message(text, chat_id=-100123-index))
+                    ))
 
     def test_private_captioned_message_can_trigger_alexa(self):
         message = _group_message("ignored")
@@ -121,21 +122,29 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         message.reply_to_message.from_user.id = 222
         self.assertEqual(ai_chat._reply_context_text(message), "")
 
-    def test_non_greeting_group_chat_does_not_trigger_unsolicited_reply(self):
-        for index, text in enumerate(("kya haal hai?", "aaj group mein kya scene hai", "nice")):
+    def test_meaningful_untagged_group_messages_can_trigger_selectively(self):
+        for index, text in enumerate(("kya haal hai?", "aaj group mein kya scene hai")):
             with self.subTest(text=text):
-                # Fresh groups isolate the normal-message cadence from burst detection.
-                self.assertFalse(asyncio.run(
-                    ai_chat.is_alexa_trigger(_group_message(text, chat_id=-100900-index))
-                ))
+                message = _group_message(text, chat_id=-100900-index)
+                with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+                    self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
+        self.assertFalse(ai_chat._looks_like_smart_reply_candidate("nice"))
+
+    def test_smart_reply_skips_about_half_of_untagged_messages(self):
+        message = _group_message("kya haal hai?")
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.9):
+            self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
     def test_group_smart_reply_cooldowns_prevent_spam(self):
         message = _group_message("hello")
-        self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
-        # A different sender is subject to the group cooldown, not same-sender burst bypass.
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+            self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
+        # The handler records the cooldown after a reply; model that state here.
+        ai_chat._smart_reply_last_check[message.chat.id] = __import__("time").monotonic()
         second = _group_message("kya scene hai?")
         second.from_user = SimpleNamespace(id=67890, is_bot=False)
-        self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(second)))
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+            self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(second)))
 
     def test_recent_group_context_includes_other_members_and_excludes_current_update(self):
         first = _group_message("Kal match dekha?", chat_id=-100777)
@@ -171,6 +180,14 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             ai_chat.is_alexa_trigger(_group_message("kya haal hai?", chat_id=chat_id))
         ))
 
+    def test_active_alexa_session_stays_silent_during_two_member_conversation(self):
+        chat_id = -100554
+        now = __import__("time").monotonic()
+        ai_chat._group_recent_activity[chat_id].extend(((now, 111), (now, 222)))
+        message = _group_message("aur sunao", chat_id=chat_id)
+        ai_chat._active_conversations.add((chat_id, message.from_user.id))
+        self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
+
     def test_active_alexa_session_continues_for_same_member_without_retagging(self):
         message = _group_message("aur sunao")
         ai_chat._active_conversations.add((message.chat.id, message.from_user.id))
@@ -190,7 +207,8 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
         self.assertNotIn(key, ai_chat._active_conversations)
         next_message = _group_message("haan phir kya hua")
-        self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(next_message)))
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+            self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(next_message)))
 
     def test_active_alexa_session_does_not_trigger_for_another_member(self):
         message = _group_message("aur sunao")
@@ -352,9 +370,10 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
     def test_oy_oye_are_group_greeting_triggers(self):
         for index, text in enumerate(("oy", "oyyy", "oye", "oyeee")):
             with self.subTest(text=text):
-                self.assertTrue(asyncio.run(
-                    ai_chat.is_alexa_trigger(_group_message(text, chat_id=-100800-index))
-                ))
+                with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+                    self.assertTrue(asyncio.run(
+                        ai_chat.is_alexa_trigger(_group_message(text, chat_id=-100800-index))
+                    ))
 
     def test_good_morning_gets_a_natural_reply_and_repeats_are_contextual(self):
         first = ai_chat._short_social_reply("Good morning", [])
