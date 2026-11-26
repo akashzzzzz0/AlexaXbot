@@ -137,33 +137,66 @@ async def set_welcome_start(callback: CallbackQuery, _: callable, state: FSMCont
     await callback.answer()
 
 
+def _welcome_payload_from_message(source: Message):
+    """Extract HTML text/caption and supported Telegram media from a message."""
+    text = getattr(source, "html_caption", None) or getattr(source, "html_text", None)
+    text = text or getattr(source, "caption", None) or getattr(source, "text", None) or ""
+    media_type = None
+    media_file_id = None
+    if getattr(source, "photo", None):
+        media_type = "photo"
+        media_file_id = source.photo[-1].file_id
+    elif getattr(source, "video", None):
+        media_type = "video"
+        media_file_id = source.video.file_id
+    return text.strip(), media_type, media_file_id
+
+
+def _store_welcome_payload(ws: WelcomeSettings, welcome_text: str, media_type=None, media_file_id=None):
+    """Update only the welcome payload fields; retain unrelated group settings."""
+    ws.message = welcome_text
+    ws.media_type = media_type
+    ws.media_file_id = media_file_id
+    ws.enabled = True
+
+
 @router.message(Command("setwelcome"))
 async def set_welcome_command(message: Message, db_session: AsyncSession, db_group=None, state: FSMContext = None, **kwargs):
     if message.chat.type not in ("group", "supergroup") or not db_group:
         await message.reply("Use /setwelcome inside a group.")
         return
-    raw = (message.text or "").split(None, 1)
-    if len(raw) < 2 or not raw[1].strip():
-        await message.reply("Send your welcome text in the next message. Placeholders: {name}, {username}, {id}, {group}. Telegram Premium custom emojis are supported when sent in this next message.")
-        if state:
-            await state.set_state(WelcomeStates.waiting_message)
+
+    # Reply mode: /setwelcome saves the replied-to text/photo/video post as-is.
+    # Existing /setwelcome <text> and the FSM setup flow remain supported.
+    target = message.reply_to_message
+    if target is not None:
+        welcome_text, media_type, media_file_id = _welcome_payload_from_message(target)
+    else:
+        raw = (message.text or "").split(None, 1)
+        if len(raw) < 2 or not raw[1].strip():
+            await message.reply("Reply to a welcome text, photo caption, or video caption with /setwelcome. You can also use /setwelcome <text>.")
+            if state:
+                await state.set_state(WelcomeStates.waiting_message)
+            return
+        raw_html = (message.html_text or message.text or "").split(None, 1)
+        if len(raw_html) < 2 or not raw_html[1].strip():
+            await message.reply("Send your welcome text in the next message. Premium custom emojis are supported there too.")
+            if state:
+                await state.set_state(WelcomeStates.waiting_message)
+            return
+        welcome_text, media_type, media_file_id = raw_html[1].strip(), None, None
+
+    if not welcome_text:
+        await message.reply("The replied message needs welcome text (or a caption for its photo/video).")
         return
-    # Store Telegram's HTML representation so custom Premium emoji entities
-    # are preserved as <tg-emoji emoji-id="..."> markup for the welcome sender.
-    raw_html = (message.html_text or message.text or "").split(None, 1)
-    if len(raw_html) < 2 or not raw_html[1].strip():
-        await message.reply("Send your welcome text in the next message. Premium custom emojis are supported there too.")
-        if state:
-            await state.set_state(WelcomeStates.waiting_message)
-        return
-    welcome_text = raw_html[1].strip()
+
     ws = await _get_or_create_group_setting(db_session, WelcomeSettings, db_group.id, enabled=True, message=welcome_text)
-    ws.enabled = True
-    ws.message = welcome_text
+    _store_welcome_payload(ws, welcome_text, media_type, media_file_id)
     await db_session.flush()
     if state:
         await state.clear()
-    await message.reply("✅ Custom welcome saved and enabled. Placeholders: {name}, {username}, {id}, {group}.")
+    media_note = " with its photo" if media_type == "photo" else " with its video" if media_type == "video" else ""
+    await message.reply(f"✅ Custom welcome{media_note} saved and enabled. Placeholders: {{name}}, {{username}}, {{id}}, {{group}}.")
 
 
 @router.message(WelcomeStates.waiting_message)
@@ -174,12 +207,14 @@ async def save_welcome_message(message: Message, _: callable, db_session: AsyncS
         return
     # html_text serializes custom_emoji entities into Telegram-supported HTML,
     # allowing arbitrary Premium emojis to animate in the eventual welcome.
-    welcome_content = message.html_text or message.text or message.caption or ""
+    welcome_content, media_type, media_file_id = _welcome_payload_from_message(message)
+    if not welcome_content:
+        await message.reply("Please send welcome text, or add a caption to the photo/video.")
+        return
     ws = await _get_or_create_group_setting(db_session, WelcomeSettings, db_group.id, message=welcome_content)
-    ws.message = welcome_content
-    ws.enabled = True
+    _store_welcome_payload(ws, welcome_content, media_type, media_file_id)
     await db_session.flush()
-    await message.reply("✅ Custom welcome saved and enabled, including any Telegram Premium custom emojis.")
+    await message.reply("✅ Custom welcome saved and enabled, including its attached media and Telegram Premium custom emojis.")
     if state:
         await state.clear()
 
