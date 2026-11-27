@@ -599,7 +599,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         }
         for reply in replies:
             self.assertRegex(reply.casefold(), r"alexa")
-            self.assertNotRegex(reply.casefold(), r"\\b(?:ai|bot|robot|artificial intelligence)\\b")
+            self.assertNotRegex(reply.casefold(), r"\b(?:ai|bot|robot|artificial intelligence)\b")
         self.assertNotEqual(
             ai_chat._identity_reply([("model", "Main Alexa hoon yaar.")]),
             "Main Alexa hoon yaar.",
