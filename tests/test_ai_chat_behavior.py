@@ -303,6 +303,41 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertEqual(ai_chat._classify_social_intent("Nahi, mera matlab kal tha"), "correction")
         self.assertEqual(ai_chat._classify_social_intent("Aaj mera exam hai"), "personal_update")
 
+    def test_social_intent_recognizes_general_feedback_on_previous_reply(self):
+        examples = (
+            "Tum ghlt jaa rhi ho",
+            "Ye to koi baat na hui",
+            "Kya bol rahi ho, ye mera sawaal nahi tha",
+            "Why are you asking my name?",
+            "You are repeating the same thing",
+        )
+        for message in examples:
+            with self.subTest(message=message):
+                self.assertEqual(
+                    ai_chat._classify_social_intent(message, [("user", "A question"), ("model", "An unrelated answer")]),
+                    "response_feedback",
+                )
+
+    def test_known_sender_name_is_recovered_from_explicit_roman_urdu_statement(self):
+        history = [("user", "Akash name ha Mera")]
+        context = ai_chat._known_sender_name_context(history, "Koi na")
+        self.assertIn("name is Akash", context)
+        self.assertIn("Do not ask them to repeat it", context)
+
+    def test_declining_to_share_details_is_not_repeatedly_questioned(self):
+        self.assertEqual(ai_chat._classify_social_intent("Kyu btau name mai"), "disengagement")
+
+    def test_response_feedback_context_repairs_previous_turn_without_topic_switch(self):
+        history = [
+            ("user", "Kya baat karni hai batao"),
+            ("model", "Bas tumhari baat sun rahi hoon. Kya baat hai?"),
+        ]
+        state = ai_chat._conversation_context_instruction("Tum ghlt jaa rhi ho", history)
+        guidance = ai_chat._social_context_instruction("Tum ghlt jaa rhi ho", history)
+        self.assertIn("identify what was misunderstood or repeated", state)
+        self.assertIn("Do not switch to an unrelated subject", guidance)
+        self.assertIn("ask for personal details", guidance)
+
     def test_emotion_classifier_prefers_supportive_tone_for_distress(self):
         self.assertEqual(ai_chat._classify_conversation_emotion("Main bohat pareshan hoon"), "empathetic")
         self.assertEqual(ai_chat._classify_conversation_emotion("Haha kya joke tha 😂"), "playful")
