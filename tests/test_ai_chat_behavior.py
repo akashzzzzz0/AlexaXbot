@@ -54,6 +54,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         with patch("bot.handlers.ai_chat.time.monotonic", return_value=100.0 + 19 * 60):
             ai_chat._record_group_activity(message)
         self.assertFalse(ai_chat._group_quiet_before_current[chat_id])
+        ai_chat._group_last_activity_at[chat_id] = 100.0
         with patch("bot.handlers.ai_chat.time.monotonic", return_value=100.0 + 21 * 60):
             ai_chat._record_group_activity(message)
         self.assertTrue(ai_chat._group_quiet_before_current[chat_id])
@@ -537,6 +538,9 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             asyncio.run(ai_chat._ask_ai("How are you?", [], smart_mode=True))
         system = provider.await_args.kwargs["system"]
         self.assertIn("Never output Urdu or Devanagari script", system)
+        self.assertIn("GROUP SOCIAL PRESENCE", system)
+        self.assertIn("never expose private DM history", system)
+        self.assertIn("one specific, easy-to-answer question", system)
         self.assertNotIn("Use natural Indian Roman Hindi/Hinglish", system)
 
 
