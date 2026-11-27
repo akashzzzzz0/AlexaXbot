@@ -168,10 +168,10 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
 
     def test_smart_reply_skips_about_thirty_five_percent_of_untagged_messages(self):
         message = _group_message("kya haal hai?")
-        with patch("bot.handlers.ai_chat.random.random", return_value=0.7):
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.64):
             self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
         other = _group_message("kya haal hai?", chat_id=-100124)
-        with patch("bot.handlers.ai_chat.random.random", return_value=0.9):
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.66):
             self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(other)))
 
     def test_group_smart_reply_cooldowns_prevent_spam(self):
