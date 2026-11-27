@@ -84,6 +84,24 @@ def calculate_level(total_xp: int) -> tuple[int, int, int]:
     return level, total_xp - current_level_xp, next_level_xp - current_level_xp
 
 
+
+COIN_LEVEL_THRESHOLDS = (0, 1_000, 2_500, 4_500, 7_000, 10_000, 14_000, 19_000, 25_000, 32_000)
+
+
+def calculate_coin_level(total_earned: int) -> tuple[int, int, int]:
+    """Return (level, progress within level, coins needed for next level)."""
+    earned = max(0, int(total_earned or 0))
+    level = 1
+    for index, threshold in enumerate(COIN_LEVEL_THRESHOLDS):
+        if earned >= threshold:
+            level = index + 1
+        else:
+            break
+    current_floor = COIN_LEVEL_THRESHOLDS[level - 1]
+    next_floor = COIN_LEVEL_THRESHOLDS[level] if level < len(COIN_LEVEL_THRESHOLDS) else COIN_LEVEL_THRESHOLDS[-1] + 8_000
+    return level, earned - current_floor, next_floor - current_floor
+
+
 def progress_bar(current: int, maximum: int, length: int = 10) -> str:
     if maximum == 0:
         return "░" * length
