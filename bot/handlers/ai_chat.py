@@ -86,7 +86,7 @@ def _classify_social_intent(text: str, history=None) -> str:
         return "attention_call"
     if re.search(r"\b(?:don't|dont|do not|stop|mat)\b.{0,45}\b(?:call|keh|bolo|address|ji|sir|madam)\b|\b(?:mujhe|mujy)\b.{0,45}\b(?:ji|sir|madam)\b.{0,25}\b(?:mat|na|pasand|uff|keh)\b|\b(?:uff|annoying|irritating)\b.{0,50}\b(?:ji|sir|madam|call|keh)\b", value):
         return "address_preference_correction"
-    if re.search(r"\b(?:mat\s+(?:pucho|poochho|pooch|puuch)|nahi\s+(?:puchna|poochna|batana|batao)|nahi bata|nahi bta|nahin bata|faida nahi|koi faida|leave it|forget it|not telling|no point|rehne do|chhoro|chorho)\b", value):
+    if re.search(r"\b(?:mat\s+(?:pucho|poochho|pooch|puuch)|nahi\s+(?:puchna|poochna|batana|batao)|nahi bata|nahi bta|nahin bata|faida nahi|koi faida|leave it|forget it|not telling|no point|rehne do|chhoro|chorho|kyu\s+(?:bataun|btaun)|kyun\s+(?:bataun|btaun)|why\s+should\s+i\s+(?:tell|share))\b", value):
         return "disengagement"
     if re.search(r"\b(?:thanks?|thank you|shukriya|dhanyavaad)\b", value):
         return "gratitude"
@@ -100,7 +100,8 @@ def _classify_social_intent(text: str, history=None) -> str:
         r"\b(?:ghlt|ghalat|galat|galt|wrong|not what i asked|doesn.t make sense|"
         r"makes no sense|koi baat nahi hui|koi baat na hui|yeh?\s+(?:toh?\s+)?koi baat|"
         r"kya bol rahi|kya bol rahe|samajh nahi aa|baar baar|bar bar|same baat|"
-        r"random jawab|naam kaha se|name kaha se|kyu pooch|kyun pooch|why are you asking)\b",
+        r"random jawab|naam kaha se|name kaha se|kyu pooch|kyun pooch|why are you asking|"
+        r"repeating the same|repeat(?:ing)? myself|same thing again)\b",
         value,
     ):
         return "response_feedback"
