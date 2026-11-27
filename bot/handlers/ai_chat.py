@@ -94,6 +94,16 @@ def _classify_social_intent(text: str, history=None) -> str:
         return "topic_change"
     if re.search(r"\b(?:sorry|maaf|maafi|my mistake|galti ho)\b", value):
         return "apology"
+    # Treat negative feedback about Alexa's previous answer as a repair request,
+    # not as a new topic or an invitation to ask unrelated personal questions.
+    if re.search(
+        r"\b(?:ghlt|ghalat|galat|galt|wrong|not what i asked|doesn.t make sense|"
+        r"makes no sense|koi baat nahi hui|koi baat na hui|yeh?\s+(?:toh?\s+)?koi baat|"
+        r"kya bol rahi|kya bol rahe|samajh nahi aa|baar baar|bar bar|same baat|"
+        r"random jawab|naam kaha se|name kaha se|kyu pooch|kyun pooch|why are you asking)\b",
+        value,
+    ):
+        return "response_feedback"
     if re.search(r"\b(?:i mean|mera matlab|matlab ye|correction|galat|nahi,? mera)\b", value):
         return "correction"
     if re.search(r"\b(?:congrats?|mubarak|well done|shabash|proud of you)\b", value):
@@ -167,10 +177,20 @@ def _social_context_instruction(text: str, history=None) -> str:
         "or assume the sender is still discussing the earlier subject. "
         if intent == "attention_call" else ""
     )
+    response_repair_guidance = (
+        "The sender is giving feedback that your previous response was wrong, irrelevant, repetitive, "
+        "confusing, or off-track. Re-read the immediately preceding sender message and your last reply; "
+        "identify the specific mismatch, briefly own it, then answer the original point or correct course. "
+        "Do not switch to an unrelated subject, ask for personal details, repeat the same apology, or ask "
+        "the sender to explain something that is already clear from the conversation. If the exact issue "
+        "really is unclear, ask one short clarification tied to your previous reply. "
+        if intent == "response_feedback" else ""
+    )
     return (
         "[SOCIAL CONVERSATION ANALYSIS — internal guidance only. "
         f"Detected intent: {intent}. Suggested emotional tone: {emotion}. "
         f"{attention_call_guidance}"
+        f"{response_repair_guidance}"
         "Use the full message and recent turns to verify these hints; they are not facts. "
         "Answer the actual intent, preserve the topic, and resolve short references from context. "
         "If the message is a correction, use the corrected information. "
@@ -206,6 +226,12 @@ def _conversation_context_instruction(text: str, history=None) -> str:
         lines.append("Resolve this short follow-up or compact question against the immediately preceding sender message and Alexa reply; do not invent a new topic.")
     elif intent == "correction":
         lines.append("Prefer the newest corrected detail and acknowledge the actual correction.")
+    elif intent == "response_feedback":
+        lines.append(
+            "The newest message evaluates Alexa's previous reply. Re-read the previous sender message "
+            "and previous Alexa reply, identify what was misunderstood or repeated, then repair that "
+            "specific point. Do not change topics or ask an unrelated question."
+        )
     elif intent == "topic_change":
         lines.append("The sender is moving to a new topic. Follow it; do not force the old topic.")
     lines.append("Avoid repeating the previous reply. If the reference is genuinely ambiguous, ask one short clarification rather than guessing.")
@@ -1099,6 +1125,10 @@ async def _ask_ai(
     system_instruction += (
         "HIGH-PRIORITY CONVERSATION QUALITY: Treat each exchange as a continuous conversation. "
         "Before composing a reply, identify the exact point in the newest message and connect it to the immediately preceding Alexa reply. "
+        "GENERAL RESPONSE-REPAIR RULE: Treat feedback, disagreement, confusion, corrections, and signs that your answer missed the point as signals to repair the conversation. "
+        "Check the last user message and your last answer together; determine whether you misunderstood intent, ignored a detail, repeated yourself, introduced an unrelated subject, or asked for information already provided. "
+        "Briefly acknowledge the actual mismatch and then answer the point that was missed. Do not restart the conversation, invent a new question, repeatedly apologize, or ask the user to repeat information already present in recent history. "
+        "This applies to all topics and wording, not only specific example phrases. "
         "If the sender says your answer was not a real answer, says 'ye to koi baat na hui', asks what you mean, or corrects your response, do not defend or paraphrase the same answer: recognize what was missing and give a genuinely more useful, specific response. "
         "Never repeat a boredom/status line or recycle the same claim across consecutive turns. Each reply must add relevant new information or move the conversation forward. "
         "When asked what you are doing, do not invent physical activities, phone use, places, events, or experiences as factual claims; answer naturally from the current chat context without pretending to have a real-world body or private life. "
