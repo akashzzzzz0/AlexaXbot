@@ -229,11 +229,12 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
             self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
-    def test_active_alexa_session_ignores_about_half_of_untagged_followups(self):
+    def test_active_alexa_session_never_randomly_drops_untagged_followups(self):
         message = _group_message("aur sunao")
         ai_chat._active_conversations.add((message.chat.id, message.from_user.id))
         with patch("bot.handlers.ai_chat.random.random", return_value=0.9):
-            self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
+            self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
+
 
     def test_mentioning_another_person_closes_alexa_session_until_called_again(self):
         message = _group_message("Ali tum batao @ali")
@@ -463,6 +464,16 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertEqual(ai_chat._emotion_category("good afternoon"), "greeting")
         self.assertEqual(ai_chat._emotion_category("good evening"), "greeting")
 
+
+    def test_ai_prompt_prioritizes_non_repetitive_grounded_conversation(self):
+        provider = AsyncMock(return_value="Chalo ek quick word game khelte hain.")
+        with patch.object(ai_chat, "ai_chat_completion", provider):
+            asyncio.run(ai_chat._ask_ai("Kuch interesting kar lo", [], smart_mode=False))
+        system = provider.await_args.kwargs["system"]
+        self.assertIn("HIGH-PRIORITY CONVERSATION QUALITY", system)
+        self.assertIn("do not invent physical activities", system)
+        self.assertIn("suggest one concrete, light activity or topic yourself", system)
+        self.assertIn("do not defend or paraphrase the same answer", system)
 
     def test_ai_prompt_restores_natural_multilingual_chat_style(self):
         provider = AsyncMock(return_value="Haan, samajh gayi.")
