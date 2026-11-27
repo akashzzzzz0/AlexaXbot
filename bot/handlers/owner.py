@@ -329,7 +329,7 @@ async def owner_add_coins_apply(message: Message, db_session: AsyncSession, stat
     except (TypeError, ValueError):
         await state.clear()
         return
-    owner_user = await db_session.get(User, message.from_user.id)
+    owner_user = await db_session.scalar(select(User).where((User.telegram_id == message.from_user.id) | (User.id == message.from_user.id)))
     if owner_user is None:
         await state.clear()
         return
