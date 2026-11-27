@@ -16,6 +16,7 @@ from bot.database.models import User, Group, GroupMember, GroupSettings, ActionL
 from bot.keyboards.main_menu import back_button_kb
 from bot.config import settings
 from bot.services.ai_chat_switch import set_chat_enabled
+from bot.services.economy_service import add_coins
 from bot.utils.helpers import format_number
 import structlog
 from html import escape
@@ -98,6 +99,7 @@ class OwnerStates(StatesGroup):
     waiting_purge_range = State()
     waiting_inbox_reply = State()
     waiting_inbox_direct = State()
+    waiting_owner_coin_amount = State()
 
 
 def is_owner(user_id: int) -> bool:
@@ -291,6 +293,7 @@ async def owner_settings(callback: CallbackQuery, _: callable, db_session: Async
     builder.button(text="👑 GLOBAL PROMOTION — ALL GROUPS", callback_data="owner:promotion")
     builder.button(text="🚀 Free Group Promotion Requests", callback_data="owner:promo_requests")
     builder.button(text="👥 Groups • Activity • Links • Permissions", callback_data="owner:groups")
+    builder.button(text="💰 Add Coins to My Account", callback_data="owner:addcoins")
     builder.button(text="◀️ Owner Panel", callback_data="owner:menu")
     builder.adjust(1, 2, 1, 1)
     await callback.message.edit_text(
@@ -302,6 +305,38 @@ async def owner_settings(callback: CallbackQuery, _: callable, db_session: Async
         parse_mode="HTML", reply_markup=builder.as_markup()
     )
     await callback.answer()
+
+
+@router.callback_query(F.data == "owner:addcoins")
+async def owner_add_coins_start(callback: CallbackQuery, state: FSMContext, **kwargs):
+    if not is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    await state.set_state(OwnerStates.waiting_owner_coin_amount)
+    await callback.message.answer("Send the number of coins to add to your own account.")
+    await callback.answer()
+
+
+@router.message(OwnerStates.waiting_owner_coin_amount, F.text & ~F.text.startswith('/'))
+async def owner_add_coins_apply(message: Message, db_session: AsyncSession, state: FSMContext, **kwargs):
+    if not is_owner(message.from_user.id) or message.chat.type != "private":
+        await state.clear()
+        return
+    try:
+        amount = int((message.text or "").strip())
+        if amount <= 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        await state.clear()
+        return
+    owner_user = await db_session.get(User, message.from_user.id)
+    if owner_user is None:
+        await state.clear()
+        return
+    balance = await add_coins(db_session, owner_user.id, amount, "owner_credit", "Owner-added coins")
+    await db_session.commit()
+    await state.clear()
+    await message.reply(f"✅ Added {format_number(amount)} coins to your account. Balance: {format_number(balance)}.")
 
 
 @router.callback_query(F.data == "owner:chat")
