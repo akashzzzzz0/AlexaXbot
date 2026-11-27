@@ -7,6 +7,10 @@ on:
       - "bot/handlers/ai_chat.py"
       - "bot/services/ai_chat_provider.py"
       - "tests/test_ai_chat_*.py"
+      - "tests/test_coin_level.py"
+      - "bot/handlers/economy.py"
+      - "bot/handlers/owner.py"
+      - "bot/utils/helpers.py"
       - ".github/workflows/alexa-ai-tests.yml"
   push:
     branches: [main]
@@ -31,5 +35,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run Alexa AI chat regression tests
         run: python -m unittest discover -s tests -p 'test_ai_chat_*.py' -v
+      - name: Run lifetime coin-level regression tests
+        run: python -m unittest discover -s tests -p 'test_coin_level.py' -v
       - name: Compile changed Python modules
-        run: python -m py_compile bot/handlers/ai_chat.py bot/services/ai_chat_provider.py
+        run: python -m py_compile bot/handlers/ai_chat.py bot/services/ai_chat_provider.py bot/handlers/economy.py bot/handlers/owner.py bot/utils/helpers.py

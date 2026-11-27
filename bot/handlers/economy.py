@@ -11,9 +11,10 @@ from bot.services.economy_service import (
     deposit_to_bank, withdraw_from_bank, transfer_coins, get_transactions
 )
 from bot.services.user_service import get_or_create_wallet, add_xp
+from bot.database.models import User
 from bot.keyboards.economy import economy_menu_kb, wallet_kb, rewards_menu_kb, shop_categories_kb, missions_kb
 from bot.keyboards.main_menu import back_button_kb, nav_kb
-from bot.utils.helpers import format_number, get_time_until
+from bot.utils.helpers import format_number, get_time_until, calculate_coin_level
 import structlog
 
 logger = structlog.get_logger()
@@ -52,6 +53,8 @@ async def cmd_wallet(message: Message, _: callable, db_session: AsyncSession, db
         + _('bank').format(amount=format_number(bank)) + '\n'
         + _('total_earned').format(amount=format_number(wallet.total_earned or 0))
     )
+    coin_level, level_progress, level_target = calculate_coin_level(wallet.total_earned or 0)
+    text += f'\n🏅 Coin Level: <b>{coin_level}</b> · {format_number(level_progress)}/{format_number(level_target)}'
     await message.reply(text, parse_mode='HTML')
 
 
@@ -140,7 +143,32 @@ async def process_withdraw(message: Message, _: callable, db_session: AsyncSessi
 
 #  /transfer 
 @router.message(Command('transfer', 'give'))
-async def cmd_transfer(message: Message, _: callable, state: FSMContext, **kwargs):
+async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, db_user, state: FSMContext, **kwargs):
+    # Reply form: /give 500 while replying to the recipient's message.
+    replied = message.reply_to_message
+    parts = (message.text or "").split()
+    if replied and replied.from_user and not replied.from_user.is_bot:
+        await state.clear()
+        if len(parts) < 2:
+            return
+        try:
+            amount = int(parts[1])
+        except (TypeError, ValueError):
+            return
+        if amount <= 0 or replied.from_user.id == message.from_user.id:
+            return
+        target = await db_session.scalar(select(User).where((User.telegram_id == replied.from_user.id) | (User.id == replied.from_user.id)))
+        if target is None:
+            return
+        success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target.id, amount)
+        if success:
+            await message.reply(
+                f"✅ {format_number(amount)} coins sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
+                parse_mode="HTML",
+            )
+        else:
+            await message.reply("❌ Not enough coins.")
+        return
     await state.set_state(EconomyStates.waiting_transfer_user)
     await message.reply(_('transfer_enter_user'), parse_mode='HTML')
 
@@ -173,7 +201,7 @@ async def process_transfer_amount(message: Message, _: callable, db_session: Asy
         if amount <= 0:
             raise ValueError
     except ValueError:
-        await message.reply(_('invalid_amount'))
+        await state.clear()
         return
     data = await state.get_data()
     target_id = data.get('transfer_target_id')
