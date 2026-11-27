@@ -565,8 +565,10 @@ _smart_reply_spam_burst: dict[tuple[int, int], bool] = {}
 _SMART_REPLY_SPAM_WINDOW_SECONDS = 12.0
 _SMART_REPLY_SPAM_MIN_MESSAGES = 2
 _SMART_REPLY_GROUP_COOLDOWN_SECONDS = 90.0
-_SMART_REPLY_CHANCE = 0.5
+_SMART_REPLY_CHANCE = 0.8
 _SMART_REPLY_USER_COOLDOWN_SECONDS = 45.0
+_ALEXA_ADMIN_CACHE_TTL_SECONDS = 60.0
+_alexa_admin_cache: dict[int, tuple[float, bool]] = {}
 
 # Track recent human participation so opportunistic replies never cut into
 # an active member-to-member conversation. Explicit Alexa calls bypass this.
@@ -650,6 +652,24 @@ def _group_conversation_is_active(chat_id: int) -> bool:
     # Two or more distinct members recently participating means Alexa should
     # stay out unless someone explicitly addresses her.
     return len({user_id for _, user_id in activity}) >= 2
+
+
+async def _alexa_is_group_admin(message: Message) -> bool:
+    """Check whether Alexa is an admin in this group, with a short cache."""
+    chat_id = message.chat.id
+    now = time.monotonic()
+    cached = _alexa_admin_cache.get(chat_id)
+    if cached and now - cached[0] < _ALEXA_ADMIN_CACHE_TTL_SECONDS:
+        return cached[1]
+    try:
+        member = await message.bot.get_chat_member(chat_id=chat_id, user_id=message.bot.id)
+        status = getattr(member.status, "value", member.status)
+        is_admin = str(status).casefold() in {"administrator", "creator"}
+    except Exception as exc:
+        logger.debug("Could not check Alexa admin status in chat_id=%s: %s", chat_id, type(exc).__name__)
+        is_admin = False
+    _alexa_admin_cache[chat_id] = (now, is_admin)
+    return is_admin
 
 
 _RELIGIOUS_GREETING_PREFIX_RE = re.compile(
@@ -842,14 +862,14 @@ def _is_repeated_sender_burst(message: Message, now: float | None = None) -> boo
     return is_burst
 
 
-def _should_smart_reply(message: Message, text: str) -> bool:
-    """Sometimes join meaningful group chat, but never interrupt two active members."""
+def _should_smart_reply(message: Message, text: str, *, allow_active_group: bool = False) -> bool:
+    """Sometimes join meaningful group chat without interrupting addressed members."""
     if not _looks_like_smart_reply_candidate(text):
         return False
     if _message_mentions_another_member(message, text):
         return False
-    # Two distinct members recently talking means Alexa stays out completely.
-    if _group_conversation_is_active(message.chat.id):
+    # Admin Alexa may occasionally join an active public group conversation.
+    if _group_conversation_is_active(message.chat.id) and not allow_active_group:
         return False
     now = time.monotonic()
     last_group_reply = _smart_reply_last_check.get(message.chat.id)
@@ -990,19 +1010,21 @@ async def is_alexa_trigger(message: Message) -> bool:
     if _ALEXA_PREFIX_RE.match(text):
         return True
 
+    # Check admin status only for unaddressed group messages. Admin Alexa may
+    # join a public conversation, but must still stay out when another member
+    # is explicitly mentioned or the message replies to someone else.
+    bot_is_admin = await _alexa_is_group_admin(message)
+
     # Once a member has directly opened an Alexa conversation, every
     # untagged follow-up from that same member belongs to that conversation.
-    # The 50% quiet rule applies only to unsolicited group messages; applying
-    # it here randomly drops replies in the middle of an active exchange.
+    # The 20% quiet rule applies only to unsolicited group messages.
     if session_key in _active_conversations:
-        # An old Alexa session must not override a live conversation between
-        # two other members. Explicit calls above still bypass this guard.
-        if _group_conversation_is_active(message.chat.id):
+        if _group_conversation_is_active(message.chat.id) and not bot_is_admin:
             return False
         return True
 
     # Otherwise, meaningful untagged messages may receive a selective reply.
-    return _should_smart_reply(message, text)
+    return _should_smart_reply(message, text, allow_active_group=bot_is_admin)
 
 
 async def _ask_ai_with_typing(
