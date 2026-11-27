@@ -318,6 +318,15 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                     "response_feedback",
                 )
 
+    def test_known_sender_name_is_recovered_from_explicit_roman_urdu_statement(self):
+        history = [("user", "Akash name ha Mera")]
+        context = ai_chat._known_sender_name_context(history, "Koi na")
+        self.assertIn("name is Akash", context)
+        self.assertIn("Do not ask them to repeat it", context)
+
+    def test_declining_to_share_details_is_not_repeatedly_questioned(self):
+        self.assertEqual(ai_chat._classify_social_intent("Kyu btau name mai"), "disengagement")
+
     def test_response_feedback_context_repairs_previous_turn_without_topic_switch(self):
         history = [
             ("user", "Kya baat karni hai batao"),
