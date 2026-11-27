@@ -37,6 +37,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ai_chat._group_recent_messages.clear()
         ai_chat._group_last_activity_at.clear()
         ai_chat._group_quiet_before_current.clear()
+        ai_chat._alexa_admin_cache.clear()
 
     def test_group_reengagement_context_only_appears_after_a_long_lull(self):
         message = _group_message("Aaj match ka kya scene hai?")
@@ -165,10 +166,13 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                     self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
         self.assertFalse(ai_chat._looks_like_smart_reply_candidate("nice"))
 
-    def test_smart_reply_skips_about_half_of_untagged_messages(self):
+    def test_smart_reply_skips_about_twenty_percent_of_untagged_messages(self):
         message = _group_message("kya haal hai?")
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.7):
+            self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
+        other = _group_message("kya haal hai?", chat_id=-100124)
         with patch("bot.handlers.ai_chat.random.random", return_value=0.9):
-            self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
+            self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(other)))
 
     def test_group_smart_reply_cooldowns_prevent_spam(self):
         message = _group_message("hello")
@@ -206,6 +210,15 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertTrue(asyncio.run(
             ai_chat.is_alexa_trigger(_group_message("ye bot hai", chat_id=chat_id))
         ))
+    def test_admin_alexa_can_join_active_group_conversation_selectively(self):
+        chat_id = -100556
+        now = __import__("time").monotonic()
+        ai_chat._group_recent_activity[chat_id].extend(((now, 111), (now, 222)))
+        message = _group_message("kya haal hai?", chat_id=chat_id)
+        with patch.object(ai_chat, "_alexa_is_group_admin", new_callable=AsyncMock, return_value=True), \\
+             patch("bot.handlers.ai_chat.random.random", return_value=0.7):
+            self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
+
     def test_smart_reply_ignores_active_member_to_member_conversation(self):
         chat_id = -100555
         ai_chat._group_recent_activity[chat_id].clear()
