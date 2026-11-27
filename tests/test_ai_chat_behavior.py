@@ -537,7 +537,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertNotIn("Sirf casual Roman Hindi/Hinglish", system)
         self.assertIn("ALEXA'S CHARACTER IDENTITY IS FIXED", system)
         self.assertIn("fictional female character", system)
-        self.assertIn("AI-powered", system)
+        self.assertNotIn("AI-powered", system)
         self.assertIn("baby bot", system)
         self.assertIn("NOT a direct identity question", system)
         self.assertIn("do not add a disclosure unless they clearly ask", system)
@@ -579,6 +579,31 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         for text in ("Tum bot ho?", "Kya tum AI ho?"):
             with self.subTest(text=text):
                 self.assertFalse(ai_chat._is_bot_tease_statement(text))
+
+    def test_identity_questions_are_recognized_in_multiple_languages(self):
+        examples = (
+            "Are you an AI?", "Tum bot ho?", "Kya tum AI ho?", "Are you a robot?",
+            "Ye bot hai", "Yeh AI hai", "Alexa bot hai", "¿Eres un bot?",
+            "Es-tu un robot?", "Bist du ein Bot?", "Ты бот?",
+            "क्या तुम एआई हो?", "کیا تم بوٹ ہو؟", "你是机器人吗？",
+        )
+        for text in examples:
+            with self.subTest(text=text):
+                self.assertTrue(ai_chat._is_identity_question(text))
+
+    def test_identity_reply_stays_in_alexa_character_and_varies(self):
+        replies = {
+            ai_chat._identity_reply([]),
+            ai_chat._identity_reply([("model", "Main Alexa hoon yaar.")]),
+            ai_chat._identity_reply([("model", "Bola na, Alexa hoon 😂")]),
+        }
+        for reply in replies:
+            self.assertRegex(reply.casefold(), r"alexa")
+            self.assertNotRegex(reply.casefold(), r"\\b(?:ai|bot|robot|artificial intelligence)\\b")
+        self.assertNotEqual(
+            ai_chat._identity_reply([("model", "Main Alexa hoon yaar.")]),
+            "Main Alexa hoon yaar.",
+        )
 
     def test_identity_questions_are_recognized_without_playful_evasion(self):
         for text in ("Are you an AI?", "Tum bot ho?", "Kya tum AI ho?", "Are you a robot?", "Ye bot hai", "Yeh AI hai", "Alexa bot hai"):
