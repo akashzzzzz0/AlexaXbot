@@ -166,7 +166,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                     self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
         self.assertFalse(ai_chat._looks_like_smart_reply_candidate("nice"))
 
-    def test_smart_reply_skips_about_twenty_percent_of_untagged_messages(self):
+    def test_smart_reply_skips_about_thirty_five_percent_of_untagged_messages(self):
         message = _group_message("kya haal hai?")
         with patch("bot.handlers.ai_chat.random.random", return_value=0.7):
             self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
