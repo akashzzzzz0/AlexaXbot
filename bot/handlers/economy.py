@@ -54,7 +54,7 @@ async def cmd_wallet(message: Message, _: callable, db_session: AsyncSession, db
         + _('total_earned').format(amount=format_number(wallet.total_earned or 0))
     )
     coin_level, level_progress, level_target = calculate_coin_level(wallet.total_earned or 0)
-    text += f'\\n🏅 Coin Level: <b>{coin_level}</b> · {format_number(level_progress)}/{format_number(level_target)}'
+    text += f'\n🏅 Coin Level: <b>{coin_level}</b> · {format_number(level_progress)}/{format_number(level_target)}'
     await message.reply(text, parse_mode='HTML')
 
 
@@ -157,7 +157,7 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
             return
         if amount <= 0 or replied.from_user.id == message.from_user.id:
             return
-        target = await db_session.get(User, replied.from_user.id)
+        target = await db_session.scalar(select(User).where((User.telegram_id == replied.from_user.id) | (User.id == replied.from_user.id)))
         if target is None:
             return
         success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target.id, amount)
