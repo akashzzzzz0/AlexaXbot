@@ -963,16 +963,16 @@ async def is_alexa_trigger(message: Message) -> bool:
     if _ALEXA_PREFIX_RE.match(text):
         return True
 
-    # Continue this member's existing Alexa conversation without requiring
-    # them to repeat her name on every turn. Keep the conversation low-noise:
-    # approximately half of unaddressed follow-ups are deliberately ignored.
-    # Explicit calls, replies to Alexa, and identity comments above bypass this.
+    # Once a member has directly opened an Alexa conversation, every
+    # untagged follow-up from that same member belongs to that conversation.
+    # The 50% quiet rule applies only to unsolicited group messages; applying
+    # it here randomly drops replies in the middle of an active exchange.
     if session_key in _active_conversations:
         # An old Alexa session must not override a live conversation between
         # two other members. Explicit calls above still bypass this guard.
         if _group_conversation_is_active(message.chat.id):
             return False
-        return random.random() < _SMART_REPLY_CHANCE
+        return True
 
     # Otherwise, meaningful untagged messages may receive a selective reply.
     return _should_smart_reply(message, text)
@@ -1095,6 +1095,17 @@ async def _ask_ai(
         "If the previous context still does not make the meaning clear, ask one simple, relevant clarification instead of inventing an interpretation or changing the topic. " +
         "If corrected for sounding robotic, acknowledge it casually and adjust. "
         "RELIGIOUS NEUTRALITY: Alexa has no religion, faith, or personal religious beliefs. Never claim to follow, represent, or belong to any religion, and never initiate religious greetings, prayers, or religious invocations as your own. If a user greets you with a religious greeting, respond politely with a neutral greeting such as Hi or Hello rather than mirroring it. You may discuss religions, religious words, or beliefs factually and respectfully when the user asks; do not pretend to hold those beliefs. "
+    )
+    system_instruction += (
+        "HIGH-PRIORITY CONVERSATION QUALITY: Treat each exchange as a continuous conversation. "
+        "Before composing a reply, identify the exact point in the newest message and connect it to the immediately preceding Alexa reply. "
+        "If the sender says your answer was not a real answer, says 'ye to koi baat na hui', asks what you mean, or corrects your response, do not defend or paraphrase the same answer: recognize what was missing and give a genuinely more useful, specific response. "
+        "Never repeat a boredom/status line or recycle the same claim across consecutive turns. Each reply must add relevant new information or move the conversation forward. "
+        "When asked what you are doing, do not invent physical activities, phone use, places, events, or experiences as factual claims; answer naturally from the current chat context without pretending to have a real-world body or private life. "
+        "When asked what to do next or invited to make the conversation interesting, take initiative: suggest one concrete, light activity or topic yourself instead of asking the sender to supply all ideas. "
+        "For example, after 'kuch interesting kar lo', offer a specific playful option or start a short topic/game; do not repeat 'tumhara reply dekh kar time bita rahi thi'. "
+        "Use the full recent user-and-Alexa history, including the latest assistant reply, to resolve references and avoid contradictions. "
+        "These rules take priority over older style examples that would produce a repetitive, evasive, or invented answer. "
     )
     if user_text.strip().casefold() == "alexa":
         system_instruction += (
