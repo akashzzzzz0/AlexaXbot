@@ -35,6 +35,41 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ai_chat._active_conversations.clear()
         ai_chat._group_recent_activity.clear()
         ai_chat._group_recent_messages.clear()
+        ai_chat._group_last_activity_at.clear()
+        ai_chat._group_quiet_before_current.clear()
+
+    def test_group_reengagement_context_only_appears_after_a_long_lull(self):
+        message = _group_message("Aaj match ka kya scene hai?")
+        self.assertEqual(ai_chat._group_reengagement_instruction(message), "")
+        ai_chat._group_quiet_before_current[message.chat.id] = True
+        context = ai_chat._group_reengagement_instruction(message)
+        self.assertIn("group had been quiet", context)
+        self.assertIn("one light, specific, easy-to-answer question", context)
+        self.assertNotIn("generic icebreaker", context.lower().split("do not use")[0])
+
+    def test_record_group_activity_marks_only_real_quiet_gaps(self):
+        message = _group_message("Aaj kya plan hai?")
+        chat_id = message.chat.id
+        ai_chat._group_last_activity_at[chat_id] = 100.0
+        with patch("bot.handlers.ai_chat.time.monotonic", return_value=100.0 + 19 * 60):
+            ai_chat._record_group_activity(message)
+        self.assertFalse(ai_chat._group_quiet_before_current[chat_id])
+        ai_chat._group_last_activity_at[chat_id] = 100.0
+        with patch("bot.handlers.ai_chat.time.monotonic", return_value=100.0 + 21 * 60):
+            ai_chat._record_group_activity(message)
+        self.assertTrue(ai_chat._group_quiet_before_current[chat_id])
+
+    def test_group_context_keeps_shared_and_private_memory_separate(self):
+        message = _group_message("Kya scene hai?")
+        now = 500.0
+        ai_chat._group_recent_messages[message.chat.id].append(
+            (now, 101, "Ali", "Aaj match dekhna hai")
+        )
+        with patch("bot.handlers.ai_chat.time.monotonic", return_value=now):
+            context = ai_chat._recent_group_conversation_context(message)
+        self.assertIn("Ali: Aaj match dekhna hai", context)
+        self.assertIn("Keep each member's private conversation history separate", context)
+        self.assertIn("never reveal or transfer private DM details", context)
 
     def test_daily_ranking_question_variants_are_recognized(self):
         for text in (
@@ -503,6 +538,9 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             asyncio.run(ai_chat._ask_ai("How are you?", [], smart_mode=True))
         system = provider.await_args.kwargs["system"]
         self.assertIn("Never output Urdu or Devanagari script", system)
+        self.assertIn("GROUP SOCIAL PRESENCE", system)
+        self.assertIn("never expose private DM history", system)
+        self.assertIn("one specific, easy-to-answer question", system)
         self.assertNotIn("Use natural Indian Roman Hindi/Hinglish", system)
 
 
