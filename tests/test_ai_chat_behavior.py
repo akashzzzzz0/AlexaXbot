@@ -44,7 +44,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ai_chat._group_quiet_before_current[message.chat.id] = True
         context = ai_chat._group_reengagement_instruction(message)
         self.assertIn("group had been quiet", context)
-        self.assertIn("one specific, easy-to-answer question", context)
+        self.assertIn("one light, specific, easy-to-answer question", context)
         self.assertNotIn("generic icebreaker", context.lower().split("do not use")[0])
 
     def test_record_group_activity_marks_only_real_quiet_gaps(self):
