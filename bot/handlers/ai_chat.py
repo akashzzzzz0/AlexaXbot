@@ -1505,7 +1505,7 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     # If Alexa asked the sender to rephrase, explain what she needs in plain
     # language; never repeat the same vague clarification request.
     if re.search(
-        r"\b(?:kis|kaunse|konse)\s+(?:alfaz|alfaaz|lafz|words)\b|"
+        r"\b(?:kis|kaunse|konse)\s+(?:ilfaz|alfaz|alfaaz|lafz|words)\b|"
         r"\b(?:kis\s+tarah|kaise)\s+(?:bolun|bataun|likhun)\b",
         value,
     ):
