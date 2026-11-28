@@ -1,6 +1,10 @@
 from types import SimpleNamespace
 
-from bot.handlers.settings import (\n    _store_welcome_payload,\n    _welcome_message_preview,\n    _welcome_payload_from_message,\n)
+from bot.handlers.settings import (
+    _store_welcome_payload,
+    _welcome_message_preview,
+    _welcome_payload_from_message,
+)
 
 
 def test_extracts_replied_text_message_as_html_welcome():
