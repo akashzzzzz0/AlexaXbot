@@ -1023,16 +1023,16 @@ async def _repair_feminine_self_reference(answer: str) -> str:
     if not answer:
         return answer
     repairs = (
-        (r"\\bsun(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "sunti hoon"),
-        (r"\\bsamajh(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "samajhti hoon"),
-        (r"\\bkar(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "karti hoon"),
-        (r"\\bsoch(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "sochti hoon"),
-        (r"\\bkeh(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "kehti hoon"),
-        (r"\\bchaah?(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "chahti hoon"),
-        (r"\\bde\\s+ raha\\s+(?:hu|hun|hoon)\\b", "de rahi hoon"),
-        (r"\\ble\\s+ raha\\s+(?:hu|hun|hoon)\\b", "le rahi hoon"),
-        (r"\\bbaat\\s+karta\\s+hoon\\b", "baat karti hoon"),
-        (r"\\b(?:samajh|maan)\\s+gaya\\b", lambda match: "samajh gayi" if match.group(0).casefold().startswith("samajh") else "maan gayi"),
+        (r"\bsun(?:ta| raha)\s+(?:hu|hun|hoon)\b", "sunti hoon"),
+        (r"\bsamajh(?:ta| raha)\s+(?:hu|hun|hoon)\b", "samajhti hoon"),
+        (r"\bkar(?:ta| raha)\s+(?:hu|hun|hoon)\b", "karti hoon"),
+        (r"\bsoch(?:ta| raha)\s+(?:hu|hun|hoon)\b", "sochti hoon"),
+        (r"\bkeh(?:ta| raha)\s+(?:hu|hun|hoon)\b", "kehti hoon"),
+        (r"\bchaah?(?:ta| raha)\s+(?:hu|hun|hoon)\b", "chahti hoon"),
+        (r"\bde\s+ raha\s+(?:hu|hun|hoon)\b", "de rahi hoon"),
+        (r"\ble\s+ raha\s+(?:hu|hun|hoon)\b", "le rahi hoon"),
+        (r"\bbaat\s+karta\s+hoon\b", "baat karti hoon"),
+        (r"\b(?:samajh|maan)\s+gaya\b", lambda match: "samajh gayi" if match.group(0).casefold().startswith("samajh") else "maan gayi"),
     )
     for pattern, replacement in repairs:
         answer = re.sub(pattern, replacement, answer, flags=re.IGNORECASE)
