@@ -1018,7 +1018,7 @@ async def is_alexa_trigger(message: Message) -> bool:
     return _should_smart_reply(message, text, history=history)
 
 
-async def _repair_feminine_self_reference(answer: str) -> str:
+def _repair_feminine_self_reference(answer: str) -> str:
     """Correct common masculine first-person Roman Urdu forms in Alexa's own reply."""
     if not answer:
         return answer
@@ -1039,7 +1039,7 @@ async def _repair_feminine_self_reference(answer: str) -> str:
     return answer
 
 
-def _ask_ai_with_typing(
+async def _ask_ai_with_typing(
     message: Message, user_text: str, history: deque, *, smart_mode: bool = False,
     gender_style: str = "neutral"
 ) -> str:
