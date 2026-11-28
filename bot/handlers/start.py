@@ -385,7 +385,7 @@ async def group_main_refresh(callback: CallbackQuery, **kwargs):
         await callback.answer("This menu is available in groups.", show_alert=True)
         return
     await callback.message.edit_text(
-        "🛡️ <b>ALEXA Group Menu</b>\\nChoose a section:",
+        "🛡️ <b>ALEXA Group Menu</b>\nChoose a section:",
         parse_mode="HTML",
         reply_markup=group_main_menu_kb(None),
     )
