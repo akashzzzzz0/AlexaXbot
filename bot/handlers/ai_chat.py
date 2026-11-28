@@ -1494,6 +1494,30 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
             return "Mera matlab tumhara error raat ko fix hua tha—tumne abhi wahi bataya tha."
         if re.search(r"\bconfus\w*\b", previous_reply, re.IGNORECASE):
             return "Mera matlab pooch rahi thi ke tumhari confusion ab door hui ya nahi."
+    # Answer ordinary wellbeing questions directly instead of falling through
+    # to the generic "please rephrase" fallback when providers are unavailable.
+    if re.fullmatch(
+        r"(?:kese|kaise|kaisi|kesi)\s+(?:ho|hain|hai|ha|hoo|hona)[.!?]*",
+        value,
+    ) or re.fullmatch(r"(?:kya\s+haal\s+hai|sab\s+theek\s+hai)[.!?]*", value):
+        return "Main theek hoon 😊 Tum sunao, kaise ho?"
+
+    # If Alexa asked the sender to rephrase, explain what she needs in plain
+    # language; never repeat the same vague clarification request.
+    if re.search(
+        r"\b(?:kis|kaunse|konse)\s+(?:alfaz|alfaaz|lafz|words)\b|"
+        r"\b(?:kis\s+tarah|kaise)\s+(?:bolun|bataun|likhun)\b",
+        value,
+    ):
+        if re.search(
+            r"\b(?:doosre\s+alfaz|dusre\s+alfaz|rephrase|samjha\s+do|"
+            r"samjhaun|samjha\s+un)\b",
+            previous_reply,
+            re.IGNORECASE,
+        ):
+            return "Jis tarah abhi likha hai, waise hi seedhi baat keh do. Main samajhne ki koshish karungi."
+        return "Jo kehna hai seedhe apne alfaaz mein keh do."
+
     asks_time = bool(re.search(
         r"\b(?:time|waqt|kitne\s+baje|kya\s+baje|what\s+time)\b", value
     ))
