@@ -1,4 +1,6 @@
 import unittest
+
+import httpx
 from unittest.mock import AsyncMock, patch
 
 from bot.services import ai_chat_provider as ai
@@ -65,6 +67,25 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer, "Anthropic answer")
         self.assertEqual(entered, names)
         self.assertTrue(all(providers[name].await_count == 1 for name in names))
+
+    async def test_bare_429_uses_short_rate_limit_cooldown(self):
+        response = httpx.Response(429, request=httpx.Request("POST", "https://provider.example"))
+        exc = httpx.HTTPStatusError("rate limited", request=response.request, response=response)
+        self.assertEqual(ai._provider_cooldown_seconds("cloudflare", exc), ai._PROVIDER_429_COOLDOWN)
+
+    async def test_402_keeps_billing_cooldown(self):
+        response = httpx.Response(402, request=httpx.Request("POST", "https://provider.example"))
+        exc = httpx.HTTPStatusError("payment required", request=response.request, response=response)
+        self.assertEqual(ai._provider_cooldown_seconds("openai", exc), ai._PROVIDER_402_COOLDOWN)
+
+    async def test_429_retry_after_header_is_respected(self):
+        response = httpx.Response(
+            429,
+            headers={"Retry-After": "37"},
+            request=httpx.Request("POST", "https://provider.example"),
+        )
+        exc = httpx.HTTPStatusError("rate limited", request=response.request, response=response)
+        self.assertEqual(ai._provider_cooldown_seconds("gemini", exc), 37.0)
 
     async def test_missing_keys_skip_optional_providers(self):
         with (
