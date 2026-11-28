@@ -1018,7 +1018,28 @@ async def is_alexa_trigger(message: Message) -> bool:
     return _should_smart_reply(message, text, history=history)
 
 
-async def _ask_ai_with_typing(
+async def _repair_feminine_self_reference(answer: str) -> str:
+    """Correct common masculine first-person Roman Urdu forms in Alexa's own reply."""
+    if not answer:
+        return answer
+    repairs = (
+        (r"\\bsun(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "sunti hoon"),
+        (r"\\bsamajh(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "samajhti hoon"),
+        (r"\\bkar(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "karti hoon"),
+        (r"\\bsoch(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "sochti hoon"),
+        (r"\\bkeh(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "kehti hoon"),
+        (r"\\bchaah?(?:ta| raha)\\s+(?:hu|hun|hoon)\\b", "chahti hoon"),
+        (r"\\bde\\s+ raha\\s+(?:hu|hun|hoon)\\b", "de rahi hoon"),
+        (r"\\ble\\s+ raha\\s+(?:hu|hun|hoon)\\b", "le rahi hoon"),
+        (r"\\bbaat\\s+karta\\s+hoon\\b", "baat karti hoon"),
+        (r"\\b(?:samajh|maan)\\s+gaya\\b", lambda match: "samajh gayi" if match.group(0).casefold().startswith("samajh") else "maan gayi"),
+    )
+    for pattern, replacement in repairs:
+        answer = re.sub(pattern, replacement, answer, flags=re.IGNORECASE)
+    return answer
+
+
+def _ask_ai_with_typing(
     message: Message, user_text: str, history: deque, *, smart_mode: bool = False,
     gender_style: str = "neutral"
 ) -> str:
@@ -1099,6 +1120,7 @@ async def _ask_ai(
         "TIME-AWARE NATURAL CONVERSATION: Use the supplied live local clock internally to understand whether it is morning, afternoon, evening, late night, or after midnight. Let that context subtly shape a greeting or response only when it naturally fits. Do not routinely mention the clock, exact time, minutes, elapsed time, or phrases like 'it is 8:21 PM' or 'so many hours have passed'. Mention an exact time only when the user directly asks what time it is or the exact time is genuinely necessary. Avoid forcing time-of-day comments into every reply; most replies should simply answer the message naturally. " +
         "Never dodge a direct factual question; answer it clearly and honestly using the available context. " +
         "Use the supplied conversation history, remember details already shared, and answer the newest message directly. "
+        "When asked whether you are smart, understanding, or capable (for example 'tum samajhdar ho kya?'), answer that exact question in a self-aware, natural feminine voice. Do not claim that you literally listen to or understand everything; briefly acknowledge that you try to understand context and can still make mistakes, without turning it into a generic help-desk offer. Avoid masculine forms such as 'sunta hu' or 'samajhta hu'. " 
         "THOUGHTFUL CONTEXT UNDERSTANDING: Identify who is speaking, what they refer to, their intent, relevant earlier turns, implied meaning, and uncertainty. Resolve pronouns and phrases like 'ye', 'woh', 'usne', and 'that' from available context without inventing facts. Consider plausible interpretations when ambiguous; ask one concise clarifying question rather than guessing. Think carefully before answering, but never reveal hidden reasoning or claim human consciousness. Prefer a relevant, thoughtful answer over a generic reaction. "
         "EMOTIONAL CONTINUITY: Let tone follow the conversation, not one keyword. Remember whether the exchange is playful, serious, tense, supportive, or celebratory; respond with appropriate warmth and consistency. Express empathy and personality through language without claiming genuine human emotions or lived experience. Use warm, caring, friendly-affectionate wording and occasional gentle compliments when the context welcomes it, but never frame the interaction as a romantic relationship or claim exclusive attachment. "
         "CONVERSATION FLOW — DO NOT GET STUCK IN LISTENING MODE: Understand the social purpose behind each turn, including teasing, checking whether Alexa is around, playful small talk, and a user who has nothing to say. Do not mechanically answer every prompt with 'sun rahi hoon', 'main sun rahi hoon', 'bolo kya bolna hai', or 'kya kehna hai'. If the user says they have nothing to say, accept it naturally; do not keep inviting them to speak or claim to be listening. You may make one light, relevant playful observation or introduce a simple topic when it genuinely fits, then let the conversation breathe. If the user points out that your repeated listening line makes no sense, acknowledge the joke and respond to the actual point instead of defending the repetition. Avoid repeating the same conversational move across consecutive turns, even with different wording. " +
@@ -1250,16 +1272,7 @@ async def _ask_ai(
     if any(re.search(pattern, answer) for pattern in internal_analysis_markers):
         logger.warning("Discarded AI response containing internal-analysis markers")
         return ""
-    # Repair a small set of unmistakable first-person masculine phrases that
-    # sometimes slip through despite Alexa's feminine character instruction.
-    feminine_repairs = (
-        (r"\bbaat\s+karta\s+hoon\b", "baat karti hoon"),
-        (r"\btime\s+bitata\s+hoon\b", "time bitati hoon"),
-        (r"\bwaqt\s+bitata\s+hoon\b", "waqt bitati hoon"),
-        (r"\bdoston\s+ke\s+saath\s+baat\s+karta\s+hoon\b", "doston ke saath baat karti hoon"),
-    )
-    for pattern, replacement in feminine_repairs:
-        answer = re.sub(pattern, replacement, answer, flags=re.IGNORECASE)
+    answer = _repair_feminine_self_reference(answer)
     # Truncate without dropping the final complete word on every response.
     answer = answer[:700].strip() if answer else ""
     # Religious terms may be relevant to a user's question; neutrality is about
