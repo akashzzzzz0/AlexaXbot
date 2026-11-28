@@ -27,10 +27,10 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
 
     def _configure_ten(self, mocks):
         credentials = {
-            "TOGETHER_API_KEY": "together",
+            "ZAI_API_KEY": "zai",
             "HF_TOKEN": "hf",
-            "COHERE_API_KEY": "cohere",
-            "FIREWORKS_API_KEY": "fireworks",
+            "SAMBANOVA_API_KEY": "samba",
+            "ANTHROPIC_API_KEY": "anthropic",
         }
         patches = [
             patch.object(ai, "_cloudflare_account_id", return_value="account"),
@@ -46,11 +46,11 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ai, "_groq_chat", mocks["groq"]),
             patch.object(ai, "_openai_chat", mocks["openai"]),
             patch.object(ai, "ollama_chat", mocks["ollama"]),
-            patch.object(ai, "_together_chat", mocks["together"]),
+            patch.object(ai, "_zai_chat", mocks["zai"]),
             patch.object(ai, "_openrouter_chat", mocks["openrouter"]),
             patch.object(ai, "_huggingface_chat", mocks["huggingface"]),
-            patch.object(ai, "_cohere_chat", mocks["cohere"]),
-            patch.object(ai, "_fireworks_chat", mocks["fireworks"]),
+            patch.object(ai, "_sambanova_chat", mocks["sambanova"]),
+            patch.object(ai, "_anthropic_chat", mocks["anthropic"]),
         ]
         for item in patches:
             item.start()
@@ -61,14 +61,14 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             name: AsyncMock(side_effect=RuntimeError(name + " unavailable"))
             for name in (
                 "cloudflare", "gemini", "groq", "openai", "ollama",
-                "together", "openrouter", "huggingface", "cohere", "fireworks",
+                "zai", "openrouter", "huggingface", "sambanova", "anthropic",
             )
         }
 
     async def test_primary_failure_is_silent_for_that_turn_then_next_turn_uses_reserve(self):
         mocks = self._mocks()
-        mocks["together"].side_effect = None
-        mocks["together"].return_value = "Reserve reply"
+        mocks["zai"].side_effect = None
+        mocks["zai"].return_value = "Reserve reply"
         patches = self._configure_ten(mocks)
         try:
             with self.assertRaises(ai.AIProvidersUnavailable):
@@ -76,15 +76,15 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
 
             for name in ("cloudflare", "gemini", "groq", "openai", "ollama"):
                 mocks[name].assert_awaited_once()
-            for name in ("together", "openrouter", "huggingface", "cohere", "fireworks"):
+            for name in ("zai", "openrouter", "huggingface", "sambanova", "anthropic"):
                 mocks[name].assert_not_awaited()
 
             second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
             self.assertEqual(second, "Reserve reply")
             for name in ("cloudflare", "gemini", "groq", "openai", "ollama"):
                 mocks[name].assert_awaited_once()
-            mocks["together"].assert_awaited_once()
-            for name in ("openrouter", "huggingface", "cohere", "fireworks"):
+            mocks["zai"].assert_awaited_once()
+            for name in ("openrouter", "huggingface", "sambanova", "anthropic"):
                 mocks[name].assert_not_awaited()
         finally:
             for item in reversed(patches):
@@ -92,8 +92,8 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reserve_stays_active_until_primary_recovers_then_returns_to_primary(self):
         mocks = self._mocks()
-        mocks["together"].side_effect = None
-        mocks["together"].return_value = "Reserve reply"
+        mocks["zai"].side_effect = None
+        mocks["zai"].return_value = "Reserve reply"
         patches = self._configure_ten(mocks)
         try:
             with self.assertRaises(ai.AIProvidersUnavailable):
@@ -105,7 +105,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
                 mocks[name].assert_awaited_once()
 
             for name in ("cloudflare", "gemini", "groq", "openai", "ollama",
-                         "together", "openrouter", "huggingface", "cohere", "fireworks"):
+                         "zai", "openrouter", "huggingface", "sambanova", "anthropic"):
                 mocks[name].reset_mock()
             ai._provider_retry_after["cloudflare"] = 0
             mocks["cloudflare"].side_effect = None
@@ -113,7 +113,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
             self.assertEqual(third, "Primary recovered")
             mocks["cloudflare"].assert_awaited_once()
-            mocks["together"].assert_not_awaited()
+            mocks["zai"].assert_not_awaited()
         finally:
             for item in reversed(patches):
                 item.stop()
