@@ -955,10 +955,11 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         item for item in reserve
         if _provider_retry_after.get(item[0], 0.0) <= now
     ]
-    # Primary is always preferred. If every Primary member is cooling down,
-    # Reserve becomes the active group on this and subsequent messages. As soon
-    # as a Primary provider's cooldown expires it is preferred automatically.
-    ordered_available = primary_available + reserve_available
+    # Do not consume Reserve on the same message that discovers a Primary
+    # outage. Let that message stay silent; on the next incoming message, if
+    # every Primary member is cooling down, use Reserve. Recovered Primary
+    # providers automatically take priority again as soon as a cooldown expires.
+    ordered_available = primary_available if primary_available else reserve_available
     if not ordered_available:
         waiting = sorted(
             (
