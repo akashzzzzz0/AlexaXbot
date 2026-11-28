@@ -1499,7 +1499,7 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     if re.fullmatch(
         r"(?:kese|kaise|kaisi|kesi)\s+(?:ho|hain|hai|ha|hoo|hona)[.!?]*",
         value,
-    ) or re.fullmatch(r"(?:kya\s+haal\s+hai|sab\s+theek\s+hai)[.!?]*", value):
+    ) or re.fullmatch(r"sab\s+theek\s+hai[.!?]*", value):
         return "Main theek hoon 😊 Tum sunao, kaise ho?"
 
     # If Alexa asked the sender to rephrase, explain what she needs in plain
