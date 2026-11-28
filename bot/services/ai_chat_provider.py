@@ -816,8 +816,70 @@ def _provider_cooldown_seconds(name: str, exc: Exception) -> float:
     return _PROVIDER_ERROR_COOLDOWN
 
 
+
+async def _load_persisted_provider_cooldowns():
+    """Restore provider cooldowns from the shared application database."""
+    global _provider_state_loaded
+    if _provider_state_loaded:
+        return
+    try:
+        from sqlalchemy import text
+        from bot.database.connection import engine
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS alexa_ai_provider_cooldowns (
+                    provider_name VARCHAR(80) PRIMARY KEY,
+                    retry_at_epoch DOUBLE PRECISION NOT NULL
+                )
+            """))
+            rows = (await conn.execute(text(
+                "SELECT provider_name, retry_at_epoch FROM alexa_ai_provider_cooldowns"
+            ))).all()
+        now_epoch = time.time()
+        now_mono = time.monotonic()
+        for name, retry_epoch in rows:
+            remaining = float(retry_epoch) - now_epoch
+            if remaining > 0:
+                _provider_retry_after[str(name)] = now_mono + remaining
+                _provider_rate_limited_until[str(name)] = now_mono + remaining
+        _provider_state_loaded = True
+    except Exception as exc:
+        # Do not prevent chat from working if persistence is temporarily unavailable.
+        print("Alexa provider cooldown restore unavailable:", type(exc).__name__)
+
+
+async def _persist_provider_cooldown(name: str, cooldown: float):
+    """Persist wall-clock reset time so cooldown survives process restarts."""
+    try:
+        from sqlalchemy import text
+        from bot.database.connection import engine
+        retry_epoch = time.time() + max(1.0, float(cooldown))
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "DELETE FROM alexa_ai_provider_cooldowns WHERE provider_name = :name"
+            ), {"name": name})
+            await conn.execute(text("""
+                INSERT INTO alexa_ai_provider_cooldowns (provider_name, retry_at_epoch)
+                VALUES (:name, :retry_at)
+            """), {"name": name, "retry_at": retry_epoch})
+    except Exception as exc:
+        print("Alexa provider cooldown persistence unavailable:", type(exc).__name__)
+
+
+async def _clear_persisted_provider_cooldown(name: str):
+    try:
+        from sqlalchemy import text
+        from bot.database.connection import engine
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "DELETE FROM alexa_ai_provider_cooldowns WHERE provider_name = :name"
+            ), {"name": name})
+    except Exception as exc:
+        print("Alexa provider cooldown clear unavailable:", type(exc).__name__)
+
+
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
-    """Try the configured providers sequentially; unavailable providers cool down and recover."""
+    """Use five primary providers first, then five reserve providers with automatic recovery."""
     providers = []
     cloudflare_account_id = _cloudflare_account_id()
     cloudflare_api_token = _cloudflare_api_token()
@@ -835,7 +897,6 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         providers.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
     if _openai_api_key():
         providers.append(("openai", _openai_chat))
-    # Enable each optional provider only when its own API key is configured.
     if _env("TOGETHER_API_KEY"):
         providers.append(("together", _together_chat))
     if _openrouter_api_key():
@@ -854,17 +915,14 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         providers.append(("sambanova", _sambanova_chat))
     if _env("ZAI_API_KEY"):
         providers.append(("zai", _zai_chat))
-    # Ollama Cloud/local uses the existing shared /api/chat client.
     if get_ollama_api_key():
         providers.append(("ollama", ollama_chat))
-    # Anthropic is intentionally the final provider in the complete chain.
     if _env("ANTHROPIC_API_KEY"):
         providers.append(("anthropic", _anthropic_chat))
 
     global _provider_chain_logged
     configured_names = [name for name, _provider in providers]
     if not _provider_chain_logged:
-        # Names only: never log API keys or other secret values.
         print(
             "Alexa chat providers configured:",
             ", ".join(configured_names) if configured_names else "none",
@@ -878,9 +936,25 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
 
     if not providers:
         raise AIProvidersUnavailable("no_chat_providers_configured")
+
+    await _load_persisted_provider_cooldowns()
+    # The configured priority order is split into fixed groups. Any configured
+    # providers beyond the first five remain in the reserve group, never dropped.
+    primary = providers[:5]
+    reserve = providers[5:]
     now = time.monotonic()
-    available = [(name, provider) for name, provider in providers if _provider_retry_after.get(name, 0.0) <= now]
-    if not available:
+    primary_available = [
+        item for item in primary
+        if _provider_retry_after.get(item[0], 0.0) <= now
+    ]
+    reserve_available = [
+        item for item in reserve
+        if _provider_retry_after.get(item[0], 0.0) <= now
+    ]
+    # Always check recovered primary providers first. Reserve is used only when
+    # every primary provider is cooling down or has failed during this request.
+    ordered_available = primary_available + reserve_available
+    if not ordered_available:
         waiting = sorted(
             (
                 max(0.0, _provider_retry_after.get(name, now) - now),
@@ -895,39 +969,32 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             "all_chat_providers_waiting_for_quota_reset: "
             f"configured={','.join(configured_names)}; retry_after={retry_summary}"
         )
+
     loop = asyncio.get_running_loop()
-    # Give every currently available provider its own bounded attempt. The old
-    # fixed 30-second chain deadline could expire after only 3-4 providers,
-    # leaving the remaining configured fallbacks untried.
     def _attempt_timeout(provider_name):
         if provider_name == "cloudflare":
-            # Cloudflare's adapter has a 10-second HTTP timeout; do not cancel
-            # it at 8 seconds before its own timeout can report the real result.
             return 11.0
         if provider_name == "ollama":
             return 10.0
         return 8.0
 
-    chain_budget = sum(_attempt_timeout(name) for name, _provider in available)
-    chain_deadline = max(30.0, chain_budget + 2.0)
-    deadline = loop.time() + chain_deadline
+    chain_budget = sum(_attempt_timeout(name) for name, _provider in ordered_available)
+    deadline = loop.time() + max(30.0, chain_budget + 2.0)
     failures = []
-    for name, provider in available:
+    for name, provider in ordered_available:
         remaining = deadline - loop.time()
         if remaining <= 0:
             failures.append("provider_chain_deadline_reached")
             break
         try:
-            # Each attempt is bounded, while the overall deadline above is
-            # sized to let every available provider in the fallback chain run.
-            provider_timeout = _attempt_timeout(name)
             answer = await asyncio.wait_for(
                 provider(messages, system=system, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode),
-                timeout=min(provider_timeout, remaining),
+                timeout=min(_attempt_timeout(name), remaining),
             )
             if isinstance(answer, str) and answer.strip():
                 _provider_retry_after.pop(name, None)
                 _provider_rate_limited_until.pop(name, None)
+                await _clear_persisted_provider_cooldown(name)
                 return answer.strip()
             raise RuntimeError("empty_provider_response")
         except Exception as exc:
@@ -935,8 +1002,12 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             retry_at = time.monotonic() + cooldown
             _provider_retry_after[name] = retry_at
             _provider_rate_limited_until[name] = retry_at
+            await _persist_provider_cooldown(name, cooldown)
             if name.startswith("groq_key_") and _is_groq_daily_token_quota_error(exc):
                 _mark_groq_keys_rate_limited(len(groq_keys), cooldown)
+                for index in range(1, len(groq_keys) + 1):
+                    await _persist_provider_cooldown(f"groq_key_{index}", cooldown)
             failures.append(_safe_provider_error(name, exc))
             print("Alexa chat provider failed:", _safe_provider_error(name, exc))
+
     raise AIProvidersUnavailable("all_chat_providers_failed: " + "; ".join(failures)[:900])
