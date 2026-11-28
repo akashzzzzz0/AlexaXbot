@@ -47,7 +47,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
                 "SAMBANOVA_API_KEY": "samba", "ZAI_API_KEY": "zai",
                 "ANTHROPIC_API_KEY": "anthropic",
             }.get(key, default)),
-            patch.object(ai, "_own_ai_url", return_value=""),
+            patch.object(ai, "_own_ai_url", return_value="https://own-ai.example"),
         ]
         patches.extend(patch.object(ai, name, providers[name]) for name in names)
         for item in patches:
