@@ -1,104 +1,52 @@
+import os
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from bot.services import ai_chat_provider
+from bot.services import ai_chat_provider as ai
 
 
-class AlexaOwnAIFallbackTests(unittest.IsolatedAsyncioTestCase):
+class ProviderRoutingWithoutOwnAITests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        ai_chat_provider._provider_retry_after.clear()
-        ai_chat_provider._provider_rate_limited_until.clear()
-        ai_chat_provider._provider_events.clear()
-        # Isolate the tests from any real API keys in the CI environment.
-        for target, value in (
-            ("_cloudflare_account_id", ""),
-            ("_cloudflare_api_token", ""),
-            ("_gemini_api_key", ""),
-            ("_groq_api_keys", []),
-            ("_openai_api_key", ""),
-            ("_openrouter_api_key", ""),
-            ("_env", ""),
-        ):
-            patcher = patch.object(ai_chat_provider, target, return_value=value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        ai._provider_retry_after.clear()
+        ai._provider_rate_limited_until.clear()
+        ai._provider_events.clear()
+        ai._provider_chain_logged = False
 
-    async def test_uses_only_alexa_own_ai(self):
-        own = AsyncMock(return_value="Alexa Own AI reply")
-        external = AsyncMock(return_value="External reply")
+    async def test_legacy_own_ai_url_is_ignored_when_no_external_provider_is_configured(self):
         with (
-            patch.object(ai_chat_provider, "_own_ai_url", return_value="https://own-ai.example/v1/chat/completions"),
-            patch.object(ai_chat_provider, "_own_ai_chat", own),
-            patch.object(ai_chat_provider, "_gemini_chat", external),
-            patch.object(ai_chat_provider, "_groq_chat", external),
-            patch.object(ai_chat_provider, "_xai_chat", external),
-            patch.object(ai_chat_provider, "_openai_chat", external),
-            patch.object(ai_chat_provider, "_openrouter_chat", external),
+            patch.dict(os.environ, {"ALEXA_OWN_AI_URL": "https://legacy-own-ai.example"}),
+            patch.object(ai, "_cloudflare_account_id", return_value=""),
+            patch.object(ai, "_cloudflare_api_token", return_value=""),
+            patch.object(ai, "_gemini_api_key", return_value=""),
+            patch.object(ai, "_groq_api_keys", return_value=[]),
+            patch.object(ai, "_openai_api_key", return_value=""),
+            patch.object(ai, "_openrouter_api_key", return_value=""),
+            patch.object(ai, "get_ollama_api_key", return_value=""),
+            patch.object(ai, "_env", return_value=""),
         ):
-            answer = await ai_chat_provider.ai_chat_completion(
+            with self.assertRaises(ai.AIProvidersUnavailable):
+                await ai.ai_chat_completion([{"role": "user", "content": "Hi"}])
+
+    async def test_external_provider_still_works_with_legacy_own_ai_url_present(self):
+        gemini = AsyncMock(return_value="Gemini reply")
+        with (
+            patch.dict(os.environ, {"ALEXA_OWN_AI_URL": "https://legacy-own-ai.example"}),
+            patch.object(ai, "_cloudflare_account_id", return_value=""),
+            patch.object(ai, "_cloudflare_api_token", return_value=""),
+            patch.object(ai, "_gemini_api_key", return_value="gemini-key"),
+            patch.object(ai, "_gemini_chat", gemini),
+            patch.object(ai, "_groq_api_keys", return_value=[]),
+            patch.object(ai, "_openai_api_key", return_value=""),
+            patch.object(ai, "_openrouter_api_key", return_value=""),
+            patch.object(ai, "get_ollama_api_key", return_value=""),
+            patch.object(ai, "_env", return_value=""),
+        ):
+            answer = await ai.ai_chat_completion(
                 [{"role": "user", "content": "Hi"}],
-                conversation_id="-100123:456",
+                conversation_id="legacy-context-id",
             )
-        self.assertEqual(answer, "Alexa Own AI reply")
-        own.assert_awaited_once()
-        self.assertEqual(own.await_args.kwargs["conversation_id"], "-100123:456")
-        external.assert_not_awaited()
-
-    async def test_nonempty_own_ai_reply_is_accepted_even_if_finish_reason_is_fallback(self):
-        response = type("Response", (), {
-            "status_code": 200,
-            "json": lambda self: {"choices": [{
-                "finish_reason": "fallback",
-                "message": {"role": "assistant", "content": "Haan bolo, sun rahi hoon."},
-            }]},
-        })()
-        client = AsyncMock()
-        client.__aenter__.return_value.post = AsyncMock(return_value=response)
-        with (
-            patch.object(ai_chat_provider, "_own_ai_url", return_value="https://own-ai.example/v1/chat/completions"),
-            patch("bot.services.ai_chat_provider.httpx.AsyncClient", return_value=client),
-        ):
-            answer = await ai_chat_provider._own_ai_chat(
-                [{"role": "user", "content": "Bool lyy"}]
-            )
-        self.assertEqual(answer, "Haan bolo, sun rahi hoon.")
-
-    async def test_does_not_call_any_external_provider_when_own_ai_is_missing(self):
-        own = AsyncMock()
-        external = AsyncMock()
-        with (
-            patch.object(ai_chat_provider, "_own_ai_url", return_value=""),
-            patch.object(ai_chat_provider, "_own_ai_chat", own),
-            patch.object(ai_chat_provider, "_gemini_chat", external),
-            patch.object(ai_chat_provider, "_groq_chat", external),
-            patch.object(ai_chat_provider, "_xai_chat", external),
-            patch.object(ai_chat_provider, "_openai_chat", external),
-            patch.object(ai_chat_provider, "_openrouter_chat", external),
-        ):
-            with self.assertRaises(ai_chat_provider.AIProvidersUnavailable):
-                await ai_chat_provider.ai_chat_completion(
-                    [{"role": "user", "content": "Hi"}]
-                )
-        own.assert_not_awaited()
-        external.assert_not_awaited()
-
-    async def test_own_ai_error_does_not_trigger_external_fallback(self):
-        own = AsyncMock(side_effect=RuntimeError("offline"))
-        external = AsyncMock(return_value="External reply")
-        with (
-            patch.object(ai_chat_provider, "_own_ai_url", return_value="https://own-ai.example/v1/chat/completions"),
-            patch.object(ai_chat_provider, "_own_ai_chat", own),
-            patch.object(ai_chat_provider, "_gemini_chat", external),
-            patch.object(ai_chat_provider, "_groq_chat", external),
-        ):
-            with self.assertRaises(ai_chat_provider.AIProvidersUnavailable):
-                await ai_chat_provider.ai_chat_completion(
-                    [{"role": "user", "content": "Hello"}]
-                )
-        external.assert_not_awaited()
-
-    async def test_no_provider_quota_events_are_emitted(self):
-        self.assertEqual(ai_chat_provider.drain_provider_events(), [])
+        self.assertEqual(answer, "Gemini reply")
+        gemini.assert_awaited_once()
 
 
 if __name__ == "__main__":
