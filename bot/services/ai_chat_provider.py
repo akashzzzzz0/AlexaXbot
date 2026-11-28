@@ -20,10 +20,6 @@ _provider_events: list[str] = []
 _provider_chain_logged = False
 
 
-class ProviderNoAnswer(Exception):
-    """Provider is healthy but has no local answer; try the next provider."""
-
-
 
 def drain_provider_events() -> list[str]:
     events = list(_provider_events)
@@ -771,78 +767,6 @@ async def _anthropic_chat(messages, *, system="", temperature=0.7, max_tokens=50
 
 
 
-def _own_ai_url() -> str:
-    value = (
-        getattr(settings, "ALEXA_OWN_AI_URL", "")
-        or os.getenv("ALEXA_OWN_AI_URL", "")
-    ).strip().rstrip("/")
-    if not value:
-        return ""
-    return value if value.endswith("/v1/chat/completions") else value + "/v1/chat/completions"
-
-
-async def _own_ai_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id="") -> str:
-    url = _own_ai_url()
-    if not url:
-        raise RuntimeError("alexa_own_ai_not_configured")
-    chat_messages = []
-    if system.strip():
-        chat_messages.append({"role": "system", "content": system.strip()})
-    for item in messages:
-        role = str(item.get("role", "user"))
-        if role == "model":
-            role = "assistant"
-        if role not in {"system", "user", "assistant"}:
-            continue
-        content = str(item.get("content", item.get("text", ""))).strip()
-        if content:
-            chat_messages.append({"role": role, "content": content})
-    if not chat_messages:
-        raise ValueError("empty_prompt")
-    model = (
-        getattr(settings, "ALEXA_OWN_AI_MODEL", "")
-        or os.getenv("ALEXA_OWN_AI_MODEL", "")
-        or "auto"
-    ).strip()
-    payload = {"model": model, "messages": chat_messages, "temperature": temperature, "max_tokens": max_tokens}
-    if conversation_id:
-        payload["conversation_id"] = str(conversation_id)
-    if json_mode:
-        payload["response_format"] = {"type": "json_object"}
-    headers = {"Content-Type": "application/json"}
-    api_key = (
-        getattr(settings, "ALEXA_OWN_AI_API_KEY", "")
-        or os.getenv("ALEXA_OWN_AI_API_KEY", "")
-    ).strip()
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    timeout = httpx.Timeout(float(os.getenv("ALEXA_OWN_AI_TIMEOUT", "270")), connect=10.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(url, json=payload, headers=headers)
-        if response.status_code >= 400:
-            try:
-                detail = response.json().get("error", {}).get("message", response.text[:300])
-            except (ValueError, AttributeError):
-                detail = response.text[:300]
-            raise httpx.HTTPStatusError(
-                f"Alexa Own AI HTTP {response.status_code}: {detail}",
-                request=response.request,
-                response=response,
-            )
-        data = response.json()
-    choices = data.get("choices") or []
-    choice = choices[0] if choices else {}
-    answer = str((choice.get("message") or {}).get("content") or "").strip()
-    # A provider may label a non-empty local fallback as "fallback". The text
-    # is still a usable assistant reply; reject only genuinely empty content.
-    if not answer:
-        if choice.get("finish_reason") == "fallback":
-            raise ProviderNoAnswer("local_engine_no_answer")
-        raise RuntimeError("alexa_own_ai_empty_response")
-    return answer
-
-
-
 def _safe_provider_error(name: str, exc: Exception) -> str:
     """Keep HTTP diagnostics useful without logging credentials or request URLs."""
     response = getattr(exc, "response", None)
@@ -933,9 +857,6 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     # Ollama Cloud/local uses the existing shared /api/chat client.
     if get_ollama_api_key():
         providers.append(("ollama", ollama_chat))
-    # Keep Alexa Own AI as an optional fallback before the final external provider.
-    if _own_ai_url():
-        providers.append(("alexa_own_ai", lambda *args, **kwargs: _own_ai_chat(*args, conversation_id=conversation_id, **kwargs)))
     # Anthropic is intentionally the final provider in the complete chain.
     if _env("ANTHROPIC_API_KEY"):
         providers.append(("anthropic", _anthropic_chat))
