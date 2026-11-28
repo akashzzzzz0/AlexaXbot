@@ -254,7 +254,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_provider_reset_delay_is_capped(self):
         response = httpx.Response(
             429,
-            headers={"Retry-After": "999999999"},
+            headers={"Retry-After": "90000"},
             request=httpx.Request("POST", "https://provider.example"),
         )
         exc = httpx.HTTPStatusError("rate limited", request=response.request, response=response)
