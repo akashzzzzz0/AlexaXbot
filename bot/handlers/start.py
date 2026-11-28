@@ -5,7 +5,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.exceptions import TelegramForbiddenError
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot.config import settings
-from bot.keyboards.main_menu import main_menu_kb, back_button_kb
+from bot.keyboards.main_menu import main_menu_kb, group_main_menu_kb, back_button_kb
 import structlog
 from html import escape, unescape
 import re
@@ -381,4 +381,12 @@ async def menu_fallback(callback: CallbackQuery, _: callable, db_user=None, **kw
 
 @router.callback_query(F.data == "group:main")
 async def group_main_refresh(callback: CallbackQuery, **kwargs):
-    await callback.answer("Use /help to see available group commands.")
+    if not callback.message or callback.message.chat.type not in ("group", "supergroup"):
+        await callback.answer("This menu is available in groups.", show_alert=True)
+        return
+    await callback.message.edit_text(
+        "🛡️ <b>ALEXA Group Menu</b>\nChoose a section:",
+        parse_mode="HTML",
+        reply_markup=group_main_menu_kb(None),
+    )
+    await callback.answer()
