@@ -251,6 +251,42 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             ai._OPENROUTER_DAILY_QUOTA_RECHECK,
         )
 
+    async def test_openai_429_no_credits_uses_billing_recheck(self):
+        response = httpx.Response(
+            429,
+            request=httpx.Request("POST", "https://provider.example"),
+            text='{"error":{"message":"You have no credits remaining. Add credits to continue"}}',
+        )
+        exc = httpx.HTTPStatusError("OpenAI chat HTTP 429: no credits remaining", request=response.request, response=response)
+        self.assertEqual(
+            ai._provider_cooldown_seconds("openai", exc),
+            ai._PROVIDER_BILLING_RECHECK,
+        )
+
+    async def test_cloudflare_daily_allocation_429_uses_quota_recheck(self):
+        response = httpx.Response(
+            429,
+            request=httpx.Request("POST", "https://provider.example"),
+            text='{"errors":[{"message":"used up your daily free allocation of 10,000 neurons"}]}',
+        )
+        exc = httpx.HTTPStatusError("Cloudflare HTTP 429: daily free allocation", request=response.request, response=response)
+        self.assertEqual(
+            ai._provider_cooldown_seconds("cloudflare", exc),
+            ai._PROVIDER_QUOTA_RECHECK,
+        )
+
+    async def test_zai_temporary_overload_keeps_short_retry(self):
+        response = httpx.Response(
+            429,
+            request=httpx.Request("POST", "https://provider.example"),
+            text='{"error":{"code":"1305","message":"The service may be temporarily overloaded"}}',
+        )
+        exc = httpx.HTTPStatusError("zai HTTP 429: temporarily overloaded", request=response.request, response=response)
+        self.assertEqual(
+            ai._provider_cooldown_seconds("zai", exc),
+            ai._PROVIDER_429_COOLDOWN,
+        )
+
     async def test_provider_reset_delay_is_capped(self):
         response = httpx.Response(
             429,

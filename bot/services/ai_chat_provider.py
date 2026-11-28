@@ -31,6 +31,10 @@ _PROVIDER_429_COOLDOWN = 60.0
 # HTTP 402 is a billing/credit condition, not a transient network error.
 # Recheck periodically without repeatedly hitting an unpaid provider.
 _PROVIDER_402_COOLDOWN = 3600.0
+# Quota exhaustion is not a short request-window 429. Recheck periodically,
+# while leaving every other provider in the chain available immediately.
+_PROVIDER_QUOTA_RECHECK = 900.0
+_PROVIDER_BILLING_RECHECK = 3600.0
 _PROVIDER_ERROR_COOLDOWN = 30.0
 # Provider reset headers are untrusted input. Never let malformed units or a
 # stale persisted value disable a provider for years.
@@ -825,6 +829,19 @@ def _provider_cooldown_seconds(name: str, exc: Exception) -> float:
     if status == 402:
         # Billing/credit exhaustion is not a transient rate limit.
         return _PROVIDER_402_COOLDOWN
+
+    # Some APIs report exhausted billing/quota as HTTP 429 rather than 402.
+    # Do not retry these every minute; keep the rest of the chain unaffected.
+    if any(marker in details for marker in (
+        "no credits remaining", "insufficient_quota", "insufficient quota",
+        "billing hard limit", "add credits to continue",
+    )):
+        return _PROVIDER_BILLING_RECHECK
+    if any(marker in details for marker in (
+        "daily free allocation", "daily quota", "exceeded your current quota",
+        "resource_exhausted", "free-models-per-day",
+    )):
+        return _PROVIDER_QUOTA_RECHECK
 
     if status == 429 or (status in {400, 403} and quota_text):
         if name.startswith("groq_key_") and _is_groq_daily_token_quota_error(exc):
