@@ -18,6 +18,7 @@ _provider_retry_after: dict[str, float] = {}
 _provider_rate_limited_until: dict[str, float] = {}
 _provider_events: list[str] = []
 _provider_chain_logged = False
+_provider_state_loaded = False
 
 
 
