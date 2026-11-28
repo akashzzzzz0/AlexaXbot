@@ -65,50 +65,55 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             )
         }
 
-    async def test_primary_five_fail_then_reserve_group_answers(self):
+    async def test_primary_failure_is_silent_for_that_turn_then_next_turn_uses_reserve(self):
         mocks = self._mocks()
         mocks["together"].side_effect = None
         mocks["together"].return_value = "Reserve reply"
         patches = self._configure_ten(mocks)
         try:
-            answer = await ai.ai_chat_completion([{"role": "user", "content": "Hi"}])
+            with self.assertRaises(ai.AIProvidersUnavailable):
+                await ai.ai_chat_completion([{"role": "user", "content": "first"}])
+
+            for name in ("cloudflare", "gemini", "groq", "openai", "ollama"):
+                mocks[name].assert_awaited_once()
+            for name in ("together", "openrouter", "huggingface", "cohere", "fireworks"):
+                mocks[name].assert_not_awaited()
+
+            second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
+            self.assertEqual(second, "Reserve reply")
+            for name in ("cloudflare", "gemini", "groq", "openai", "ollama"):
+                mocks[name].assert_awaited_once()
+            mocks["together"].assert_awaited_once()
+            for name in ("openrouter", "huggingface", "cohere", "fireworks"):
+                mocks[name].assert_not_awaited()
         finally:
             for item in reversed(patches):
                 item.stop()
 
-        self.assertEqual(answer, "Reserve reply")
-        for name in ("cloudflare", "gemini", "groq", "openai", "ollama", "together"):
-            mocks[name].assert_awaited_once()
-        for name in ("openrouter", "huggingface", "cohere", "fireworks"):
-            mocks[name].assert_not_awaited()
-
-    async def test_next_message_uses_reserve_during_primary_cooldown_then_recovers_primary(self):
+    async def test_reserve_stays_active_until_primary_recovers_then_returns_to_primary(self):
         mocks = self._mocks()
         mocks["together"].side_effect = None
         mocks["together"].return_value = "Reserve reply"
         patches = self._configure_ten(mocks)
         try:
-            first = await ai.ai_chat_completion([{"role": "user", "content": "first"}])
-            self.assertEqual(first, "Reserve reply")
+            with self.assertRaises(ai.AIProvidersUnavailable):
+                await ai.ai_chat_completion([{"role": "user", "content": "first"}])
 
-            for name in ("cloudflare", "gemini", "groq_key_1", "openai", "ollama"):
-                self.assertGreater(ai._provider_retry_after.get(name, 0), 0)
+            second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
+            self.assertEqual(second, "Reserve reply")
+            for name in ("cloudflare", "gemini", "groq", "openai", "ollama"):
+                mocks[name].assert_awaited_once()
 
             for name in ("cloudflare", "gemini", "groq", "openai", "ollama",
                          "together", "openrouter", "huggingface", "cohere", "fireworks"):
                 mocks[name].reset_mock()
-            second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
-            self.assertEqual(second, "Reserve reply")
-            for name in ("cloudflare", "gemini", "groq", "openai", "ollama"):
-                mocks[name].assert_not_awaited()
-            mocks["together"].assert_awaited_once()
-
             ai._provider_retry_after["cloudflare"] = 0
             mocks["cloudflare"].side_effect = None
             mocks["cloudflare"].return_value = "Primary recovered"
             third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
             self.assertEqual(third, "Primary recovered")
             mocks["cloudflare"].assert_awaited_once()
+            mocks["together"].assert_not_awaited()
         finally:
             for item in reversed(patches):
                 item.stop()
