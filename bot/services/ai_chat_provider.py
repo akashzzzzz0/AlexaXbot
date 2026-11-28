@@ -905,18 +905,18 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     if get_ollama_api_key():
         primary.append(("ollama", ollama_chat))
 
-    # Reserve providers are deliberately registered separately and are never
-    # displaced by optional providers or by multiple Groq credentials.
-    if _env("TOGETHER_API_KEY"):
-        reserve.append(("together", _together_chat))
-    if _openrouter_api_key():
-        reserve.append(("openrouter", _openrouter_chat))
+    # The five configured Reserve providers are fixed independently from
+    # optional adapters so they cannot be displaced by other API keys.
+    if _env("ZAI_API_KEY"):
+        reserve.append(("zai", _zai_chat))
+    if _env("SAMBANOVA_API_KEY"):
+        reserve.append(("sambanova", _sambanova_chat))
+    if _env("ANTHROPIC_API_KEY"):
+        reserve.append(("anthropic", _anthropic_chat))
     if _env("HF_TOKEN"):
         reserve.append(("huggingface", _huggingface_chat))
-    if _env("COHERE_API_KEY"):
-        reserve.append(("cohere", _cohere_chat))
-    if _env("FIREWORKS_API_KEY"):
-        reserve.append(("fireworks", _fireworks_chat))
+    if _openrouter_api_key():
+        reserve.append(("openrouter", _openrouter_chat))
 
     providers = primary + reserve
 
