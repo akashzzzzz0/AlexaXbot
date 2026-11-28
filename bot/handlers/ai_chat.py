@@ -1372,6 +1372,17 @@ def _identity_reply(history=None) -> str:
     return random.choice(available or choices)
 
 
+def _should_use_local_reply_fallback(chat_type, directly_addressed: bool) -> bool:
+    """Use local replies in private chats and for explicit group calls only."""
+    return (
+        chat_type == ChatType.PRIVATE
+        or (
+            chat_type in {ChatType.GROUP, ChatType.SUPERGROUP}
+            and bool(directly_addressed)
+        )
+    )
+
+
 def _local_chat_fallback(user_text: str, history=None) -> str:
     """Use recent turns to avoid repetitive or pushy replies when providers are down."""
     value = re.sub(r"[.!?,\s]+", " ", (user_text or "").casefold()).strip()
@@ -1692,10 +1703,11 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         )
         answer = ""
 
-    # Use canned local replies only in private chats. In groups, even a direct
-    # Alexa mention stays quiet when every provider returns no usable answer;
-    # this avoids fabricating replies during outages.
-    allow_local_fallback = message.chat.type == ChatType.PRIVATE
+    # Keep unsolicited group chatter quiet, but answer explicit Alexa calls
+    # locally when every configured AI provider is unavailable.
+    allow_local_fallback = _should_use_local_reply_fallback(
+        message.chat.type, directly_addressed
+    )
     if not answer and allow_local_fallback and provider_unavailable:
         answer = _local_chat_fallback(original_text or text, history)
         if not answer:
