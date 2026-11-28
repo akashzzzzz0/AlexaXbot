@@ -1,5 +1,6 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from bot.middlewares.global_maintenance import (
     _update_has_group_chat,
@@ -103,6 +104,51 @@ class GlobalMaintenanceMiddlewareTests(unittest.TestCase):
             ),
         )
         self.assertFalse(_update_is_owner_maintenance_control(update, 42))
+
+    async def test_group_updates_are_silently_dropped_during_maintenance(self):
+        from bot.middlewares.global_maintenance import GlobalMaintenanceMiddleware
+
+        middleware = GlobalMaintenanceMiddleware()
+        update = _chat_update("supergroup")
+        called = False
+
+        async def handler(event, data):
+            nonlocal called
+            called = True
+
+        with patch("bot.handlers.owner.get_maintenance_mode", return_value=True):
+            result = await middleware(handler, update, {})
+
+        self.assertIsNone(result)
+        self.assertFalse(called)
+
+    async def test_group_callbacks_are_silently_dropped_during_maintenance(self):
+        from bot.middlewares.global_maintenance import GlobalMaintenanceMiddleware
+
+        middleware = GlobalMaintenanceMiddleware()
+        answered = False
+
+        async def answer(*args, **kwargs):
+            nonlocal answered
+            answered = True
+
+        callback = SimpleNamespace(
+            message=SimpleNamespace(chat=SimpleNamespace(type="supergroup")),
+            answer=answer,
+        )
+        update = SimpleNamespace(message=None, callback_query=callback)
+        called = False
+
+        async def handler(event, data):
+            nonlocal called
+            called = True
+
+        with patch("bot.handlers.owner.get_maintenance_mode", return_value=True):
+            result = await middleware(handler, update, {})
+
+        self.assertIsNone(result)
+        self.assertFalse(called)
+        self.assertFalse(answered)
 
 
 if __name__ == "__main__":
