@@ -1466,12 +1466,21 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
         return "Kuch nahi suna tha—main bas chat mein tumhari baat ka jawab de rahi thi. 'Sun rahi thi' meri galat wording thi."
     # Resolve vague "what got fixed?" follow-ups from the actual earlier topic.
     if (
-        re.search(r"\bkya\s+theek\s+ho\s+(?:gaya|gya|gya\s+tha)\b|\bwhat\s+got\s+fixed\b", value)
-        and re.search(r"\btheek\s+ho\s+gaya\b", previous_reply, re.IGNORECASE)
-        and re.search(r"\b(?:error|issue|problem)\b", previous_user, re.IGNORECASE)
-        and re.search(r"\b(?:fix|fixed|theek)\b", previous_user, re.IGNORECASE)
+        re.search(r"\bkya\s+the{1,2}k\s+ho\s+(?:gaya|gya|gya\s+tha)\b|\bwhat\s+got\s+fixed\b", value)
+        and any(
+            re.search(r"\b(?:theek|thek)\s+ho\s+gaya\b", str(body), re.IGNORECASE)
+            for role, body in recent if role == "model"
+        )
     ):
-        return "Mera matlab error theek hua tha—tumne kaha tha raat ko fix kar liya."
+        earlier_user_context = " ".join(
+            str(body) for role, body in recent if role == "user"
+        )
+        if re.search(r"\b(?:error|issue|problem)\b", earlier_user_context, re.IGNORECASE) and re.search(
+            r"\b(?:fix|fixed|theek)\b", earlier_user_context, re.IGNORECASE
+        ):
+            return "Mera matlab tumhara error raat ko fix hua tha—tumne abhi wahi bataya tha."
+        if re.search(r"\bconfus\w*\b", previous_reply, re.IGNORECASE):
+            return "Mera matlab pooch rahi thi ke tumhari confusion ab door hui ya nahi."
     asks_time = bool(re.search(
         r"\b(?:time|waqt|kitne\s+baje|kya\s+baje|what\s+time)\b", value
     ))
