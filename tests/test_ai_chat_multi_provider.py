@@ -30,7 +30,6 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             "ZAI_API_KEY": "zai",
             "HF_TOKEN": "hf",
             "SAMBANOVA_API_KEY": "samba",
-            "ANTHROPIC_API_KEY": "anthropic",
         }
         patches = [
             patch.object(ai, "_cloudflare_account_id", return_value="account"),
@@ -50,7 +49,6 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ai, "_openrouter_chat", mocks["openrouter"]),
             patch.object(ai, "_huggingface_chat", mocks["huggingface"]),
             patch.object(ai, "_sambanova_chat", mocks["sambanova"]),
-            patch.object(ai, "_anthropic_chat", mocks["anthropic"]),
         ]
         for item in patches:
             item.start()
@@ -61,30 +59,22 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             name: AsyncMock(side_effect=RuntimeError(name + " unavailable"))
             for name in (
                 "cloudflare", "gemini", "groq", "openai", "ollama",
-                "zai", "openrouter", "huggingface", "sambanova", "anthropic",
+                "zai", "openrouter", "huggingface", "sambanova",
             )
         }
 
-    async def test_primary_failure_is_silent_for_that_turn_then_next_turn_uses_reserve(self):
+    async def test_primary_failure_falls_through_to_reserve_in_same_turn(self):
         mocks = self._mocks()
         mocks["zai"].side_effect = None
         mocks["zai"].return_value = "Reserve reply"
         patches = self._configure_ten(mocks)
         try:
-            with self.assertRaises(ai.AIProvidersUnavailable):
-                await ai.ai_chat_completion([{"role": "user", "content": "first"}])
-
-            for name in ("cloudflare", "gemini", "groq", "openai", "ollama"):
-                mocks[name].assert_awaited_once()
-            for name in ("zai", "openrouter", "huggingface", "sambanova", "anthropic"):
-                mocks[name].assert_not_awaited()
-
-            second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
-            self.assertEqual(second, "Reserve reply")
+            answer = await ai.ai_chat_completion([{"role": "user", "content": "first"}])
+            self.assertEqual(answer, "Reserve reply")
             for name in ("cloudflare", "gemini", "groq", "openai", "ollama"):
                 mocks[name].assert_awaited_once()
             mocks["zai"].assert_awaited_once()
-            for name in ("openrouter", "huggingface", "sambanova", "anthropic"):
+            for name in ("openrouter", "huggingface", "sambanova"):
                 mocks[name].assert_not_awaited()
         finally:
             for item in reversed(patches):
@@ -96,16 +86,13 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         mocks["zai"].return_value = "Reserve reply"
         patches = self._configure_ten(mocks)
         try:
-            with self.assertRaises(ai.AIProvidersUnavailable):
-                await ai.ai_chat_completion([{"role": "user", "content": "first"}])
-
+            first = await ai.ai_chat_completion([{"role": "user", "content": "first"}])
+            self.assertEqual(first, "Reserve reply")
             second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
             self.assertEqual(second, "Reserve reply")
-            for name in ("cloudflare", "gemini", "groq", "openai", "ollama"):
-                mocks[name].assert_awaited_once()
 
             for name in ("cloudflare", "gemini", "groq", "openai", "ollama",
-                         "zai", "openrouter", "huggingface", "sambanova", "anthropic"):
+                         "zai", "openrouter", "huggingface", "sambanova"):
                 mocks[name].reset_mock()
             ai._provider_retry_after["cloudflare"] = 0
             mocks["cloudflare"].side_effect = None
@@ -117,6 +104,15 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         finally:
             for item in reversed(patches):
                 item.stop()
+
+    async def test_compatible_parser_accepts_text_block_arrays(self):
+        data = {"choices": [{"message": {"content": [{"type": "text", "text": "Alexa "}, {"type": "text", "text": "reply"}]}}]}
+        self.assertEqual(ai._chat_completion_answer(data, "zai"), "Alexa reply")
+
+    async def test_compatible_parser_reports_safe_structure_when_empty(self):
+        data = {"choices": [{"message": {"content": None, "reasoning_content": "hidden"}, "finish_reason": "length"}]}
+        with self.assertRaisesRegex(RuntimeError, r"zai_empty_response:.*finish_reason=length"):
+            ai._chat_completion_answer(data, "zai")
 
     async def test_bare_429_uses_short_rate_limit_cooldown(self):
         response = httpx.Response(429, request=httpx.Request("POST", "https://provider.example"))
