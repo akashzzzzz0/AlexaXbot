@@ -1,6 +1,10 @@
 from types import SimpleNamespace
 
-from bot.handlers.settings import _store_welcome_payload, _welcome_payload_from_message
+from bot.handlers.settings import (
+    _store_welcome_payload,
+    _welcome_message_preview,
+    _welcome_payload_from_message,
+)
 
 
 def test_extracts_replied_text_message_as_html_welcome():
@@ -81,3 +85,21 @@ def test_storing_media_welcome_enables_it():
     assert settings.media_type == "video"
     assert settings.media_file_id == "file-123"
     assert settings.enabled is True
+
+
+def test_welcome_preview_handles_unclosed_custom_emoji_tag_safely():
+    preview = _welcome_message_preview(
+        'Hello <tg-emoji emoji-id="5368324170671202286">🙂'
+    )
+
+    assert preview == "Hello 🙂"
+
+
+def test_welcome_preview_truncates_plain_text_not_html_tags():
+    preview = _welcome_message_preview(
+        '<b>' + ("A" * 298) + '<tg-emoji emoji-id="5368324170671202286">🙂</tg-emoji></b>',
+        limit=300,
+    )
+
+    assert preview == ("A" * 298) + "🙂"
+    assert "<tg-emoji" not in preview

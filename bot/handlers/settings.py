@@ -1,4 +1,6 @@
 from aiogram import Router, F
+from html import escape
+from html.parser import HTMLParser
 from aiogram.types import CallbackQuery, Message
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -18,6 +20,34 @@ from bot.middlewares.admin_actions import AdminActionMiddleware
 
 logger = structlog.get_logger()
 router = Router()
+
+
+class _WelcomePreviewParser(HTMLParser):
+    """Extract safe display text from stored Telegram HTML, including custom emoji fallbacks."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() in {"br", "p", "div"}:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag.lower() in {"p", "div"}:
+            self.parts.append("\n")
+
+
+def _welcome_message_preview(message: str, limit: int = 300) -> str:
+    parser = _WelcomePreviewParser()
+    parser.feed(message or "")
+    parser.close()
+    # Escape after parsing and truncating so a cut HTML/custom-emoji tag
+    # can never become an unclosed Telegram entity in edit_text().
+    return escape("".join(parser.parts).strip()[:limit])
 
 async def _get_or_create_group_setting(session: AsyncSession, model, group_id: int, **defaults):
     """Race-safe get-or-create for one-per-group settings rows."""
@@ -125,7 +155,7 @@ async def welcome_menu(callback: CallbackQuery, _: callable, db_session: AsyncSe
     is_enabled = bool(ws and ws.enabled)
     text = _("welcome_menu")
     if ws and ws.message:
-        text += "\n\n" + _("current_message") + ":\n" + ws.message[:300]
+        text += "\n\n" + _("current_message") + ":\n" + _welcome_message_preview(ws.message, 300)
     await callback.message.edit_text(text, reply_markup=welcome_kb(_, enabled=is_enabled), parse_mode="HTML")
     await callback.answer()
 
