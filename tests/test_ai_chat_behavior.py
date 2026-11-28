@@ -175,6 +175,51 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         with patch("bot.handlers.ai_chat.random.random", return_value=0.71):
             self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(other)))
 
+    def test_active_group_conversation_still_uses_seventy_thirty_selection(self):
+        chat_id = -100552
+        now = __import__("time").monotonic()
+        ai_chat._group_recent_activity[chat_id].extend(((now, 111), (now, 222)))
+        message = _group_message("kya haal hai?", chat_id=chat_id)
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.69):
+            self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
+        other = _group_message("kya haal hai?", chat_id=-100553)
+        ai_chat._group_recent_activity[other.chat.id].extend(((now, 111), (now, 222)))
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.71):
+            self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(other)))
+
+    def test_active_alexa_session_applies_seventy_thirty_selection_to_followups(self):
+        message = _group_message("aur aaj kya scene hai?")
+        ai_chat._active_conversations.add((message.chat.id, message.from_user.id))
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.69):
+            self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
+        other = _group_message("aur aaj kya scene hai?", chat_id=-1005543)
+        ai_chat._active_conversations.add((other.chat.id, other.from_user.id))
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.71):
+            self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(other)))
+
+    def test_contextual_short_followups_are_eligible_but_isolated_reactions_are_not(self):
+        history = [("user", "Kal kya hua tha?"), ("model", "Kal match hua tha.")]
+        self.assertTrue(ai_chat._looks_like_smart_reply_candidate("haan", history))
+        self.assertFalse(ai_chat._looks_like_smart_reply_candidate("nice", history))
+
+    def test_deterministic_followup_repairs_listening_and_vague_fix_references(self):
+        listening_history = [
+            ("user", "Ha ho gya tha Raat ko he error fix"),
+            ("model", "Main bas sun rahi thi, kuch nahi kya kar rahi."),
+        ]
+        self.assertIn(
+            "galat wording",
+            ai_chat._deterministic_context_reply("Axha Kya sun rhi thi?", listening_history),
+        )
+        fix_history = [
+            ("user", "Ha ho gya tha Raat ko he error fix"),
+            ("model", "Haan theek ho gaya. Bas sun rahi thi."),
+        ]
+        self.assertIn(
+            "error",
+            ai_chat._deterministic_context_reply("Ha or Kya Thek ho gya", fix_history).casefold(),
+        )
+
     def test_group_smart_reply_cooldowns_prevent_spam(self):
         self.assertEqual(ai_chat._SMART_REPLY_GROUP_COOLDOWN_SECONDS, 50.0)
         self.assertEqual(ai_chat._SMART_REPLY_USER_COOLDOWN_SECONDS, 30.0)
@@ -222,22 +267,24 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
              patch("bot.handlers.ai_chat.random.random", return_value=0.64):
             self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
-    def test_smart_reply_ignores_active_member_to_member_conversation(self):
+    def test_smart_reply_can_join_active_group_conversation_selectively(self):
         chat_id = -100555
         ai_chat._group_recent_activity[chat_id].clear()
         ai_chat._group_recent_activity[chat_id].append((__import__("time").monotonic(), 111))
         ai_chat._group_recent_activity[chat_id].append((__import__("time").monotonic(), 222))
-        self.assertFalse(asyncio.run(
-            ai_chat.is_alexa_trigger(_group_message("kya haal hai?", chat_id=chat_id))
-        ))
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+            self.assertTrue(asyncio.run(
+                ai_chat.is_alexa_trigger(_group_message("kya haal hai?", chat_id=chat_id))
+            ))
 
-    def test_active_alexa_session_stays_silent_during_two_member_conversation(self):
+    def test_active_alexa_session_can_continue_during_two_member_conversation_selectively(self):
         chat_id = -100554
         now = __import__("time").monotonic()
         ai_chat._group_recent_activity[chat_id].extend(((now, 111), (now, 222)))
-        message = _group_message("aur sunao", chat_id=chat_id)
+        message = _group_message("aur aaj kya scene hai?", chat_id=chat_id)
         ai_chat._active_conversations.add((chat_id, message.from_user.id))
-        self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
+            self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
     def test_active_alexa_session_continues_for_same_member_without_retagging(self):
         message = _group_message("aur sunao")
@@ -245,11 +292,11 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
             self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
-    def test_active_alexa_session_never_randomly_drops_untagged_followups(self):
-        message = _group_message("aur sunao")
+    def test_active_alexa_session_can_ignore_thirty_percent_of_untagged_followups(self):
+        message = _group_message("aur aaj kya scene hai?")
         ai_chat._active_conversations.add((message.chat.id, message.from_user.id))
         with patch("bot.handlers.ai_chat.random.random", return_value=0.9):
-            self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
+            self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
 
     def test_mentioning_another_person_closes_alexa_session_until_called_again(self):
