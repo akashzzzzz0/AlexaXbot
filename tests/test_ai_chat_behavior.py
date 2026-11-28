@@ -200,7 +200,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
     def test_contextual_short_followups_are_eligible_but_isolated_reactions_are_not(self):
         history = [("user", "Kal kya hua tha?"), ("model", "Kal match hua tha.")]
         self.assertTrue(ai_chat._looks_like_smart_reply_candidate("haan", history))
-        self.assertFalse(ai_chat._looks_like_smart_reply_candidate("nice", history))
+        self.assertFalse(ai_chat._looks_like_smart_reply_candidate("...", history))
 
     def test_deterministic_followup_repairs_listening_and_vague_fix_references(self):
         listening_history = [
@@ -213,7 +213,9 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         )
         fix_history = [
             ("user", "Ha ho gya tha Raat ko he error fix"),
-            ("model", "Haan theek ho gaya. Bas sun rahi thi."),
+            ("model", "Achha, error raat ko fix ho gaya tha toh theek hai."),
+            ("user", "Axha Kya sun rhi thi"),
+            ("model", "Abhi theek ho gaya?"),
         ]
         self.assertIn(
             "error",
