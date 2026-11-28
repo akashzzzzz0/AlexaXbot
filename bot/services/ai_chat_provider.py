@@ -421,7 +421,16 @@ async def _xai_chat(messages, *, system="", temperature=0.7, max_tokens=500, jso
     if not chat_messages:
         raise ValueError("empty_prompt")
     model = (getattr(settings, "GROK_MODEL", "") or os.getenv("GROK_MODEL", "") or "grok-3-mini").strip()
-    payload = {"model": model, "messages": chat_messages, "temperature": temperature, "max_tokens": max_tokens}
+    # The free-model router may select reasoning models. A 500-token cap can
+    # be consumed entirely by hidden reasoning, leaving message.content empty.
+    # Keep reasoning light and reserve a useful public-answer budget.
+    payload = {
+        "model": model,
+        "messages": chat_messages,
+        "temperature": temperature,
+        "max_tokens": max(int(max_tokens), 1200),
+        "reasoning_effort": "low",
+    }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     timeout = httpx.Timeout(10.5, connect=5.0)
@@ -525,11 +534,21 @@ def _openrouter_api_key() -> str:
 
 
 def _chat_completion_answer(data, provider_name):
-    """Extract user-facing text from common OpenAI-compatible responses."""
+    """Extract user-facing text and surface OpenRouter's embedded 200-status errors."""
     choices = data.get("choices") or []
+    top_error = data.get("error")
+    if isinstance(top_error, dict):
+        code = str(top_error.get("code") or "unknown")[:32]
+        error_type = str((top_error.get("metadata") or {}).get("error_type") or "unknown")[:64]
+        raise RuntimeError(f"{provider_name}_api_error:code={code};type={error_type}")
     for choice in choices:
         if not isinstance(choice, dict):
             continue
+        choice_error = choice.get("error")
+        if isinstance(choice_error, dict):
+            code = str(choice_error.get("code") or "unknown")[:32]
+            error_type = str((choice_error.get("metadata") or {}).get("error_type") or "unknown")[:64]
+            raise RuntimeError(f"{provider_name}_api_error:code={code};type={error_type}")
         message = choice.get("message") or {}
         if not isinstance(message, dict):
             message = {}
@@ -554,13 +573,20 @@ def _chat_completion_answer(data, provider_name):
     first_message = first_choice.get("message") or {}
     if not isinstance(first_message, dict):
         first_message = {}
-    # Structural diagnostics only; never log prompts, credentials, or raw bodies.
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    completion_details = usage.get("completion_tokens_details") if isinstance(usage.get("completion_tokens_details"), dict) else {}
+    # Structural diagnostics only; never log prompts, credentials, reasoning text, or raw bodies.
     details = (
         "top_keys=" + ",".join(sorted(str(key) for key in data.keys()))
         + ";choice_count=" + str(len(choices))
         + ";choice_keys=" + ",".join(sorted(str(key) for key in first_choice.keys()))
         + ";message_keys=" + ",".join(sorted(str(key) for key in first_message.keys()))
         + ";finish_reason=" + str(first_choice.get("finish_reason") or "none")[:40]
+        + ";native_finish_reason=" + str(first_choice.get("native_finish_reason") or "none")[:40]
+        + ";model=" + str(data.get("model") or "unknown")[:80]
+        + ";provider=" + str(data.get("provider") or "unknown")[:80]
+        + ";completion_tokens=" + str(usage.get("completion_tokens", "unknown"))[:16]
+        + ";reasoning_tokens=" + str(completion_details.get("reasoning_tokens", "unknown"))[:16]
     )
     raise RuntimeError(provider_name + "_empty_response:" + details)
 
@@ -598,7 +624,7 @@ async def _openrouter_chat(messages, *, system="", temperature=0.7, max_tokens=5
         headers["HTTP-Referer"] = site_url
     if app_name:
         headers["X-Title"] = app_name
-    timeout = httpx.Timeout(12.0, connect=5.0)
+    timeout = httpx.Timeout(18.0, connect=5.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post("https://openrouter.ai/api/v1/chat/completions", json=payload, headers=headers)
         if response.status_code >= 400:
@@ -961,6 +987,8 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
 
     loop = asyncio.get_running_loop()
     def _attempt_timeout(provider_name):
+        if provider_name == "openrouter":
+            return 18.0
         if provider_name == "cloudflare":
             return 11.0
         if provider_name == "ollama":

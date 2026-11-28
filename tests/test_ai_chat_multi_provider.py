@@ -110,9 +110,55 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ai._chat_completion_answer(data, "zai"), "Alexa reply")
 
     async def test_compatible_parser_reports_safe_structure_when_empty(self):
-        data = {"choices": [{"message": {"content": None, "reasoning_content": "hidden"}, "finish_reason": "length"}]}
-        with self.assertRaisesRegex(RuntimeError, r"zai_empty_response:.*finish_reason=length"):
+        data = {
+            "model": "sample/free-model",
+            "provider": "SampleProvider",
+            "usage": {
+                "completion_tokens": 500,
+                "completion_tokens_details": {"reasoning_tokens": 500},
+            },
+            "choices": [{
+                "message": {"content": None, "reasoning_content": "must not be logged"},
+                "finish_reason": "length",
+            }],
+        }
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"zai_empty_response:.*finish_reason=length.*reasoning_tokens=500",
+        ):
             ai._chat_completion_answer(data, "zai")
+
+    async def test_compatible_parser_surfaces_openrouter_embedded_error(self):
+        data = {
+            "choices": [{
+                "message": {"content": None},
+                "error": {
+                    "code": 429,
+                    "message": "provider rate limited",
+                    "metadata": {"error_type": "rate_limit_exceeded"},
+                },
+            }]
+        }
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"openrouter_api_error:code=429;type=rate_limit_exceeded",
+        ):
+            ai._chat_completion_answer(data, "openrouter")
+
+    async def test_compatible_parser_surfaces_top_level_openrouter_error(self):
+        data = {
+            "error": {
+                "code": 502,
+                "message": "upstream unavailable",
+                "metadata": {"error_type": "provider_unavailable"},
+            },
+            "choices": [],
+        }
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"openrouter_api_error:code=502;type=provider_unavailable",
+        ):
+            ai._chat_completion_answer(data, "openrouter")
 
     async def test_bare_429_uses_short_rate_limit_cooldown(self):
         response = httpx.Response(429, request=httpx.Request("POST", "https://provider.example"))
