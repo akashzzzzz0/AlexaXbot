@@ -1,6 +1,8 @@
 import unittest
 
-from bot.handlers.ai_chat import _local_chat_fallback
+from aiogram.enums import ChatType
+
+from bot.handlers.ai_chat import _local_chat_fallback, _should_use_local_reply_fallback
 
 
 class AlexaLocalChatFallbackTests(unittest.TestCase):
@@ -37,6 +39,19 @@ class AlexaLocalChatFallbackTests(unittest.TestCase):
     def test_respects_explicit_request_to_drop_topic(self):
         answer = _local_chat_fallback("Chhoro, mat pooch", [])
         self.assertIn("nahi poochungi", answer.casefold())
+
+
+class AlexaOutageFallbackRoutingTests(unittest.TestCase):
+    def test_private_chat_keeps_local_fallback(self):
+        self.assertTrue(_should_use_local_reply_fallback(ChatType.PRIVATE, False))
+
+    def test_direct_group_call_gets_local_fallback(self):
+        self.assertTrue(_should_use_local_reply_fallback(ChatType.GROUP, True))
+        self.assertTrue(_should_use_local_reply_fallback(ChatType.SUPERGROUP, True))
+
+    def test_unsolicited_group_message_stays_quiet(self):
+        self.assertFalse(_should_use_local_reply_fallback(ChatType.GROUP, False))
+        self.assertFalse(_should_use_local_reply_fallback(ChatType.SUPERGROUP, False))
 
 
 if __name__ == "__main__":
