@@ -47,7 +47,6 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
                 "SAMBANOVA_API_KEY": "samba", "ZAI_API_KEY": "zai",
                 "ANTHROPIC_API_KEY": "anthropic",
             }.get(key, default)),
-            patch.object(ai, "_own_ai_url", return_value="https://own-ai.example"),
         ]
         patches.extend(patch.object(ai, name, providers[name]) for name in names)
         for item in patches:
@@ -97,7 +96,6 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             patch.object(ai, "_openrouter_api_key", return_value=""),
             patch.object(ai, "get_ollama_api_key", return_value=""),
             patch.object(ai, "_env", return_value=""),
-            patch.object(ai, "_own_ai_url", return_value=""),
         ):
             with self.assertRaises(ai.AIProvidersUnavailable):
                 await ai.ai_chat_completion([{"role": "user", "content": "Hi"}])
