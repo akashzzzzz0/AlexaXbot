@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from bot.database.models import SecuritySettings
-from bot.services.security_service import check_message_violations
+from bot.services.security_service import check_message_violations, is_raid_detected, record_member_leave
 
 # Load the middleware module directly so this focused test does not import the
 # middleware package's unrelated Redis-backed throttling dependencies.
@@ -367,6 +367,39 @@ class ContentLockTests(unittest.IsolatedAsyncioTestCase):
                 column = SecuritySettings.__table__.c[field]
                 self.assertIsNotNone(column.default, field)
                 self.assertIs(column.default.arg, False, field)
+
+
+
+    async def test_remaining_message_security_switches(self):
+        cases = [
+            ("anti_phone", "phone_number", fake_message("+1 234 567 8901")),
+            ("anti_crypto_scam", "crypto_scam", fake_message("free crypto claim your reward")),
+            ("anti_channel_promo", "channel_promotion", fake_message("@news subscribe to my channel")),
+            ("anti_forward_spam", "forward_spam", fake_message()),
+            ("anti_username_spam", "suspicious_username", fake_message()),
+            ("anti_fake", "suspicious_account", fake_message("https://example.com")),
+            ("anti_nsfw", "nsfw", fake_message("nsfw")),
+            ("anti_emoji_spam", "emoji_spam", fake_message("🔥" * 11)),
+            ("anti_mention_spam", "mention_spam", fake_message("@a @b @c @d @e @f")),
+            ("anti_hashtag_spam", "hashtag_spam", fake_message("#a #b #c #d #e #f")),
+        ]
+        for field, violation, message in cases:
+            with self.subTest(field=field):
+                if field == "anti_forward_spam":
+                    message.forward_origin = object()
+                if field == "anti_username_spam":
+                    message.from_user.username = "aaaaaaa"
+                setattr(self.security, field, False)
+                self.assertNotIn(violation, await check_message_violations(message, self.security))
+                setattr(self.security, field, True)
+                self.assertIn(violation, await check_message_violations(message, self.security))
+                setattr(self.security, field, False)
+
+    async def test_raid_and_mass_leave_counters_trigger_at_configured_threshold(self):
+        self.assertFalse(await is_raid_detected(None, -100991, threshold=2, window=60))
+        self.assertTrue(await is_raid_detected(None, -100991, threshold=2, window=60))
+        self.assertFalse(record_member_leave(-100992, threshold=2, window=60))
+        self.assertTrue(record_member_leave(-100992, threshold=2, window=60))
 
 
 
