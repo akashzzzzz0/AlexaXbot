@@ -289,7 +289,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
     def test_active_alexa_session_continues_for_same_member_without_retagging(self):
-        message = _group_message("aur sunao")
+        message = _group_message("aur aaj kya scene hai?")
         ai_chat._active_conversations.add((message.chat.id, message.from_user.id))
         with patch("bot.handlers.ai_chat.random.random", return_value=0.1):
             self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
