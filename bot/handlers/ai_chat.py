@@ -1692,15 +1692,10 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         )
         answer = ""
 
-    # Keep direct conversations responsive during provider outages. The local
-    # fallback is limited to private chats and explicit Alexa calls/replies;
-    # unsolicited group messages remain quiet to avoid interrupting members.
-    allow_local_fallback = (
-        message.chat.type == ChatType.PRIVATE
-        or directly_addressed
-        or replied_to_alexa
-        or session_was_active
-    )
+    # Use canned local replies only in private chats. In groups, even a direct
+    # Alexa mention stays quiet when every provider returns no usable answer;
+    # this avoids fabricating replies during outages.
+    allow_local_fallback = message.chat.type == ChatType.PRIVATE
     if not answer and allow_local_fallback and provider_unavailable:
         answer = _local_chat_fallback(original_text or text, history)
         if not answer:
