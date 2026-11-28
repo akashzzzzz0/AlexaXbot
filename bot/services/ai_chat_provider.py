@@ -27,11 +27,15 @@ def drain_provider_events() -> list[str]:
     _provider_events.clear()
     return events
 
-_PROVIDER_429_COOLDOWN = 300.0
+_PROVIDER_429_COOLDOWN = 60.0
 # HTTP 402 is a billing/credit condition, not a transient network error.
 # Recheck periodically without repeatedly hitting an unpaid provider.
 _PROVIDER_402_COOLDOWN = 3600.0
 _PROVIDER_ERROR_COOLDOWN = 30.0
+# Provider reset headers are untrusted input. Never let malformed units or a
+# stale persisted value disable a provider for years.
+_PROVIDER_MAX_COOLDOWN = 86400.0
+_OPENROUTER_DAILY_QUOTA_RECHECK = 900.0
 
 
 def _parse_retry_delay(value) -> float | None:
@@ -42,8 +46,16 @@ def _parse_retry_delay(value) -> float | None:
     if not raw:
         return None
     try:
-        return max(0.0, float(raw))
-    except (TypeError, ValueError):
+        numeric = float(raw)
+        # Some providers return absolute Unix reset timestamps rather than a
+        # Retry-After duration. Millisecond timestamps are ~1e12; seconds are
+        # ~1e9. Treat them as absolute times before using the duration value.
+        if numeric >= 1_000_000_000_000:
+            return max(0.0, numeric / 1000.0 - time.time())
+        if numeric >= 1_000_000_000:
+            return max(0.0, numeric - time.time())
+        return max(0.0, numeric)
+    except (TypeError, ValueError, OverflowError):
         pass
     try:
         retry_at = parsedate_to_datetime(raw)
@@ -816,15 +828,18 @@ def _provider_cooldown_seconds(name: str, exc: Exception) -> float:
 
     if status == 429 or (status in {400, 403} and quota_text):
         if name.startswith("groq_key_") and _is_groq_daily_token_quota_error(exc):
-            return _groq_daily_quota_cooldown(exc)
+            return min(_PROVIDER_MAX_COOLDOWN, _groq_daily_quota_cooldown(exc))
+        # OpenRouter's free-models-per-day error is a daily account quota,
+        # not a temporary request-window limit. Recheck periodically so a
+        # malformed/missing reset header cannot create a multi-year cooldown.
+        if name == "openrouter" and "free-models-per-day" in details:
+            return _OPENROUTER_DAILY_QUOTA_RECHECK
         for header in ("retry-after", "x-ratelimit-reset", "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
             delay = _parse_retry_delay(headers.get(header))
             if delay is not None and delay > 0:
-                return delay
-        # A bare 429 is commonly a short request/token-window limit. The old
-        # one-hour default disabled otherwise-healthy providers for too long.
-        # Recheck after the normal 5-minute rate-limit cooldown; explicit reset
-        # headers above always take precedence.
+                return min(_PROVIDER_MAX_COOLDOWN, delay)
+        # Bare 429s are usually short request/token-window limits. Retry
+        # quickly; explicit provider reset headers always take precedence.
         return _PROVIDER_429_COOLDOWN
 
     return _PROVIDER_ERROR_COOLDOWN
@@ -851,11 +866,24 @@ async def _load_persisted_provider_cooldowns():
             ))).all()
         now_epoch = time.time()
         now_mono = time.monotonic()
+        stale_names = []
         for name, retry_epoch in rows:
             remaining = float(retry_epoch) - now_epoch
+            if remaining > _PROVIDER_MAX_COOLDOWN:
+                # Remove legacy/corrupt records created when epoch milliseconds
+                # were previously mistaken for a seconds-based delay.
+                stale_names.append(str(name))
+                continue
             if remaining > 0:
                 _provider_retry_after[str(name)] = now_mono + remaining
                 _provider_rate_limited_until[str(name)] = now_mono + remaining
+        if stale_names:
+            async with engine.begin() as conn:
+                for name in stale_names:
+                    await conn.execute(text(
+                        "DELETE FROM alexa_ai_provider_cooldowns WHERE provider_name = :name"
+                    ), {"name": name})
+            print("Alexa cleared invalid persisted provider cooldowns:", ",".join(stale_names))
         _provider_state_loaded = True
     except Exception as exc:
         # Do not prevent chat from working if persistence is temporarily unavailable.
