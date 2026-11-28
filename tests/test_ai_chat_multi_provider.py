@@ -217,5 +217,52 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
                 await ai.ai_chat_completion([{"role": "user", "content": "Hi"}])
 
 
+    async def test_epoch_millisecond_reset_header_is_converted_to_seconds(self):
+        now = 1_795_910_000.0
+        response = httpx.Response(
+            429,
+            headers={"Retry-After": str((now + 45) * 1000)},
+            request=httpx.Request("POST", "https://provider.example"),
+        )
+        exc = httpx.HTTPStatusError("rate limited", request=response.request, response=response)
+        with patch.object(ai.time, "time", return_value=now):
+            self.assertEqual(ai._provider_cooldown_seconds("cloudflare", exc), 45.0)
+
+    async def test_epoch_seconds_reset_header_is_converted_to_duration(self):
+        now = 1_795_910_000.0
+        response = httpx.Response(
+            429,
+            headers={"Retry-After": str(now + 25)},
+            request=httpx.Request("POST", "https://provider.example"),
+        )
+        exc = httpx.HTTPStatusError("rate limited", request=response.request, response=response)
+        with patch.object(ai.time, "time", return_value=now):
+            self.assertEqual(ai._provider_cooldown_seconds("gemini", exc), 25.0)
+
+    async def test_openrouter_daily_free_model_quota_uses_bounded_recheck(self):
+        response = httpx.Response(
+            429,
+            request=httpx.Request("POST", "https://provider.example"),
+            text='{"error":{"message":"Rate limit exceeded: free-models-per-day"}}',
+        )
+        exc = httpx.HTTPStatusError("OpenRouter HTTP 429: free-models-per-day", request=response.request, response=response)
+        self.assertEqual(
+            ai._provider_cooldown_seconds("openrouter", exc),
+            ai._OPENROUTER_DAILY_QUOTA_RECHECK,
+        )
+
+    async def test_provider_reset_delay_is_capped(self):
+        response = httpx.Response(
+            429,
+            headers={"Retry-After": "90000"},
+            request=httpx.Request("POST", "https://provider.example"),
+        )
+        exc = httpx.HTTPStatusError("rate limited", request=response.request, response=response)
+        self.assertEqual(
+            ai._provider_cooldown_seconds("cloudflare", exc),
+            ai._PROVIDER_MAX_COOLDOWN,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
