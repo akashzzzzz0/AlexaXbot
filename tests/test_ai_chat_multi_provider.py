@@ -11,6 +11,18 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         ai._provider_retry_after.clear()
         ai._provider_rate_limited_until.clear()
         ai._provider_events.clear()
+        ai._provider_state_loaded = True
+        self.persistence_patches = [
+            patch.object(ai, "_load_persisted_provider_cooldowns", new=AsyncMock()),
+            patch.object(ai, "_persist_provider_cooldown", new=AsyncMock()),
+            patch.object(ai, "_clear_persisted_provider_cooldown", new=AsyncMock()),
+        ]
+        for item in self.persistence_patches:
+            item.start()
+
+    async def asyncTearDown(self):
+        for item in reversed(self.persistence_patches):
+            item.stop()
 
     async def test_provider_order_and_fallback(self):
         names = [
