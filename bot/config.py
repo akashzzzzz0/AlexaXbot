@@ -42,11 +42,6 @@ class Settings(BaseSettings):
     ZAI_BASE_URL: str = "https://api.z.ai/api/paas/v4"
     ZAI_MODEL: str = "glm-4.7-flash"
 
-    # Anthropic remains the last provider in the fallback chain.
-    ANTHROPIC_API_KEY: str = ""
-    ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
-    ANTHROPIC_MODEL: str = "claude-haiku-4-5-20251001"
-
     # Gemini key is loaded from private runtime config; never commit a real key.
     GEMINI_API_KEY: str = ""
     API_KEY: str = ""
