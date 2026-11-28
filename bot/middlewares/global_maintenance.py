@@ -87,14 +87,6 @@ class GlobalMaintenanceMiddleware(BaseMiddleware):
         if get_maintenance_mode() and not _update_is_owner_maintenance_control(
             event, settings.effective_owner_id
         ):
-            callback = getattr(event, "callback_query", None)
-            if callback is not None:
-                try:
-                    await callback.answer(
-                        "ALEXA is under maintenance. Only owner maintenance controls are available.",
-                        show_alert=True,
-                    )
-                except Exception:
-                    pass
+            # Drop all non-owner updates silently, including group button callbacks.
             return None
         return await handler(event, data)
