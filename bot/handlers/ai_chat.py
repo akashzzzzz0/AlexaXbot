@@ -564,9 +564,9 @@ _smart_reply_spam_last_message: dict[tuple[int, int], int] = {}
 _smart_reply_spam_burst: dict[tuple[int, int], bool] = {}
 _SMART_REPLY_SPAM_WINDOW_SECONDS = 12.0
 _SMART_REPLY_SPAM_MIN_MESSAGES = 2
-_SMART_REPLY_GROUP_COOLDOWN_SECONDS = 90.0
+_SMART_REPLY_GROUP_COOLDOWN_SECONDS = 50.0
 _SMART_REPLY_CHANCE = 0.65
-_SMART_REPLY_USER_COOLDOWN_SECONDS = 45.0
+_SMART_REPLY_USER_COOLDOWN_SECONDS = 30.0
 _ALEXA_ADMIN_CACHE_TTL_SECONDS = 60.0
 _alexa_admin_cache: dict[int, tuple[float, bool]] = {}
 
