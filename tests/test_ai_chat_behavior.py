@@ -709,16 +709,19 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
 
 
     def test_direct_group_mention_stays_silent_when_ai_returns_no_answer(self):
-        message = _group_message("Alexa kya haal hai?")
+        # Isolate this regression from conversation history left by other tests.
+        message = _group_message("Alexa kya haal hai?", chat_id=-100987654321)
         message.reply = AsyncMock()
         message.bot.send_chat_action = AsyncMock()
         key = (message.chat.id, message.from_user.id)
+        ai_chat._conversations.pop(key, None)
         ai_chat._history_loaded.add(key)
         with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock(return_value="")):
             asyncio.run(ai_chat._process_alexa_ai_chat(message))
         # Empty provider output must not be replaced with a fabricated canned reply.
         message.reply.assert_not_awaited()
         ai_chat._history_loaded.discard(key)
+        ai_chat._conversations.pop(key, None)
 
 class AlexaChatHistoryWindowTests(unittest.TestCase):
     def setUp(self):
