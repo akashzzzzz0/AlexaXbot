@@ -1494,6 +1494,30 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
             return "Mera matlab tumhara error raat ko fix hua tha—tumne abhi wahi bataya tha."
         if re.search(r"\bconfus\w*\b", previous_reply, re.IGNORECASE):
             return "Mera matlab pooch rahi thi ke tumhari confusion ab door hui ya nahi."
+    # Answer ordinary wellbeing questions directly instead of falling through
+    # to the generic "please rephrase" fallback when providers are unavailable.
+    if re.fullmatch(
+        r"(?:kese|kaise|kaisi|kesi)\s+(?:ho|hain|hai|ha|hoo|hona)[.!?]*",
+        value,
+    ) or re.fullmatch(r"sab\s+theek\s+hai[.!?]*", value):
+        return "Main theek hoon 😊 Tum sunao, kaise ho?"
+
+    # If Alexa asked the sender to rephrase, explain what she needs in plain
+    # language; never repeat the same vague clarification request.
+    if re.search(
+        r"\b(?:kis|kaunse|konse)\s+(?:ilfaz|alfaz|alfaaz|lafz|words)\b|"
+        r"\b(?:kis\s+tarah|kaise)\s+(?:bolun|bataun|likhun)\b",
+        value,
+    ):
+        if re.search(
+            r"\b(?:doosre\s+alfaz|dusre\s+alfaz|rephrase|samjha\s+do|"
+            r"samjhaun|samjha\s+un)\b",
+            previous_reply,
+            re.IGNORECASE,
+        ):
+            return "Jis tarah abhi likha hai, waise hi seedhi baat keh do. Main samajhne ki koshish karungi."
+        return "Jo kehna hai seedhe apne alfaaz mein keh do."
+
     asks_time = bool(re.search(
         r"\b(?:time|waqt|kitne\s+baje|kya\s+baje|what\s+time)\b", value
     ))
@@ -1668,15 +1692,10 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         )
         answer = ""
 
-    # Keep direct conversations responsive during provider outages. The local
-    # fallback is limited to private chats and explicit Alexa calls/replies;
-    # unsolicited group messages remain quiet to avoid interrupting members.
-    allow_local_fallback = (
-        message.chat.type == ChatType.PRIVATE
-        or directly_addressed
-        or replied_to_alexa
-        or session_was_active
-    )
+    # Use canned local replies only in private chats. In groups, even a direct
+    # Alexa mention stays quiet when every provider returns no usable answer;
+    # this avoids fabricating replies during outages.
+    allow_local_fallback = message.chat.type == ChatType.PRIVATE
     if not answer and allow_local_fallback and provider_unavailable:
         answer = _local_chat_fallback(original_text or text, history)
         if not answer:
