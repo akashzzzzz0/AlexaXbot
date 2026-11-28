@@ -564,9 +564,9 @@ _smart_reply_spam_last_message: dict[tuple[int, int], int] = {}
 _smart_reply_spam_burst: dict[tuple[int, int], bool] = {}
 _SMART_REPLY_SPAM_WINDOW_SECONDS = 12.0
 _SMART_REPLY_SPAM_MIN_MESSAGES = 2
-_SMART_REPLY_GROUP_COOLDOWN_SECONDS = 90.0
-_SMART_REPLY_CHANCE = 0.65
-_SMART_REPLY_USER_COOLDOWN_SECONDS = 45.0
+_SMART_REPLY_GROUP_COOLDOWN_SECONDS = 50.0
+_SMART_REPLY_CHANCE = 0.70
+_SMART_REPLY_USER_COOLDOWN_SECONDS = 30.0
 _ALEXA_ADMIN_CACHE_TTL_SECONDS = 60.0
 _alexa_admin_cache: dict[int, tuple[float, bool]] = {}
 
@@ -879,7 +879,7 @@ def _should_smart_reply(message: Message, text: str, *, allow_active_group: bool
     last_user_reply = _smart_reply_user_last_check.get(user_key)
     if last_user_reply is not None and now - last_user_reply < _SMART_REPLY_USER_COOLDOWN_SECONDS:
         return False
-    # About 35% of eligible untagged messages are deliberately left unanswered.
+    # About 30% of eligible untagged messages are deliberately left unanswered.
     return random.random() < _SMART_REPLY_CHANCE
 
 def _incoming_message_text(message: Message) -> str:
