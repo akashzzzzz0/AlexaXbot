@@ -987,6 +987,8 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
 
     loop = asyncio.get_running_loop()
     def _attempt_timeout(provider_name):
+        if provider_name == "openrouter":
+            return 18.0
         if provider_name == "cloudflare":
             return 11.0
         if provider_name == "ollama":
