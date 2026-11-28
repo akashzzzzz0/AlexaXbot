@@ -872,16 +872,22 @@ def _provider_cooldown_seconds(name: str, exc: Exception) -> float:
         word in details
         for word in ("quota", "rate limit", "resource exhausted", "limit exceeded", "too many requests")
     )
-    if status in {402, 429} or (status in {400, 403} and quota_text):
+    if status == 402:
+        # Billing/credit exhaustion is not a transient rate limit.
+        return _PROVIDER_402_COOLDOWN
+
+    if status == 429 or (status in {400, 403} and quota_text):
         if name.startswith("groq_key_") and _is_groq_daily_token_quota_error(exc):
             return _groq_daily_quota_cooldown(exc)
         for header in ("retry-after", "x-ratelimit-reset", "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
             delay = _parse_retry_delay(headers.get(header))
             if delay is not None and delay > 0:
                 return delay
-        # Providers do not always expose their reset timestamp. Recheck hourly,
-        # rather than repeatedly spending requests while a quota is exhausted.
-        return 3600.0
+        # A bare 429 is commonly a short request/token-window limit. The old
+        # one-hour default disabled otherwise-healthy providers for too long.
+        # Recheck after the normal 5-minute rate-limit cooldown; explicit reset
+        # headers above always take precedence.
+        return _PROVIDER_429_COOLDOWN
 
     return _PROVIDER_ERROR_COOLDOWN
 
