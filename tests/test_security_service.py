@@ -348,5 +348,27 @@ class ContentLockTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("flood", await check_message_violations(second, self.security))
 
 
+    async def test_new_security_settings_default_all_protections_off(self):
+        # New groups must opt in to moderation; preserve existing saved group settings.
+        protection_fields = (
+            "anti_spam", "anti_flood", "anti_raid", "anti_bot", "anti_fake",
+            "anti_advertisement", "anti_link", "anti_mention_spam",
+            "anti_username_spam", "anti_forward_spam", "anti_emoji_spam",
+            "anti_hashtag_spam", "anti_phone", "anti_scam", "anti_crypto_scam",
+            "anti_nsfw", "anti_invite", "anti_channel_promo", "anti_mass_join",
+            "anti_mass_leave", "captcha_enabled", "quarantine_mode", "emergency_mode",
+            "lock_text", "lock_links", "lock_photos", "lock_videos", "lock_gifs",
+            "lock_audio", "lock_voice", "lock_documents", "lock_polls", "lock_games",
+            "lock_bots", "lock_forwards", "lock_contacts", "lock_locations",
+            "lock_stickers", "lock_inline", "lock_mentions", "lock_hashtags",
+        )
+        for field in protection_fields:
+            with self.subTest(field=field):
+                column = SecuritySettings.__table__.c[field]
+                self.assertIsNotNone(column.default, field)
+                self.assertIs(column.default.arg, False, field)
+
+
+
 if __name__ == "__main__":
     unittest.main()
