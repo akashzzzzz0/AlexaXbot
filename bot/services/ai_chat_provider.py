@@ -933,9 +933,6 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     # Ollama Cloud/local uses the existing shared /api/chat client.
     if get_ollama_api_key():
         providers.append(("ollama", ollama_chat))
-    # Keep Alexa Own AI as an optional fallback before the final external provider.
-    if _own_ai_url():
-        providers.append(("alexa_own_ai", lambda *args, **kwargs: _own_ai_chat(*args, conversation_id=conversation_id, **kwargs)))
     # Anthropic is intentionally the final provider in the complete chain.
     if _env("ANTHROPIC_API_KEY"):
         providers.append(("anthropic", _anthropic_chat))
