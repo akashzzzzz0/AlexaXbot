@@ -1863,7 +1863,7 @@ async def toggle_maintenance(callback: CallbackQuery, _: callable, db_session: A
         try:
             await callback.bot.send_message(
                 callback.from_user.id,
-                "⚙️ <b>Maintenance mode ON ho gaya hai.\n\n"
+                "⚙️ <b>Maintenance mode ON ho gaya hai.</b>\n\n"
                 "Saare groups mein Alexa ki activity pause kar di gayi hai. "
                 "Kisi group mein ON/OFF notification nahi bheja gaya.",
                 parse_mode="HTML",
