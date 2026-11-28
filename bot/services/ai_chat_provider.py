@@ -881,7 +881,11 @@ async def _clear_persisted_provider_cooldown(name: str):
 
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
     """Use five primary providers first, then five reserve providers with automatic recovery."""
-    providers = []
+    # Keep the user's two five-provider groups explicit. Groq keys are
+    # multiple credentials for one provider family and stay inside the
+    # Primary group rather than shifting OpenAI/Ollama into Reserve.
+    primary = []
+    reserve = []
     cloudflare_account_id = _cloudflare_account_id()
     cloudflare_api_token = _cloudflare_api_token()
     cloudflare_missing = []
@@ -890,36 +894,31 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     if not cloudflare_api_token:
         cloudflare_missing.append("CLOUDFLARE_API_TOKEN")
     if not cloudflare_missing:
-        providers.append(("cloudflare", _cloudflare_chat))
+        primary.append(("cloudflare", _cloudflare_chat))
     if _gemini_api_key():
-        providers.append(("gemini", _gemini_chat))
+        primary.append(("gemini", _gemini_chat))
     groq_keys = _groq_api_keys()
     for index, api_key in enumerate(groq_keys, start=1):
-        providers.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
+        primary.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
     if _openai_api_key():
-        providers.append(("openai", _openai_chat))
-    if _env("TOGETHER_API_KEY"):
-        providers.append(("together", _together_chat))
-    if _openrouter_api_key():
-        providers.append(("openrouter", _openrouter_chat))
-    if _env("HF_TOKEN"):
-        providers.append(("huggingface", _huggingface_chat))
-    if _env("COHERE_API_KEY"):
-        providers.append(("cohere", _cohere_chat))
-    if _env("FIREWORKS_API_KEY"):
-        providers.append(("fireworks", _fireworks_chat))
-    if _env("DEEPSEEK_API_KEY"):
-        providers.append(("deepseek", _deepseek_chat))
-    if _env("PERPLEXITY_API_KEY"):
-        providers.append(("perplexity", _perplexity_chat))
-    if _env("SAMBANOVA_API_KEY"):
-        providers.append(("sambanova", _sambanova_chat))
-    if _env("ZAI_API_KEY"):
-        providers.append(("zai", _zai_chat))
+        primary.append(("openai", _openai_chat))
     if get_ollama_api_key():
-        providers.append(("ollama", ollama_chat))
-    if _env("ANTHROPIC_API_KEY"):
-        providers.append(("anthropic", _anthropic_chat))
+        primary.append(("ollama", ollama_chat))
+
+    # Reserve providers are deliberately registered separately and are never
+    # displaced by optional providers or by multiple Groq credentials.
+    if _env("TOGETHER_API_KEY"):
+        reserve.append(("together", _together_chat))
+    if _openrouter_api_key():
+        reserve.append(("openrouter", _openrouter_chat))
+    if _env("HF_TOKEN"):
+        reserve.append(("huggingface", _huggingface_chat))
+    if _env("COHERE_API_KEY"):
+        reserve.append(("cohere", _cohere_chat))
+    if _env("FIREWORKS_API_KEY"):
+        reserve.append(("fireworks", _fireworks_chat))
+
+    providers = primary + reserve
 
     global _provider_chain_logged
     configured_names = [name for name, _provider in providers]
@@ -927,6 +926,14 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         print(
             "Alexa chat providers configured:",
             ", ".join(configured_names) if configured_names else "none",
+        )
+        print(
+            "Alexa chat Primary group:",
+            ", ".join(name for name, _provider in primary) if primary else "none",
+        )
+        print(
+            "Alexa chat Reserve group:",
+            ", ".join(name for name, _provider in reserve) if reserve else "none",
         )
         if cloudflare_missing:
             print(
@@ -939,10 +946,6 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         raise AIProvidersUnavailable("no_chat_providers_configured")
 
     await _load_persisted_provider_cooldowns()
-    # The configured priority order is split into fixed groups. Any configured
-    # providers beyond the first five remain in the reserve group, never dropped.
-    primary = providers[:5]
-    reserve = providers[5:]
     now = time.monotonic()
     primary_available = [
         item for item in primary
@@ -952,9 +955,11 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         item for item in reserve
         if _provider_retry_after.get(item[0], 0.0) <= now
     ]
-    # Always check recovered primary providers first. Reserve is used only when
-    # every primary provider is cooling down or has failed during this request.
-    ordered_available = primary_available + reserve_available
+    # Do not consume Reserve on the same message that discovers a Primary
+    # outage. Let that message stay silent; on the next incoming message, if
+    # every Primary member is cooling down, use Reserve. Recovered Primary
+    # providers automatically take priority again as soon as a cooldown expires.
+    ordered_available = primary_available if primary_available else reserve_available
     if not ordered_available:
         waiting = sorted(
             (
