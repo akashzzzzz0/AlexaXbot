@@ -524,6 +524,47 @@ def _openrouter_api_key() -> str:
     ).strip()
 
 
+def _chat_completion_answer(data, provider_name):
+    """Extract user-facing text from common OpenAI-compatible responses."""
+    choices = data.get("choices") or []
+    for choice in choices:
+        if not isinstance(choice, dict):
+            continue
+        message = choice.get("message") or {}
+        if not isinstance(message, dict):
+            message = {}
+        content = message.get("content")
+        if isinstance(content, list):
+            answer = "".join(
+                str(part.get("text", part.get("content", "")))
+                for part in content
+                if isinstance(part, dict) and part.get("type", "text") in {"text", "output_text"}
+            ).strip()
+        else:
+            answer = str(content or "").strip()
+        answer = answer or str(choice.get("text") or "").strip()
+        answer = answer or str(message.get("refusal") or "").strip()
+        if answer:
+            return answer
+    for key in ("output_text", "response"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    first_choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+    first_message = first_choice.get("message") or {}
+    if not isinstance(first_message, dict):
+        first_message = {}
+    # Structural diagnostics only; never log prompts, credentials, or raw bodies.
+    details = (
+        "top_keys=" + ",".join(sorted(str(key) for key in data.keys()))
+        + ";choice_count=" + str(len(choices))
+        + ";choice_keys=" + ",".join(sorted(str(key) for key in first_choice.keys()))
+        + ";message_keys=" + ",".join(sorted(str(key) for key in first_message.keys()))
+        + ";finish_reason=" + str(first_choice.get("finish_reason") or "none")[:40]
+    )
+    raise RuntimeError(provider_name + "_empty_response:" + details)
+
+
 async def _openrouter_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False) -> str:
     api_key = _openrouter_api_key()
     if not api_key:
@@ -571,11 +612,7 @@ async def _openrouter_chat(messages, *, system="", temperature=0.7, max_tokens=5
                 response=response,
             )
         data = response.json()
-    choices = data.get("choices") or []
-    answer = str((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
-    if not answer:
-        raise RuntimeError("openrouter_empty_response")
-    return answer
+    return _chat_completion_answer(data, "openrouter")
 
 
 
@@ -621,15 +658,7 @@ async def _openai_compatible_chat(
                 request=response.request, response=response,
             )
         data = response.json()
-    choices = data.get("choices") or []
-    message = (choices[0].get("message") or {}) if choices else {}
-    answer = message.get("content", "")
-    if isinstance(answer, list):
-        answer = "".join(str(part.get("text", "")) for part in answer if isinstance(part, dict))
-    answer = str(answer or "").strip()
-    if not answer:
-        raise RuntimeError(provider_name + "_empty_response")
-    return answer
+    return _chat_completion_answer(data, provider_name)
 
 
 async def _together_chat(messages, **kwargs):
@@ -724,48 +753,6 @@ async def _cohere_chat(messages, *, system="", temperature=0.7, max_tokens=500, 
     if not answer:
         raise RuntimeError("cohere_empty_response")
     return answer
-
-
-async def _anthropic_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False):
-    api_key = _env("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise RuntimeError("anthropic_not_configured")
-    items = []
-    for item in messages:
-        role = str(item.get("role", "user"))
-        role = {"assistant": "assistant", "model": "assistant", "user": "user"}.get(role)
-        value = str(item.get("content", item.get("text", ""))).strip()
-        if role and value:
-            items.append({"role": role, "content": value})
-    payload = {
-        "model": _env("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
-        "max_tokens": max_tokens,
-        "messages": items,
-    }
-    if system.strip():
-        payload["system"] = system.strip()
-    timeout = httpx.Timeout(9.0, connect=5.0)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(
-            _env("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/") + "/v1/messages",
-            json=payload,
-            headers={
-                "x-api-key": api_key,
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-        )
-        if response.status_code >= 400:
-            raise httpx.HTTPStatusError("Anthropic HTTP " + str(response.status_code) + ": " + response.text[:220], request=response.request, response=response)
-        data = response.json()
-    answer = "".join(
-        str(item.get("text", "")) for item in data.get("content", [])
-        if isinstance(item, dict) and item.get("type") == "text"
-    ).strip()
-    if not answer:
-        raise RuntimeError("anthropic_empty_response")
-    return answer
-
 
 
 def _safe_provider_error(name: str, exc: Exception) -> str:
@@ -880,7 +867,7 @@ async def _clear_persisted_provider_cooldown(name: str):
 
 
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
-    """Use five primary providers first, then five reserve providers with automatic recovery."""
+    """Try all available primary providers, then reserve providers in the same turn."""
     # Keep the user's two five-provider groups explicit. Groq keys are
     # multiple credentials for one provider family and stay inside the
     # Primary group rather than shifting OpenAI/Ollama into Reserve.
@@ -911,8 +898,6 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         reserve.append(("zai", _zai_chat))
     if _env("SAMBANOVA_API_KEY"):
         reserve.append(("sambanova", _sambanova_chat))
-    if _env("ANTHROPIC_API_KEY"):
-        reserve.append(("anthropic", _anthropic_chat))
     if _env("HF_TOKEN"):
         reserve.append(("huggingface", _huggingface_chat))
     if _openrouter_api_key():
@@ -955,11 +940,9 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         item for item in reserve
         if _provider_retry_after.get(item[0], 0.0) <= now
     ]
-    # Do not consume Reserve on the same message that discovers a Primary
-    # outage. Let that message stay silent; on the next incoming message, if
-    # every Primary member is cooling down, use Reserve. Recovered Primary
-    # providers automatically take priority again as soon as a cooldown expires.
-    ordered_available = primary_available if primary_available else reserve_available
+    # Exhaust Primary first, then immediately try Reserve in the same turn.
+    # Recovered Primary providers regain priority on the next incoming message.
+    ordered_available = primary_available + reserve_available
     if not ordered_available:
         waiting = sorted(
             (
