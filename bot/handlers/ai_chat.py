@@ -1646,7 +1646,6 @@ async def _process_alexa_ai_chat(message: Message) -> None:
     if message.chat.type != ChatType.PRIVATE and directly_addressed:
         _active_conversations.add(key)
     history = _conversations[key]
-    provider_unavailable = False
     try:
         # Reload from disk every turn: previous chats survive restarts and deployments.
         if key not in _history_loaded:
@@ -1684,7 +1683,6 @@ async def _process_alexa_ai_chat(message: Message) -> None:
                 message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
             )
     except AIProvidersUnavailable as exc:
-        provider_unavailable = True
         logger.info(
             "Alexa is staying silent; all configured AI providers are unavailable for chat_id=%s: %s",
             message.chat.id, str(exc)[:500],
