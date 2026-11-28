@@ -237,6 +237,19 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             ai_chat._deterministic_context_reply("Ha or Kya Thek ho gya", fix_history).casefold(),
         )
 
+    def test_deterministic_fallback_answers_wellbeing_and_clarification_followups(self):
+        self.assertIn(
+            "Main theek hoon",
+            ai_chat._deterministic_context_reply("Kese ho?", []),
+        )
+        history = [
+            ("user", "Kese ha"),
+            ("model", "Haan ji, sun rahi hoon. Zara doosre alfaaz mein samjha do?"),
+        ]
+        reply = ai_chat._deterministic_context_reply("Kis ilfaz me bplu", history)
+        self.assertIn("seedhi baat", reply)
+        self.assertNotIn("doosre alfaaz mein samjha do", reply)
+
     def test_group_smart_reply_cooldowns_prevent_spam(self):
         self.assertEqual(ai_chat._SMART_REPLY_GROUP_COOLDOWN_SECONDS, 50.0)
         self.assertEqual(ai_chat._SMART_REPLY_USER_COOLDOWN_SECONDS, 30.0)
