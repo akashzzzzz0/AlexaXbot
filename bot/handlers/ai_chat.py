@@ -796,17 +796,18 @@ def _short_social_reply(text: str, history=None) -> str | None:
     return random.choice(choices) if choices else None
 
 
-def _looks_like_smart_reply_candidate(text: str) -> bool:
-    """Select meaningful unaddressed messages, not every line of group chat."""
+def _looks_like_smart_reply_candidate(text: str, history=None) -> bool:
+    """Select meaningful group messages and context-linked short follow-ups."""
     value = re.sub(r"\s+", " ", (text or "").strip())
     if not value or _is_ignored_low_signal_message(value):
         return False
     if _GREETING_RE.fullmatch(value):
         return True
-    # Ignore one-word reactions and fragments unless they are a clear question.
-    if len(value.split()) < 3 and not value.endswith("?"):
+    intent = _classify_social_intent(value, history)
+    # Short replies are eligible only when the sender is clearly continuing
+    # an existing exchange; isolated reactions still stay quiet.
+    if len(value.split()) < 3 and not value.endswith("?") and intent != "follow_up":
         return False
-    intent = _classify_social_intent(value)
     return intent in {
         "question", "seeking_support", "frustration", "celebration",
         "joking", "personal_update", "general_conversation", "follow_up",
@@ -862,15 +863,14 @@ def _is_repeated_sender_burst(message: Message, now: float | None = None) -> boo
     return is_burst
 
 
-def _should_smart_reply(message: Message, text: str, *, allow_active_group: bool = False) -> bool:
-    """Sometimes join meaningful group chat without interrupting addressed members."""
-    if not _looks_like_smart_reply_candidate(text):
+def _should_smart_reply(message: Message, text: str, *, history=None, allow_active_group: bool = True) -> bool:
+    """Apply the same 70/30 selection and cooldowns to all untagged group chat."""
+    if not _looks_like_smart_reply_candidate(text, history):
         return False
     if _message_mentions_another_member(message, text):
         return False
-    # Admin Alexa may occasionally join an active public group conversation.
-    if _group_conversation_is_active(message.chat.id) and not allow_active_group:
-        return False
+    # Do not suppress meaningful messages just because several members are active.
+    # Mentioning/replying to another member is still excluded above.
     now = time.monotonic()
     last_group_reply = _smart_reply_last_check.get(message.chat.id)
     if last_group_reply is not None and now - last_group_reply < _SMART_REPLY_GROUP_COOLDOWN_SECONDS:
@@ -879,7 +879,8 @@ def _should_smart_reply(message: Message, text: str, *, allow_active_group: bool
     last_user_reply = _smart_reply_user_last_check.get(user_key)
     if last_user_reply is not None and now - last_user_reply < _SMART_REPLY_USER_COOLDOWN_SECONDS:
         return False
-    # About 30% of eligible untagged messages are deliberately left unanswered.
+    # The 70/30 choice applies to every eligible untagged group message,
+    # including follow-ups inside an already-open Alexa conversation.
     return random.random() < _SMART_REPLY_CHANCE
 
 def _incoming_message_text(message: Message) -> str:
@@ -1010,21 +1011,11 @@ async def is_alexa_trigger(message: Message) -> bool:
     if _ALEXA_PREFIX_RE.match(text):
         return True
 
-    # Check admin status only for unaddressed group messages. Admin Alexa may
-    # join a public conversation, but must still stay out when another member
-    # is explicitly mentioned or the message replies to someone else.
-    bot_is_admin = await _alexa_is_group_admin(message)
-
-    # Once a member has directly opened an Alexa conversation, every
-    # untagged follow-up from that same member belongs to that conversation.
-    # The 20% quiet rule applies only to unsolicited group messages.
-    if session_key in _active_conversations:
-        if _group_conversation_is_active(message.chat.id) and not bot_is_admin:
-            return False
-        return True
-
-    # Otherwise, meaningful untagged messages may receive a selective reply.
-    return _should_smart_reply(message, text, allow_active_group=bot_is_admin)
+    # A previously opened conversation keeps its context, but untagged
+    # follow-ups still use the same 70/30 pacing and cooldowns as group chat.
+    # Direct calls and replies to Alexa were handled above and remain immediate.
+    history = _conversations.get(session_key, ())
+    return _should_smart_reply(message, text, history=history)
 
 
 async def _ask_ai_with_typing(
@@ -1455,9 +1446,32 @@ def _time_target_in_text(text: str):
 
 
 def _deterministic_context_reply(user_text: str, history=None) -> str | None:
-    """Answer exact clock questions from timezone data and keep simple acknowledgements on-topic."""
+    """Answer exact facts and repair clear references to Alexa's immediately previous wording."""
     value = re.sub(r"\s+", " ", (user_text or "").casefold()).strip()
     recent = list(history or [])
+    previous_user = next(
+        (str(body).strip() for role, body in reversed(recent) if role == "user"),
+        "",
+    )
+    previous_reply = next(
+        (str(body).strip() for role, body in reversed(recent) if role == "model"),
+        "",
+    )
+    # Alexa cannot literally hear a text chat. Correct the misleading phrase
+    # instead of doubling down when the sender asks what she was "listening" to.
+    if (
+        re.search(r"\bkya\s+sun\b|\bwhat\s+were\s+you\s+hearing\b", value)
+        and re.search(r"\bsun\s+(?:rhi|rahi|rahee)\s+thi\b", previous_reply, re.IGNORECASE)
+    ):
+        return "Kuch nahi suna tha—main bas chat mein tumhari baat ka jawab de rahi thi. 'Sun rahi thi' meri galat wording thi."
+    # Resolve vague "what got fixed?" follow-ups from the actual earlier topic.
+    if (
+        re.search(r"\bkya\s+theek\s+ho\s+(?:gaya|gya|gya\s+tha)\b|\bwhat\s+got\s+fixed\b", value)
+        and re.search(r"\btheek\s+ho\s+gaya\b", previous_reply, re.IGNORECASE)
+        and re.search(r"\b(?:error|issue|problem)\b", previous_user, re.IGNORECASE)
+        and re.search(r"\b(?:fix|fixed|theek)\b", previous_user, re.IGNORECASE)
+    ):
+        return "Mera matlab error theek hua tha—tumne kaha tha raat ko fix kar liya."
     asks_time = bool(re.search(
         r"\b(?:time|waqt|kitne\s+baje|kya\s+baje|what\s+time)\b", value
     ))
@@ -1733,4 +1747,5 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         # Any Alexa reply starts the one-hour group greeting cooldown.
         # Explicit direct calls still bypass greeting-only pacing.
         _smart_reply_last_check[message.chat.id] = replied_at
+        _smart_reply_user_last_check[key] = replied_at
     asyncio.create_task(_maybe_send_sticker(message, text))
