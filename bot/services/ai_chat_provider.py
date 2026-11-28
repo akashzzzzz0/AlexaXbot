@@ -927,6 +927,14 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             "Alexa chat providers configured:",
             ", ".join(configured_names) if configured_names else "none",
         )
+        print(
+            "Alexa chat Primary group:",
+            ", ".join(name for name, _provider in primary) if primary else "none",
+        )
+        print(
+            "Alexa chat Reserve group:",
+            ", ".join(name for name, _provider in reserve) if reserve else "none",
+        )
         if cloudflare_missing:
             print(
                 "Alexa Cloudflare chat provider skipped: missing "
@@ -937,7 +945,6 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     if not providers:
         raise AIProvidersUnavailable("no_chat_providers_configured")
 
-    await _load_persisted_provider_cooldowns()
     await _load_persisted_provider_cooldowns()
     now = time.monotonic()
     primary_available = [
