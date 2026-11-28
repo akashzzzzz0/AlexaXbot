@@ -166,6 +166,21 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                     self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
         self.assertFalse(ai_chat._looks_like_smart_reply_candidate("nice"))
 
+    def test_alexa_self_reference_is_repaired_to_feminine_roman_urdu(self):
+        answer = "Haan, sach mein sunta hu aur samajhta hu."
+        self.assertEqual(
+            ai_chat._repair_feminine_self_reference(answer),
+            "Haan, sach mein sunti hoon aur samajhti hoon.",
+        )
+        self.assertEqual(
+            ai_chat._repair_feminine_self_reference("Main soch raha hoon aur baat karta hoon."),
+            "Main sochti hoon aur baat karti hoon.",
+        )
+        self.assertEqual(
+            ai_chat._repair_feminine_self_reference("Main samajh gaya."),
+            "Main samajh gayi.",
+        )
+
     def test_smart_reply_allows_about_seventy_percent_of_untagged_messages(self):
         self.assertEqual(ai_chat._SMART_REPLY_CHANCE, 0.70)
         message = _group_message("kya haal hai?")
