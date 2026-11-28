@@ -928,6 +928,8 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         reserve.append(("huggingface", _huggingface_chat))
     if _openrouter_api_key():
         reserve.append(("openrouter", _openrouter_chat))
+    if _env("TOGETHER_API_KEY"):
+        reserve.append(("together", _together_chat))
 
     providers = primary + reserve
 
