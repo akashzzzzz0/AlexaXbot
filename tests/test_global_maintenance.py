@@ -105,6 +105,7 @@ class GlobalMaintenanceMiddlewareTests(unittest.TestCase):
         )
         self.assertFalse(_update_is_owner_maintenance_control(update, 42))
 
+class GlobalMaintenanceAsyncTests(unittest.IsolatedAsyncioTestCase):
     async def test_group_updates_are_silently_dropped_during_maintenance(self):
         from bot.middlewares.global_maintenance import GlobalMaintenanceMiddleware
 
