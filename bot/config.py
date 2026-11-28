@@ -47,11 +47,6 @@ class Settings(BaseSettings):
     ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
     ANTHROPIC_MODEL: str = "claude-haiku-4-5-20251001"
 
-    # Optional separately deployed Alexa OpenAI-compatible chat microservice.
-    ALEXA_OWN_AI_URL: str = ""
-    ALEXA_OWN_AI_API_KEY: str = ""
-    ALEXA_OWN_AI_MODEL: str = "auto"
-
     # Gemini key is loaded from private runtime config; never commit a real key.
     GEMINI_API_KEY: str = ""
     API_KEY: str = ""
