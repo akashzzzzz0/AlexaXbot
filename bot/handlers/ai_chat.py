@@ -1135,8 +1135,7 @@ def _should_smart_reply(message: Message, text: str, *, history=None, allow_acti
         r"rate this|choose one|pick one|"
         r"what if|imagine|"
         r"yaar suno|suno zara|ek baat|"
-        r"😂|🤣|😅|😄|😆|🙃"
-        r")\b",
+        r")\b|[😂🤣😅😄😆🙃]",
         text,
         re.IGNORECASE,
     )
