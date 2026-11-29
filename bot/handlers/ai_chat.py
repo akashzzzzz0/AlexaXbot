@@ -642,6 +642,20 @@ def _proactive_group_due(state: dict, now: float, today: str) -> bool:
     return True
 
 
+async def _sender_is_group_admin(message: Message) -> bool:
+    """Verify a sender's group-admin status before applying admin-specific silence."""
+    user = getattr(message, "from_user", None)
+    if not user:
+        return False
+    try:
+        member = await message.bot.get_chat_member(message.chat.id, user.id)
+        status = getattr(member.status, "value", member.status)
+        return str(status).casefold() in {"administrator", "creator", "owner"}
+    except Exception as exc:
+        logger.debug("Could not verify group sender role in chat_id=%s: %s", message.chat.id, type(exc).__name__)
+        return False
+
+
 async def _maybe_alert_group_admins(message: Message) -> None:
     """Mention one verified group admin about member abuse/spam; admins are exempt."""
     user = getattr(message, "from_user", None)
@@ -1195,6 +1209,10 @@ async def is_alexa_trigger(message: Message) -> bool:
     # Keep slash commands available to their existing feature handlers in every chat.
     if text.startswith("/"):
         return False
+    # Admin abuse is deliberately not answered or escalated by Alexa.
+    if message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP} and _is_abusive_group_message(text):
+        if await _sender_is_group_admin(message):
+            return False
 
     # Private chat remains a direct one-to-one conversation.
     if message.chat.type == ChatType.PRIVATE:
