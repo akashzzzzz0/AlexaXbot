@@ -592,6 +592,10 @@ _GROUP_PROACTIVE_MIN_GAP_SECONDS = 3 * 60 * 60
 _GROUP_PROACTIVE_ACTIVE_WINDOW_SECONDS = 3 * 60 * 60
 _GROUP_PROACTIVE_QUIET_MIN_SECONDS = 10 * 60
 _GROUP_PROACTIVE_QUIET_MAX_SECONDS = 60 * 60
+# Proactive messages are optional. Across many groups, cap provider calls so
+# one lull in dozens of groups cannot fan out into dozens of AI requests.
+_GROUP_PROACTIVE_GLOBAL_MIN_GAP_SECONDS = 30 * 60
+_group_proactive_last_attempt_at = 0.0
 _group_proactive_states: dict[int, dict] = {}
 _group_proactive_task: asyncio.Task | None = None
 
@@ -726,7 +730,16 @@ async def _send_proactive_group_message(chat_id: int, state: dict) -> bool:
     bot = state.get("bot")
     if bot is None or not await _proactive_chat_is_enabled():
         return False
+    global _group_proactive_last_attempt_at
     now = time.monotonic()
+    if (
+        _group_proactive_last_attempt_at
+        and now - _group_proactive_last_attempt_at < _GROUP_PROACTIVE_GLOBAL_MIN_GAP_SECONDS
+    ):
+        state["next_send_at"] = (
+            _group_proactive_last_attempt_at + _GROUP_PROACTIVE_GLOBAL_MIN_GAP_SECONDS
+        )
+        return False
     quiet_for = now - _group_last_activity_at.get(chat_id, 0.0)
     if not (_GROUP_PROACTIVE_QUIET_MIN_SECONDS <= quiet_for <= _GROUP_PROACTIVE_QUIET_MAX_SECONDS):
         state["next_send_at"] = now + 20 * 60
@@ -767,6 +780,9 @@ async def _send_proactive_group_message(chat_id: int, state: dict) -> bool:
             (("user", f"{sender}: {body}") for sender, body in recent_messages),
             maxlen=12,
         )
+        # Reserve the global slot before calling a provider. Failed attempts
+        # are throttled too, not just successful Telegram sends.
+        _group_proactive_last_attempt_at = time.monotonic()
         answer = await _ask_ai(
             prompt, history, smart_mode=False,
             conversation_id=f"group:{chat_id}:proactive",
@@ -1153,7 +1169,15 @@ def _should_smart_reply(message: Message, text: str, *, history=None, allow_acti
     # Quiet groups retain the agreed 70/30 selection. In active chats,
     # keep interruptions occasional (18%) even for broader conversation hooks.
     chance = 0.18 if active_group else _SMART_REPLY_CHANCE
-    return random.random() < chance
+    if random.random() >= chance:
+        return False
+    # Reserve the group/user pacing slot when an unsolicited AI attempt is
+    # selected, not only after Telegram successfully sends a reply. This
+    # prevents provider outages from triggering a fresh fallback chain on
+    # every subsequent group message.
+    _smart_reply_last_check[message.chat.id] = now
+    _smart_reply_user_last_check[user_key] = now
+    return True
 
 def _incoming_message_text(message: Message) -> str:
     """Read either ordinary Telegram text or a media caption."""

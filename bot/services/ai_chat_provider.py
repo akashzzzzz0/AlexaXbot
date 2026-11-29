@@ -33,13 +33,13 @@ _PROVIDER_429_COOLDOWN = 60.0
 _PROVIDER_402_COOLDOWN = 3600.0
 # Quota exhaustion is not a short request-window 429. Recheck periodically,
 # while leaving every other provider in the chain available immediately.
-_PROVIDER_QUOTA_RECHECK = 900.0
+_PROVIDER_QUOTA_RECHECK = 86400.0
 _PROVIDER_BILLING_RECHECK = 3600.0
 _PROVIDER_ERROR_COOLDOWN = 30.0
 # Provider reset headers are untrusted input. Never let malformed units or a
 # stale persisted value disable a provider for years.
 _PROVIDER_MAX_COOLDOWN = 86400.0
-_OPENROUTER_DAILY_QUOTA_RECHECK = 900.0
+_OPENROUTER_DAILY_QUOTA_RECHECK = 86400.0
 
 
 def _parse_retry_delay(value) -> float | None:
@@ -837,10 +837,21 @@ def _provider_cooldown_seconds(name: str, exc: Exception) -> float:
         "billing hard limit", "add credits to continue",
     )):
         return _PROVIDER_BILLING_RECHECK
-    if any(marker in details for marker in (
+    daily_quota_markers = (
         "daily free allocation", "daily quota", "exceeded your current quota",
-        "resource_exhausted", "free-models-per-day",
-    )):
+        "free-models-per-day", "tokens per day", "requests per day",
+    )
+    if any(marker in details for marker in daily_quota_markers):
+        # Prefer an explicit provider reset when available. Otherwise, a
+        # daily account quota should not be probed every 15 minutes: that
+        # only burns more requests without restoring the daily allocation.
+        for header in (
+            "retry-after", "x-ratelimit-reset",
+            "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens",
+        ):
+            delay = _parse_retry_delay(headers.get(header))
+            if delay is not None and delay > 0:
+                return min(_PROVIDER_MAX_COOLDOWN, delay)
         return _PROVIDER_QUOTA_RECHECK
 
     if status == 429 or (status in {400, 403} and quota_text):
