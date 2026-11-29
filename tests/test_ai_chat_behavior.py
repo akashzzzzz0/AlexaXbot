@@ -39,9 +39,26 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ai_chat._group_quiet_before_current.clear()
         ai_chat._alexa_admin_cache.clear()
         ai_chat._group_proactive_states.clear()
+        ai_chat._group_proactive_last_attempt_at = 0.0
         ai_chat._group_abuse_history.clear()
         ai_chat._group_admin_alert_last.clear()
         ai_chat._group_proactive_task = None
+
+    def test_selected_unsolicited_reply_reserves_cooldown_before_ai_call(self):
+        message = _group_message("Aaj match ka kya scene hai?")
+        now = 500.0
+        with (
+            patch("bot.handlers.ai_chat.time.monotonic", return_value=now),
+            patch("bot.handlers.ai_chat.random.random", return_value=0.0),
+        ):
+            self.assertTrue(
+                ai_chat._should_smart_reply(message, message.text, history=())
+            )
+        self.assertEqual(ai_chat._smart_reply_last_check[message.chat.id], now)
+        self.assertEqual(
+            ai_chat._smart_reply_user_last_check[(message.chat.id, message.from_user.id)],
+            now,
+        )
 
     def test_group_reengagement_context_only_appears_after_a_long_lull(self):
         message = _group_message("Aaj match ka kya scene hai?")
