@@ -248,7 +248,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         exc = httpx.HTTPStatusError("OpenRouter HTTP 429: free-models-per-day", request=response.request, response=response)
         self.assertEqual(
             ai._provider_cooldown_seconds("openrouter", exc),
-            ai._OPENROUTER_DAILY_QUOTA_RECHECK,
+            86400.0,
         )
 
     async def test_openai_429_no_credits_uses_billing_recheck(self):
@@ -272,7 +272,37 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         exc = httpx.HTTPStatusError("Cloudflare HTTP 429: daily free allocation", request=response.request, response=response)
         self.assertEqual(
             ai._provider_cooldown_seconds("cloudflare", exc),
-            ai._PROVIDER_QUOTA_RECHECK,
+            86400.0,
+        )
+
+    async def test_daily_quota_prefers_explicit_provider_reset_header(self):
+        response = httpx.Response(
+            429,
+            headers={"Retry-After": "7200"},
+            request=httpx.Request("POST", "https://provider.example"),
+            text='{"errors":[{"message":"daily free allocation exhausted"}]}',
+        )
+        exc = httpx.HTTPStatusError(
+            "Cloudflare HTTP 429: daily free allocation",
+            request=response.request,
+            response=response,
+        )
+        self.assertEqual(ai._provider_cooldown_seconds("cloudflare", exc), 7200.0)
+
+    async def test_non_daily_resource_exhausted_uses_short_rate_limit_retry(self):
+        response = httpx.Response(
+            429,
+            request=httpx.Request("POST", "https://provider.example"),
+            text='{"error":{"message":"RESOURCE_EXHAUSTED: per-minute request limit"}}',
+        )
+        exc = httpx.HTTPStatusError(
+            "Gemini HTTP 429: RESOURCE_EXHAUSTED",
+            request=response.request,
+            response=response,
+        )
+        self.assertEqual(
+            ai._provider_cooldown_seconds("gemini", exc),
+            ai._PROVIDER_429_COOLDOWN,
         )
 
     async def test_zai_temporary_overload_keeps_short_retry(self):
