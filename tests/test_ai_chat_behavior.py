@@ -826,3 +826,13 @@ if __name__ == "__main__":
             message.bot.get_chat_administrators.assert_not_awaited()
             message.bot.send_message.assert_not_awaited()
         asyncio.run(scenario())
+
+
+    def test_admin_abusive_message_does_not_trigger_alexa_chat(self):
+        async def scenario():
+            message = _group_message("madarchod")
+            message.bot.get_chat_member = AsyncMock(
+                return_value=SimpleNamespace(status="administrator")
+            )
+            self.assertFalse(await ai_chat.is_alexa_trigger(message))
+        asyncio.run(scenario())
