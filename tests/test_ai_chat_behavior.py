@@ -194,16 +194,28 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         with patch("bot.handlers.ai_chat.random.random", return_value=0.71):
             self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(other)))
 
-    def test_active_group_conversation_only_rarely_joins_group_wide_questions(self):
+    def test_active_group_conversation_sometimes_joins_varied_topics(self):
         chat_id = -100552
         now = __import__("time").monotonic()
         ai_chat._group_recent_activity[chat_id].extend(((now, 111), (now, 222)))
         message = _group_message("kya haal hai?", chat_id=chat_id)
-        with patch("bot.handlers.ai_chat.random.random", return_value=0.11):
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.17):
             self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
+        for index, topic in enumerate((
+            "haha that was actually funny 😂",
+            "any good movie recommendations?",
+            "what song are you listening to?",
+            "weekend trip plans anyone?",
+            "cricket match was exciting",
+            "what's your favourite food?",
+        )):
+            candidate = _group_message(topic, chat_id=-100560-index)
+            ai_chat._group_recent_activity[candidate.chat.id].extend(((now, 111), (now, 222)))
+            with patch("bot.handlers.ai_chat.random.random", return_value=0.17):
+                self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(candidate)))
         other = _group_message("kya haal hai?", chat_id=-100553)
         ai_chat._group_recent_activity[other.chat.id].extend(((now, 111), (now, 222)))
-        with patch("bot.handlers.ai_chat.random.random", return_value=0.13):
+        with patch("bot.handlers.ai_chat.random.random", return_value=0.19):
             self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(other)))
         ordinary = _group_message("haan bilkul sahi kaha", chat_id=-100554)
         ai_chat._group_recent_activity[ordinary.chat.id].extend(((now, 111), (now, 222)))
