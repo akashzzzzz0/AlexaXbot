@@ -220,7 +220,9 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ordinary = _group_message("haan bilkul sahi kaha", chat_id=-100554)
         with patch("bot.handlers.ai_chat._group_conversation_is_active", return_value=True), \
              patch("bot.handlers.ai_chat.random.random", return_value=0.01):
-            self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(ordinary)))
+            self.assertFalse(
+                ai_chat._should_smart_reply(ordinary, ordinary.text, history=())
+            )
 
     def test_active_alexa_session_applies_seventy_thirty_selection_to_followups(self):
         message = _group_message("aur aaj kya scene hai?")
