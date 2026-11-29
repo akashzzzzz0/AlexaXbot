@@ -351,7 +351,9 @@ async def alexa_group_message_reactions(message: Message) -> None:
     if (message.text or "").lstrip().startswith("/"):
         return
     _record_group_activity(message)
+    _ensure_proactive_group_scheduler(message.bot)
     asyncio.create_task(_maybe_react(message))
+    asyncio.create_task(_maybe_alert_group_admins(message))
     # This observer is registered before the AI chat handler. Let the update
     # continue so normal group messages can reach alexa_ai_chat as well.
     raise SkipHandler
@@ -580,7 +582,235 @@ _group_recent_messages: dict[int, deque] = defaultdict(lambda: deque(maxlen=12))
 # help restart a conversation without sending unsolicited scheduled messages.
 _group_last_activity_at: dict[int, float] = {}
 _group_quiet_before_current: dict[int, bool] = {}
+
 _GROUP_QUIET_REENGAGEMENT_SECONDS = 20 * 60
+
+# Proactive group presence is separate from the 70/30 incoming-message selector.
+# It only speaks in groups with recent, multi-member activity and a natural lull.
+_GROUP_PROACTIVE_SCAN_SECONDS = 5 * 60
+_GROUP_PROACTIVE_MIN_GAP_SECONDS = 3 * 60 * 60
+_GROUP_PROACTIVE_ACTIVE_WINDOW_SECONDS = 3 * 60 * 60
+_GROUP_PROACTIVE_QUIET_MIN_SECONDS = 10 * 60
+_GROUP_PROACTIVE_QUIET_MAX_SECONDS = 60 * 60
+_group_proactive_states: dict[int, dict] = {}
+_group_proactive_task: asyncio.Task | None = None
+
+# Lightweight abuse alerts are observational only: no message is deleted and no
+# existing security/moderation setting is changed.
+_ABUSIVE_LANGUAGE_RE = re.compile(
+    r"(?<![\w])(?:madarchod|m[a@]darch[o0]d|behenchod|bhenchod|"
+    r"bhench[o0]d|chutiya|ch[u*]tiya|gandu|bhosdike|bhosdi|"
+    r"harami|motherfucker|fuck(?:er|ing)?|shit|bitch|asshole|"
+    r"bc|mc|bkl)(?![\w])",
+    re.IGNORECASE,
+)
+_group_abuse_history: dict[tuple[int, int], deque] = defaultdict(lambda: deque(maxlen=10))
+_group_admin_alert_last: dict[tuple[int, int], float] = {}
+_GROUP_ADMIN_ALERT_COOLDOWN_SECONDS = 15 * 60
+
+
+def _is_abusive_group_message(text: str) -> bool:
+    return bool(_ABUSIVE_LANGUAGE_RE.search(text or ""))
+
+
+def _is_group_spam_message(text: str, recent_texts) -> bool:
+    """Flag repeated copy-paste or rapid-fire bursts, not ordinary conversation."""
+    normalized = re.sub(r"\s+", " ", (text or "")).strip().casefold()
+    recent = [
+        re.sub(r"\s+", " ", str(item or "")).strip().casefold()
+        for item in (recent_texts or [])
+    ]
+    recent = [item for item in recent if item]
+    if not normalized:
+        return False
+    return recent.count(normalized) >= 2 or len(recent) >= 5
+
+
+def _proactive_group_due(state: dict, now: float, today: str) -> bool:
+    """Pure daily-cap/cadence check for the proactive group scheduler."""
+    if state.get("day") != today:
+        state["day"] = today
+        state["sent_count"] = 0
+        state["daily_target"] = random.randint(3, 4)
+    if state.get("sent_count", 0) >= state.get("daily_target", 3):
+        return False
+    if now < state.get("next_send_at", now):
+        return False
+    last_sent_at = state.get("last_sent_at", 0.0)
+    if last_sent_at and now - last_sent_at < _GROUP_PROACTIVE_MIN_GAP_SECONDS:
+        return False
+    return True
+
+
+async def _sender_is_group_admin(message: Message) -> bool:
+    """Verify a sender's group-admin status before applying admin-specific silence."""
+    user = getattr(message, "from_user", None)
+    if not user:
+        return False
+    try:
+        member = await message.bot.get_chat_member(message.chat.id, user.id)
+        status = getattr(member.status, "value", member.status)
+        return str(status).casefold() in {"administrator", "creator", "owner"}
+    except Exception as exc:
+        logger.debug("Could not verify group sender role in chat_id=%s: %s", message.chat.id, type(exc).__name__)
+        return False
+
+
+async def _maybe_alert_group_admins(message: Message) -> None:
+    """Mention one verified group admin about member abuse/spam; admins are exempt."""
+    user = getattr(message, "from_user", None)
+    if not user or getattr(user, "is_bot", False):
+        return
+    text = _incoming_message_text(message)
+    if not text or text.startswith("/"):
+        return
+    key = (message.chat.id, user.id)
+    now = time.monotonic()
+    history = _group_abuse_history[key]
+    history.append((now, text[:400]))
+    while history and now - history[0][0] > 12:
+        history.popleft()
+    recent_texts = [body for _, body in history]
+    abusive = _is_abusive_group_message(text)
+    spam = _is_group_spam_message(text, recent_texts)
+    if not abusive and not spam:
+        return
+    if now - _group_admin_alert_last.get(key, 0.0) < _GROUP_ADMIN_ALERT_COOLDOWN_SECONDS:
+        return
+    try:
+        member = await message.bot.get_chat_member(message.chat.id, user.id)
+        status = getattr(member.status, "value", member.status)
+        if str(status).casefold() in {"administrator", "creator", "owner"}:
+            return
+        admins = await message.bot.get_chat_administrators(message.chat.id)
+        admin = next(
+            (item.user for item in admins if getattr(item, "user", None) and item.user.id != user.id),
+            None,
+        )
+        if admin is None:
+            return
+        admin_name = html.escape(str(getattr(admin, "first_name", None) or "Admin"))
+        admin_mention = f'<a href="tg://user?id={admin.id}">{admin_name}</a>'
+        sender_name = html.escape(str(getattr(user, "full_name", None) or getattr(user, "first_name", None) or "Member"))
+        sender_mention = f'<a href="tg://user?id={user.id}">{sender_name}</a>'
+        reason = "abusive language use ki hai" if abusive else "spam messages bhej raha hai"
+        await message.bot.send_message(
+            chat_id=message.chat.id,
+            text=f"⚠️ {admin_mention}, {sender_mention} ne group mein {reason}.",
+            parse_mode="HTML",
+        )
+        _group_admin_alert_last[key] = now
+    except Exception as exc:
+        logger.debug(
+            "Could not send group abuse alert for chat_id=%s: %s",
+            message.chat.id, type(exc).__name__,
+        )
+
+
+async def _proactive_chat_is_enabled() -> bool:
+    """Respect both runtime and persistent owner AI-chat switches."""
+    if not is_chat_enabled():
+        return False
+    try:
+        from bot.database.connection import async_session_maker
+        async with async_session_maker() as session:
+            setting = await session.get(GlobalSetting, "owner_ai_chat_enabled")
+            return setting is None or setting.value != "0"
+    except Exception as exc:
+        logger.debug("Proactive group chat paused because its owner switch could not be checked: %s", type(exc).__name__)
+        return False
+
+
+async def _send_proactive_group_message(chat_id: int, state: dict) -> bool:
+    """Start one short, context-aware group message after a natural lull."""
+    bot = state.get("bot")
+    if bot is None or not await _proactive_chat_is_enabled():
+        return False
+    now = time.monotonic()
+    quiet_for = now - _group_last_activity_at.get(chat_id, 0.0)
+    if not (_GROUP_PROACTIVE_QUIET_MIN_SECONDS <= quiet_for <= _GROUP_PROACTIVE_QUIET_MAX_SECONDS):
+        state["next_send_at"] = now + 20 * 60
+        return False
+    activity = _group_recent_activity.get(chat_id, ())
+    active_members = {
+        user_id for created_at, user_id in activity
+        if now - created_at <= _GROUP_PROACTIVE_ACTIVE_WINDOW_SECONDS
+    }
+    recent_messages = [
+        (sender, body)
+        for created_at, _, sender, body in _group_recent_messages.get(chat_id, ())
+        if now - created_at <= _GROUP_PROACTIVE_ACTIVE_WINDOW_SECONDS and body.strip()
+    ][-10:]
+    if len(active_members) < 2 or len(recent_messages) < 3:
+        state["next_send_at"] = now + 20 * 60
+        return False
+    # Do not interrupt a recently addressed Alexa exchange.
+    if any(
+        key[0] == chat_id and now - replied_at < 90 * 60
+        for key, replied_at in _last_alexa_reply_at.items()
+    ):
+        state["next_send_at"] = now + 30 * 60
+        return False
+    context = "\n".join(f"{sender}: {body}" for sender, body in recent_messages)
+    prompt = (
+        "[You are Alexa in a Telegram group. Start one short, natural group message "
+        "based only on this recent conversation. This is an unsolicited contribution "
+        "after a lull, not a reply to one person. Do not mention monitoring or say "
+        "you were waiting. Do not tag anyone, do not repeat an earlier Alexa message, "
+        "and do not use a generic icebreaker. Keep it relevant, friendly, and concise "
+        "(one sentence, normally 3–20 words).]\n"
+        f"[Recent group conversation]\n{context}\n"
+        "[Write only the message Alexa should send to the group.]"
+    )
+    try:
+        history = deque(
+            (("user", f"{sender}: {body}") for sender, body in recent_messages),
+            maxlen=12,
+        )
+        answer = await _ask_ai(
+            prompt, history, smart_mode=False,
+            conversation_id=f"group:{chat_id}:proactive",
+        )
+        answer = _neutralize_religious_greeting(_repair_feminine_self_reference(answer or ""))
+        if not answer or answer.strip().casefold() == "__ignore__":
+            state["next_send_at"] = time.monotonic() + 30 * 60
+            return False
+        answer = answer[:240].strip()
+        await bot.send_message(chat_id=chat_id, text=html.escape(answer), parse_mode="HTML")
+        sent_at = time.monotonic()
+        state["sent_count"] = state.get("sent_count", 0) + 1
+        state["last_sent_at"] = sent_at
+        state["next_send_at"] = sent_at + random.uniform(
+            _GROUP_PROACTIVE_MIN_GAP_SECONDS,
+            6 * 60 * 60,
+        )
+        return True
+    except Exception as exc:
+        logger.info("Proactive group message skipped for chat_id=%s: %s", chat_id, type(exc).__name__)
+        state["next_send_at"] = time.monotonic() + 30 * 60
+        return False
+
+
+async def _run_proactive_group_scheduler() -> None:
+    """Check known active groups periodically; each group has its own daily cap."""
+    while True:
+        await asyncio.sleep(_GROUP_PROACTIVE_SCAN_SECONDS)
+        today = datetime.now(ZoneInfo("Asia/Karachi")).date().isoformat()
+        now = time.monotonic()
+        for chat_id, state in list(_group_proactive_states.items()):
+            if not _proactive_group_due(state, now, today):
+                continue
+            await _send_proactive_group_message(chat_id, state)
+
+
+def _ensure_proactive_group_scheduler(bot) -> None:
+    """Start the single in-process scheduler lazily after the first group update."""
+    global _group_proactive_task
+    if _group_proactive_task is None or _group_proactive_task.done():
+        _group_proactive_task = asyncio.create_task(_run_proactive_group_scheduler())
+    # Refresh the bot handle when polling reconnects or a new update arrives.
+    for state in _group_proactive_states.values():
+        state["bot"] = bot
 
 
 def _record_group_activity(message: Message) -> None:
@@ -589,6 +819,17 @@ def _record_group_activity(message: Message) -> None:
         return
     now = time.monotonic()
     chat_id = message.chat.id
+    state = _group_proactive_states.get(chat_id)
+    if state is None:
+        today = datetime.now(ZoneInfo("Asia/Karachi")).date().isoformat()
+        state = {
+            "bot": message.bot, "day": today, "sent_count": 0,
+            "daily_target": random.randint(3, 4), "last_sent_at": 0.0,
+            "next_send_at": now + random.uniform(60 * 60, 2 * 60 * 60),
+        }
+        _group_proactive_states[chat_id] = state
+    else:
+        state["bot"] = message.bot
     previous_activity = _group_last_activity_at.get(chat_id)
     _group_quiet_before_current[chat_id] = bool(
         previous_activity is not None
@@ -968,6 +1209,10 @@ async def is_alexa_trigger(message: Message) -> bool:
     # Keep slash commands available to their existing feature handlers in every chat.
     if text.startswith("/"):
         return False
+    # Admin abuse is deliberately not answered or escalated by Alexa.
+    if message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP} and _is_abusive_group_message(text):
+        if await _sender_is_group_admin(message):
+            return False
 
     # Private chat remains a direct one-to-one conversation.
     if message.chat.type == ChatType.PRIVATE:

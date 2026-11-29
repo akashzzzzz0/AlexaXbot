@@ -38,6 +38,10 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         ai_chat._group_last_activity_at.clear()
         ai_chat._group_quiet_before_current.clear()
         ai_chat._alexa_admin_cache.clear()
+        ai_chat._group_proactive_states.clear()
+        ai_chat._group_abuse_history.clear()
+        ai_chat._group_admin_alert_last.clear()
+        ai_chat._group_proactive_task = None
 
     def test_group_reengagement_context_only_appears_after_a_long_lull(self):
         message = _group_message("Aaj match ka kya scene hai?")
@@ -742,6 +746,93 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         self.assertEqual(len(history), 40)
         self.assertEqual(history[0], ("user", "user-4"))
         self.assertEqual(history[-1], ("model", "assistant-23"))
+
+
+
+    def test_group_abuse_detection_catches_common_roman_urdu_and_english_terms(self):
+        for text in ("ye chutiya hai", "madarchod", "what the fuck", "bkl"):
+            with self.subTest(text=text):
+                self.assertTrue(ai_chat._is_abusive_group_message(text))
+        for text in ("kya haal hai", "group ka scene acha hai", "class discussion"):
+            with self.subTest(text=text):
+                self.assertFalse(ai_chat._is_abusive_group_message(text))
+
+    def test_group_spam_detection_requires_repetition_or_a_rapid_burst(self):
+        self.assertFalse(ai_chat._is_group_spam_message("hello", ["hello", "how are you"]))
+        self.assertTrue(ai_chat._is_group_spam_message("same", ["same", "same", "same"]))
+        self.assertTrue(ai_chat._is_group_spam_message("five", ["one", "two", "three", "four", "five"]))
+
+    def test_proactive_group_daily_cap_resets_on_new_local_day(self):
+        state = {
+            "day": "2026-11-28",
+            "sent_count": 3,
+            "daily_target": 3,
+            "next_send_at": 0.0,
+            "last_sent_at": 0.0,
+        }
+        self.assertFalse(ai_chat._proactive_group_due(state, 20000.0, "2026-11-28"))
+        with patch("bot.handlers.ai_chat.random.randint", return_value=4):
+            self.assertTrue(ai_chat._proactive_group_due(state, 20000.0, "2026-11-29"))
+        self.assertEqual(state["sent_count"], 0)
+        self.assertEqual(state["daily_target"], 4)
+
+    def test_proactive_group_minimum_gap_prevents_back_to_back_initiations(self):
+        state = {
+            "day": "2026-11-29",
+            "sent_count": 1,
+            "daily_target": 4,
+            "next_send_at": 0.0,
+            "last_sent_at": 10000.0,
+        }
+        self.assertFalse(ai_chat._proactive_group_due(
+            state, 10000.0 + ai_chat._GROUP_PROACTIVE_MIN_GAP_SECONDS - 1, "2026-11-29"
+        ))
+        self.assertTrue(ai_chat._proactive_group_due(
+            state, 10000.0 + ai_chat._GROUP_PROACTIVE_MIN_GAP_SECONDS, "2026-11-29"
+        ))
+
+    def test_abusive_member_message_mentions_admin_once_and_respects_cooldown(self):
+        async def scenario():
+            message = _group_message("ye chutiya hai")
+            message.bot.get_chat_member = AsyncMock(return_value=SimpleNamespace(status="member"))
+            message.bot.get_chat_administrators = AsyncMock(return_value=[
+                SimpleNamespace(user=SimpleNamespace(id=888, first_name="GroupAdmin"))
+            ])
+            message.bot.send_message = AsyncMock()
+            with patch("bot.handlers.ai_chat.time.monotonic", return_value=5000.0):
+                await ai_chat._maybe_alert_group_admins(message)
+            message.bot.send_message.assert_awaited_once()
+            alert = message.bot.send_message.await_args.kwargs["text"]
+            self.assertIn("tg://user?id=888", alert)
+            self.assertIn("tg://user?id=12345", alert)
+            self.assertIn("abusive language", alert)
+            with patch("bot.handlers.ai_chat.time.monotonic", return_value=5001.0):
+                await ai_chat._maybe_alert_group_admins(message)
+            message.bot.send_message.assert_awaited_once()
+        asyncio.run(scenario())
+
+    def test_admin_abusive_message_is_ignored_without_alert(self):
+        async def scenario():
+            message = _group_message("madarchod")
+            message.bot.get_chat_member = AsyncMock(
+                return_value=SimpleNamespace(status="administrator")
+            )
+            message.bot.get_chat_administrators = AsyncMock()
+            message.bot.send_message = AsyncMock()
+            await ai_chat._maybe_alert_group_admins(message)
+            message.bot.get_chat_administrators.assert_not_awaited()
+            message.bot.send_message.assert_not_awaited()
+        asyncio.run(scenario())
+
+
+    def test_admin_abusive_message_does_not_trigger_alexa_chat(self):
+        async def scenario():
+            message = _group_message("madarchod")
+            message.bot.get_chat_member = AsyncMock(
+                return_value=SimpleNamespace(status="administrator")
+            )
+            self.assertFalse(await ai_chat.is_alexa_trigger(message))
+        asyncio.run(scenario())
 
 
 if __name__ == "__main__":
