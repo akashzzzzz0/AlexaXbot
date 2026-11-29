@@ -748,9 +748,6 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         self.assertEqual(history[-1], ("model", "assistant-23"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
     def test_group_abuse_detection_catches_common_roman_urdu_and_english_terms(self):
         for text in ("ye chutiya hai", "madarchod", "what the fuck", "bkl"):
@@ -836,3 +833,7 @@ if __name__ == "__main__":
             )
             self.assertFalse(await ai_chat.is_alexa_trigger(message))
         asyncio.run(scenario())
+
+
+if __name__ == "__main__":
+    unittest.main()
