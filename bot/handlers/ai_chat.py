@@ -636,7 +636,8 @@ def _proactive_group_due(state: dict, now: float, today: str) -> bool:
         return False
     if now < state.get("next_send_at", now):
         return False
-    if now - state.get("last_sent_at", 0.0) < _GROUP_PROACTIVE_MIN_GAP_SECONDS:
+    last_sent_at = state.get("last_sent_at", 0.0)
+    if last_sent_at and now - last_sent_at < _GROUP_PROACTIVE_MIN_GAP_SECONDS:
         return False
     return True
 
@@ -810,7 +811,7 @@ def _record_group_activity(message: Message) -> None:
         state = {
             "bot": message.bot, "day": today, "sent_count": 0,
             "daily_target": random.randint(3, 4), "last_sent_at": 0.0,
-            "next_send_at": now + random.uniform(2 * 60 * 60, 4 * 60 * 60),
+            "next_send_at": now + random.uniform(60 * 60, 2 * 60 * 60),
         }
         _group_proactive_states[chat_id] = state
     else:
