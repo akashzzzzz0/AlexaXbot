@@ -1115,8 +1115,8 @@ def _should_smart_reply(message: Message, text: str, *, history=None, allow_acti
     # Alexa can still contribute occasionally without dominating the chat.
     active_group = _group_conversation_is_active(message.chat.id)
     if active_group and not re.search(
-        r"[?？]|\\b(?:kya|kaun|kon|who|what|where|when|why|how|anyone|"
-        r"anybody|koi\\s+(?:jaanta|bata|know)|does\\s+anyone)\\b",
+        r"[?？]|\b(?:kya|kaun|kon|who|what|where|when|why|how|anyone|"
+        r"anybody|koi\s+(?:jaanta|bata|know)|does\s+anyone)\b",
         text,
         re.IGNORECASE,
     ):
