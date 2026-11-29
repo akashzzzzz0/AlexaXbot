@@ -1114,12 +1114,33 @@ def _should_smart_reply(message: Message, text: str, *, history=None, allow_acti
     # statements. Allow a rare reply only to a clear group-wide question so
     # Alexa can still contribute occasionally without dominating the chat.
     active_group = _group_conversation_is_active(message.chat.id)
-    if active_group and not re.search(
-        r"[?？]|\b(?:kya|kaun|kon|who|what|where|when|why|how|anyone|"
-        r"anybody|koi\s+(?:jaanta|bata|know)|does\s+anyone)\b",
+    # During active member-to-member chat, Alexa may occasionally join
+    # several kinds of broadly relevant conversation, not just questions:
+    # light jokes, reactions, shared interests, recommendations and plans.
+    # Avoid treating every ordinary statement as an invitation.
+    group_invitation = re.search(
+        r"[?？]|\b(?:"
+        r"kya|kaun|kon|who|what|where|when|why|how|anyone|anybody|"
+        r"koi\s+(?:jaanta|bata|know)|does\s+anyone|"
+        r"joke| मजाक|mazaak|mazak|funny|haha|lol|lmao|"
+        r"music|song|songs|gaana|movie|movies|film|series|anime|"
+        r"game|gaming|football|cricket|sports|match|"
+        r"food|khana|pizza|chai|coffee|restaurant|"
+        r"weekend|plan|plans|trip|travel|outing|"
+        r"recommend|suggestion|suggest|idea|ideas|"
+        r"opinion|thoughts|favourite|favorite|"
+        r"congrats|congratulations|birthday|celebrate|"
+        r"mood|bored|excited|"
+        r"relatable|same here|literally|"
+        r"rate this|choose one|pick one|"
+        r"what if|imagine|"
+        r"yaar suno|suno zara|ek baat|"
+        r"😂|🤣|😅|😄|😆|🙃"
+        r")\b",
         text,
         re.IGNORECASE,
-    ):
+    )
+    if active_group and not group_invitation:
         return False
 
     now = time.monotonic()
@@ -1130,9 +1151,9 @@ def _should_smart_reply(message: Message, text: str, *, history=None, allow_acti
     last_user_reply = _smart_reply_user_last_check.get(user_key)
     if last_user_reply is not None and now - last_user_reply < _SMART_REPLY_USER_COOLDOWN_SECONDS:
         return False
-    # Quiet groups retain the agreed 70/30 selection. During active
-    # member-to-member chat, a group-wide question gets only a 12% chance.
-    chance = 0.12 if active_group else _SMART_REPLY_CHANCE
+    # Quiet groups retain the agreed 70/30 selection. In active chats,
+    # keep interruptions occasional (18%) even for broader conversation hooks.
+    chance = 0.18 if active_group else _SMART_REPLY_CHANCE
     return random.random() < chance
 
 def _incoming_message_text(message: Message) -> str:
