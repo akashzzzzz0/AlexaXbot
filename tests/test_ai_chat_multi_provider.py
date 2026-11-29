@@ -108,22 +108,23 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
                 item.stop()
 
 
-    async def test_cooldowned_primary_group_falls_through_to_reserve_group(self):
+    async def test_previous_cooldown_state_never_skips_configured_providers(self):
         mocks = self._mocks()
-        mocks["zai"].side_effect = None
-        mocks["zai"].return_value = "Reserve reply"
         patches = self._configure_ten(mocks)
         try:
-            future = __import__("time").monotonic() + 300
-            for name in ("cloudflare", "gemini", "groq_key_1", "openai", "ollama"):
+            future = __import__("time").monotonic() + 86400
+            configured = ("cloudflare", "gemini", "groq_key_1", "openai", "ollama",
+                          "zai", "openrouter", "huggingface", "sambanova", "together")
+            for name in configured:
                 ai._provider_retry_after[name] = future
 
-            answer = await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
+            for _ in range(2):
+                with self.assertRaises(ai.AIProvidersUnavailable):
+                    await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
 
-            self.assertEqual(answer, "Reserve reply")
-            for name in ("cloudflare", "gemini", "groq", "openai", "ollama"):
-                mocks[name].assert_not_awaited()
-            mocks["zai"].assert_awaited_once()
+            for name in ("cloudflare", "gemini", "groq", "openai", "ollama",
+                         "zai", "openrouter", "huggingface", "sambanova", "together"):
+                self.assertEqual(mocks[name].await_count, 2, name)
         finally:
             for item in reversed(patches):
                 item.stop()
