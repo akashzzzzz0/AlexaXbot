@@ -42,7 +42,7 @@ jobs:
           assert {"shop_catalog_handler", "shop_purchase_handler", "shop_equip_handler", "shop_unequip_handler"} <= functions
           for route in ("/shop", "/shop/api/catalog", "/shop/api/purchase", "/shop/api/equip", "/shop/api/unequip"):
               assert route in api, f"Missing route: {route}"
-          assert "inventory" in page and "My Inventory" in page
+          assert "inventory" in page and "category==='inventory'" in page, "Inventory tab must be wired to its category view"
           assert "categoryOrder=['avatars','pets','frames','backgrounds','effects','badges','titles']" in page, "Shop must render each category as its own section in the requested order"
           assert "function cardMarkup(x)" in page and "class=" + '"shop-category"' in page, "Shop category sections and individual cards must render"
           assert "SHOP COULD NOT LOAD" in page and "Loading shop inventory…" in page, "Loading failures must show a clear state instead of leaving a stuck loader"
