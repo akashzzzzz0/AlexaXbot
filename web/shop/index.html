@@ -301,7 +301,8 @@ async function mountPetPreviews(){
 
 function setHero(x){selected=x;document.querySelectorAll('#heroPet .pet3d').forEach(el=>el._stopPet3D?.());$('heroPet').innerHTML=iconFor(x);$('heroPet').className='pet '+(x.category==='pets'?petMotion(x.code):'');if(x.category==='pets')mountPetPreviews(true);$('heroName').textContent=x.name;$('heroCategory').textContent=x.category.toUpperCase()+' PREVIEW';$('heroPrice').textContent=money(x.price);$('heroDesc').textContent=x.description;$('heroBuy').textContent=x.owned?(x.equipped?'✓ EQUIPPED':'EQUIP ITEM'):'BUY FOR '+money(x.price);$('heroBuy').disabled=false}
 function renderTabs(){$('tabs').innerHTML=cats.map(([id,label])=>'<button class="tab '+(id===category?'active':'')+'" data-cat="'+id+'">'+label+'</button>').join('');document.querySelectorAll('[data-cat]').forEach(b=>b.onclick=()=>{category=b.dataset.cat;render()})}
-const categoryOrder=['avatars','pets','frames','backgrounds','effects','emotes','badges','titles'];
+const categoryOrder=['avatars','pets','frames','backgrounds','effects','badges','titles'];
+const extraCategoryOrder=['emotes'];
 const categoryNames={avatars:'AVATARS',pets:'PETS',frames:'FRAMES',backgrounds:'BACKGROUNDS',effects:'PROFILE EFFECTS',emotes:'EMOTES',badges:'BADGES',titles:'TITLES'};
 function cardMarkup(x){return '<article class="item" data-event="'+String(x.code||'').startsWith('event_')+'"><div class="art"><span class="emoji">'+iconFor(x)+'</span></div><h4>'+esc(x.name)+'</h4><p>'+esc(x.description)+'</p><div class="item-bottom"><span class="item-price">'+money(x.price)+'</span><button class="small '+(x.owned?'owned':'')+'" data-item="'+x.id+'">'+(x.equipped?'Unequip':x.owned?'Equip':'Buy')+'</button></div></article>'}
 function render(){
@@ -311,7 +312,7 @@ function render(){
  $('eventRewardCount').textContent=eventItems.length+' REWARDS';
  let groups=[];
  if(category==='all'||category==='inventory'){
-  groups=categoryOrder.map(id=>({id,label:category==='inventory'?'MY '+categoryNames[id]:categoryNames[id],items:items.filter(x=>x.category===id&&(category!=='inventory'||x.owned))})).filter(g=>g.items.length);
+  groups=categoryOrder.concat(extraCategoryOrder).map(id=>({id,label:category==='inventory'?'MY '+categoryNames[id]:categoryNames[id],items:items.filter(x=>x.category===id&&(category!=='inventory'||x.owned))})).filter(g=>g.items.length);
  }else if(category==='events'){
   groups=[{id:'events',label:'ROYAL ASCENSION • EVENT REWARDS',items:eventItems}].filter(g=>g.items.length);
  }else{
