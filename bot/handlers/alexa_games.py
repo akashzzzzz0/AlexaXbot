@@ -378,12 +378,13 @@ async def task(message: Message, _: callable, **kwargs):
 @router.message(Command("items"))
 async def items(message: Message, db_session: AsyncSession, db_user, **kwargs):
     rows = (await db_session.execute(select(UserShopItem, ShopItem).join(ShopItem, ShopItem.id == UserShopItem.item_id).where(UserShopItem.user_id == db_user.id).order_by(UserShopItem.purchased_at.desc()).limit(30))).all()
-    text = "🎒 <b>Your Items</b>\\n\\n" + ("\\n".join(
+    text = "🎒 <b>Your Items</b>\n\n" + ("\n".join(
         f"{'✅ ' if owned.is_equipped else ''}{item.icon or '🎁'} {escape(item.name_key)} × {owned.quantity}"
         for owned,item in rows
     ) if rows else "You have no items yet. Open /menu → Economy → Shop to buy items.")
-    text += "\\n\\nUse <code>/equip item_code</code> to display a cosmetic on /profile."
+    text += "\n\nUse <code>/equip item_code</code> to display a cosmetic on /profile."
     await message.reply(text, parse_mode="HTML")
+
 
 @router.message(Command("equip"))
 async def equip_shop_item(message: Message, db_session: AsyncSession, db_user, **kwargs):
@@ -391,7 +392,7 @@ async def equip_shop_item(message: Message, db_session: AsyncSession, db_user, *
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2:
         await message.reply(
-            "Usage: /equip item_code\\nExample: /equip neon_frame\\n"
+            "Usage: /equip item_code\nExample: /equip neon_frame\n"
             "Use /items to see your collection."
         )
         return
