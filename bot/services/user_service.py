@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, update
 from sqlalchemy.exc import IntegrityError
 from bot.database.models import User, Wallet, Economy, Reputation, DuelStats, GameStats
+from bot.config import settings
 import structlog
 
 logger = structlog.get_logger()
@@ -12,7 +13,7 @@ logger = structlog.get_logger()
 async def get_or_create_wallet(session: AsyncSession, user_id: int) -> Wallet:
     wallet = await session.scalar(select(Wallet).where(Wallet.user_id == user_id))
     if not wallet:
-        candidate = Wallet(user_id=user_id, balance=0, bank_balance=0)
+        candidate = Wallet(user_id=user_id, balance=settings.STARTING_BALANCE, bank_balance=0, total_earned=settings.STARTING_BALANCE)
         try:
             async with session.begin_nested():
                 session.add(candidate)
