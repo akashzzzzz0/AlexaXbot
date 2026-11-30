@@ -74,7 +74,7 @@ async def cmd_daily(message: Message, _: callable, db_session: AsyncSession, db_
 async def cmd_weekly(message: Message, _: callable, db_session: AsyncSession, db_user, **kwargs):
     success, amount, next_claim = await claim_weekly_reward(db_session, db_user.id)
     if success:
-        await message.reply(_('weekly_reward').format(amount=amount))
+        await message.reply(_('weekly_reward').format(amount=format_gbp(amount)))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         await message.reply(_('reward_cooldown').format(type='weekly', time=time_str))
@@ -134,7 +134,7 @@ async def process_withdraw(message: Message, _: callable, db_session: AsyncSessi
         return
     success, bal, bank = await withdraw_from_bank(db_session, db_user.id, amount)
     if success:
-        await message.reply(_('withdraw_success').format(amount=format_number(amount)))
+        await message.reply(_('withdraw_success').format(amount=format_gbp(amount)))
     else:
         wallet = await get_or_create_wallet(db_session, db_user.id)
         await message.reply(_('insufficient_funds').format(balance=format_gbp(wallet.bank_balance or 0)))
@@ -152,7 +152,7 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
         if len(parts) < 2:
             return
         try:
-            amount = int(parts[1])
+            amount = parse_gbp_amount(parts[1])
         except (TypeError, ValueError):
             return
         if amount <= 0 or replied.from_user.id == message.from_user.id:
@@ -273,9 +273,9 @@ async def eco_wallet(callback: CallbackQuery, _: callable, db_session: AsyncSess
     wallet = await get_or_create_wallet(db_session, db_user.id)
     text = (
         _('wallet_title') + '\n\n'
-        + _('balance').format(amount=format_number(balance)) + '\n'
-        + _('bank').format(amount=format_number(bank)) + '\n'
-        + _('total_earned').format(amount=format_number(wallet.total_earned or 0))
+        + _('balance').format(amount=format_gbp(balance)) + '\n'
+        + _('bank').format(amount=format_gbp(bank)) + '\n'
+        + _('total_earned').format(amount=format_gbp(wallet.total_earned or 0))
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=wallet_kb(_))
     await callback.answer()
@@ -364,13 +364,13 @@ async def eco_referral(callback: CallbackQuery, _: callable, db_session: AsyncSe
 async def transfer_confirm_callback(callback: CallbackQuery, db_session: AsyncSession, db_user, **kwargs):
     try:
         _, _, target_raw, amount_raw = callback.data.split(":", 3)
-        target_id = int(target_raw); amount = int(amount_raw)
+        target_id = int(target_raw); amount = parse_gbp_amount(amount_raw)
     except (ValueError, TypeError):
         await callback.answer("Invalid transfer request.", show_alert=True); return
     if not db_user or amount <= 0 or target_id == db_user.id:
         await callback.answer("Invalid transfer.", show_alert=True); return
     success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target_id, amount)
-    await callback.answer("Transfer completed." if success else f"Not enough £. Balance: £{sender_balance}", show_alert=True)
+    await callback.answer("Transfer completed." if success else f"Not enough £. Balance: {format_gbp(sender_balance)}", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
 
 
@@ -535,7 +535,7 @@ async def shop_category(callback: CallbackQuery, _: callable, db_session: AsyncS
     for item in items:
         label = f"{item.icon or '🎁'} {item.name_key} — {format_gbp(item.price)}"
         builder.button(text=f"Buy · {format_gbp(item.price)}", callback_data=f"shop:buy:{item.id}")
-        lines.append(f"• <b>{item.name_key}</b> — £{item.price}\n  {item.description_key or ''}")
+        lines.append(f"• <b>{item.name_key}</b> — {format_gbp(item.price)}\n  {item.description_key or ''}")
     builder.button(text="◀️ Shop", callback_data="eco:shop")
     builder.adjust(*([1] * (len(items) + 1)))
     await callback.message.edit_text("\n\n".join(lines), parse_mode="HTML", reply_markup=builder.as_markup())
@@ -576,7 +576,7 @@ async def shop_buy(callback: CallbackQuery, _: callable, db_session: AsyncSessio
     if not ok:
         await db_session.delete(owned)
         await db_session.flush()
-        await callback.answer(f"Not enough £. Balance: £{balance}", show_alert=True)
+        await callback.answer(f"Not enough £. Balance: {format_gbp(balance)}", show_alert=True)
         return
     await callback.answer(f"Purchased {item.name_key} for £{item.price}!", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
