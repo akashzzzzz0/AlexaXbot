@@ -38,7 +38,6 @@ async def lb_richest(callback: CallbackQuery, _: callable, db_session: AsyncSess
     for i, (user, wallet) in enumerate(top, 1):
         total = (wallet.balance or 0) + (wallet.bank_balance or 0)
         medal = medals[i-1] if i <= 3 else f"{i}."
-        coin = _('coin_unit')
         lines_out.append(f'{medal} {safe_username(user)} — £{format_number(total)}')
     text = _("lb_richest_title") + "\n\n" + ("\n".join(lines_out) if lines_out else _("no_data"))
     await callback.message.edit_text(text, parse_mode="HTML")
