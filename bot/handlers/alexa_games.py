@@ -274,7 +274,7 @@ async def leaders(message: Message, db_session: AsyncSession, **kwargs):
         if i in medal_ids:
             fallback = {1: "🥇", 2: "🥈", 3: "🥉"}[i]
             position = f'<tg-emoji emoji-id="{medal_ids[i]}">{fallback}</tg-emoji>'
-            entries.append(f'{position} ㅤ{name}' + (' <tg-emoji emoji-id="6093786598422353987">👑</tg-emoji>' if i == 1 else '') + f' _ {{amount} {coin}')
+            entries.append(f'{position} ㅤ{name}' + (' <tg-emoji emoji-id="6093786598422353987">👑</tg-emoji>' if i == 1 else '') + f' _ {amount} {coin}')
         else:
             entries.append(f'{i:02d}. ㅤ{name} _ {{amount} {coin}')
 
