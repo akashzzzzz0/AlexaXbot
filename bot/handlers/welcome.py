@@ -922,9 +922,26 @@ async def bio_unmute_after_profile_fix(callback: CallbackQuery, db_session: Asyn
     if not callback.message or callback.message.chat.id != group_id:
         await callback.answer("This button belongs to a different group.", show_alert=True)
         return
-    if callback.from_user.id != user_id:
-        await callback.answer("Only the muted member can use this unmute button.", show_alert=True)
-        return
+    # The muted member may self-unmute after removing the offending links.
+    # A verified group admin may use the same button to unmute immediately.
+    is_admin = callback.from_user.id == user_id
+    if not is_admin:
+        try:
+            actor = await callback.bot.get_chat_member(group_id, callback.from_user.id)
+            is_admin = getattr(actor, "status", None) in {"creator", "administrator"}
+        except Exception as exc:
+            logger.warning(
+                "Could not verify Bio+Channel Unmute button actor",
+                chat_id=group_id,
+                actor_id=callback.from_user.id,
+                error=str(exc),
+            )
+            await callback.answer("Could not verify your group admin status.", show_alert=True)
+            return
+        if not is_admin:
+            await callback.answer("Only the muted member or a group admin can use this unmute button.", show_alert=True)
+            return
+    is_self_unmute = callback.from_user.id == user_id
 
     member = await db_session.scalar(
         select(GroupMember).where(
@@ -956,20 +973,21 @@ async def bio_unmute_after_profile_fix(callback: CallbackQuery, db_session: Asyn
         await callback.answer("This mute was not caused by Bio Link Protection.", show_alert=True)
         return
 
-    # Self-unmute must always require a clean profile, even for whitelisted
-    # members. Whitelisting affects enforcement, not this verification button.
-    try:
-        evidence, profile_available = await _channelguard_profile_links(callback.bot, user_id, force_refresh=True)
-        if not profile_available:
-            await callback.answer("Telegram did not expose your bio/connected-channel details for verification. Try again later.", show_alert=True)
+    # Only the member's self-unmute requires profile cleanup. A verified admin
+    # can use this same button to override the mute immediately.
+    if is_self_unmute:
+        try:
+            evidence, profile_available = await _channelguard_profile_links(callback.bot, user_id, force_refresh=True)
+            if not profile_available:
+                await callback.answer("Telegram did not expose your bio/connected-channel details for verification. Try again later.", show_alert=True)
+                return
+            if evidence:
+                await callback.answer("A link is still in your bio or connected channel. Remove it first, then press Unmute again.", show_alert=True)
+                return
+        except Exception as exc:
+            logger.warning("Could not verify profile before ChannelGuard unmute", chat_id=group_id, user_id=user_id, error=str(exc))
+            await callback.answer("Could not verify your profile right now. Please try again later.", show_alert=True)
             return
-        if evidence:
-            await callback.answer("A link is still in your bio or connected channel. Remove it first, then press Unmute again.", show_alert=True)
-            return
-    except Exception as exc:
-        logger.warning("Could not verify profile before ChannelGuard unmute", chat_id=group_id, user_id=user_id, error=str(exc))
-        await callback.answer("Could not verify your profile right now. Please try again later.", show_alert=True)
-        return
 
     ok = await unmute_user(callback.bot, db_session, group_id, user_id, callback.bot.id)
     if not ok:
