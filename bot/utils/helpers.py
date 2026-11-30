@@ -134,3 +134,30 @@ def safe_username(user) -> str:
     if user.last_name:
         name += f" {user.last_name}"
     return name.strip() or f"User#{user.id}"
+
+
+PENCE_PER_POUND = 100
+
+
+def format_gbp(amount: int) -> str:
+    """Format stored minor units as virtual pounds (100 pence = £1)."""
+    value = int(amount or 0)
+    sign = "-" if value < 0 else ""
+    value = abs(value)
+    return f"{sign}£{value // PENCE_PER_POUND:,}.{value % PENCE_PER_POUND:02d}"
+
+
+def parse_gbp_amount(value: str) -> int:
+    """Parse a user-entered pound amount into integer pence without float math."""
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        amount = Decimal(str(value).strip().replace(",", ""))
+    except (InvalidOperation, ValueError):
+        raise ValueError("Invalid pound amount")
+    if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -2:
+        raise ValueError("Amount must be positive with at most two decimal places")
+    pence = amount * PENCE_PER_POUND
+    if pence != pence.to_integral_value():
+        raise ValueError("Amount must be representable in pence")
+    return int(pence)
