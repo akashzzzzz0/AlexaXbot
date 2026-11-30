@@ -370,7 +370,7 @@ async def transfer_confirm_callback(callback: CallbackQuery, db_session: AsyncSe
     if not db_user or amount <= 0 or target_id == db_user.id:
         await callback.answer("Invalid transfer.", show_alert=True); return
     success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target_id, amount)
-    await callback.answer("Transfer completed." if success else f"Not enough £. Balance: {sender_balance}", show_alert=True)
+    await callback.answer("Transfer completed." if success else f"Not enough £. Balance: £{sender_balance}", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
 
 
@@ -576,7 +576,7 @@ async def shop_buy(callback: CallbackQuery, _: callable, db_session: AsyncSessio
     if not ok:
         await db_session.delete(owned)
         await db_session.flush()
-        await callback.answer(f"Not enough £. Balance: {balance}", show_alert=True)
+        await callback.answer(f"Not enough £. Balance: £{balance}", show_alert=True)
         return
     await callback.answer(f"Purchased {item.name_key} for £{item.price}!", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
