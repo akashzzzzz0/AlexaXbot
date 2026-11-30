@@ -126,8 +126,8 @@ async def cmd_withdraw(message: Message, _: callable, state: FSMContext, **kwarg
 @router.message(EconomyStates.waiting_withdraw, F.text & ~F.text.startswith('/'))
 async def process_withdraw(message: Message, _: callable, db_session: AsyncSession, db_user, state: FSMContext, **kwargs):
     try:
-        amount = int(message.text.strip())
-        if amount <= 0:
+        amount = parse_money(message.text)
+        if amount is None:
             raise ValueError
     except ValueError:
         await message.reply(_('invalid_amount'))
@@ -304,7 +304,7 @@ async def eco_daily(callback: CallbackQuery, _: callable, db_session: AsyncSessi
         return
     success, amount, next_claim = await claim_daily_reward(db_session, db_user.id)
     if success:
-        text = _('daily_reward').format(amount=amount)
+        text = _('daily_reward').format(amount=format_money(amount))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         text = _('reward_cooldown').format(type='daily', time=time_str)
@@ -319,7 +319,7 @@ async def eco_weekly(callback: CallbackQuery, _: callable, db_session: AsyncSess
         return
     success, amount, next_claim = await claim_weekly_reward(db_session, db_user.id)
     if success:
-        text = _('weekly_reward').format(amount=amount)
+        text = _('weekly_reward').format(amount=format_money(amount))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         text = _('reward_cooldown').format(type='weekly', time=time_str)
@@ -334,7 +334,7 @@ async def eco_monthly(callback: CallbackQuery, _: callable, db_session: AsyncSes
         return
     success, amount, next_claim = await claim_monthly_reward(db_session, db_user.id)
     if success:
-        text = _('monthly_reward').format(amount=amount)
+        text = _('monthly_reward').format(amount=format_money(amount))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         text = _('reward_cooldown').format(type='monthly', time=time_str)
