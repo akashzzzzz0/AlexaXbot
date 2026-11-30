@@ -1,0 +1,37 @@
+name: ChannelGuard connected-channel regression tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "requirements.txt"
+      - "bot/handlers/welcome.py"
+      - "tests/test_channelguard_profile_links.py"
+      - ".github/workflows/channelguard-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "requirements.txt"
+      - "bot/handlers/welcome.py"
+      - "tests/test_channelguard_profile_links.py"
+      - ".github/workflows/channelguard-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  channelguard-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run ChannelGuard profile and connected-channel tests
+        run: python -m unittest discover -s tests -p 'test_channelguard_profile_links.py' -v
+      - name: Compile bot modules
+        run: python -m compileall -q bot
