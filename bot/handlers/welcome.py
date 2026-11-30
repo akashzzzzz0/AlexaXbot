@@ -342,35 +342,13 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
     return "warned", count, warning.id
 
 
-_channelguard_duplicate_notice_cache = {}
-
-
-def _channelguard_should_send_notice(group_id: int, user_id: int, state: str) -> bool:
-    """Rate-limit repeat reminders without hiding the first warning."""
-    if state != "duplicate":
-        return True
-    key = (group_id, user_id)
-    now = datetime.now(timezone.utc)
-    previous = _channelguard_duplicate_notice_cache.get(key)
-    if previous and (now - previous) < timedelta(minutes=10):
-        return False
-    _channelguard_duplicate_notice_cache[key] = now
-    # Keep this in-memory guard bounded in long-running group bots.
-    if len(_channelguard_duplicate_notice_cache) > 5000:
-        cutoff = now - timedelta(hours=1)
-        for old_key, old_time in list(_channelguard_duplicate_notice_cache.items()):
-            if old_time < cutoff:
-                _channelguard_duplicate_notice_cache.pop(old_key, None)
-    return True
-
-
-def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: str, count: int, warning_id=None):
+def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: str, count: int, warning_id=None, reason_text=None):
     user_link = mention_user(user_id, display_name or f"User {user_id}")
     if state == "duplicate":
         return (
             f"⚠️ <b>Bio+Channel Analyser Reminder</b>\n\n"
             f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
-            "❌ <b>Reason:</b> A non-ALEXA link is still present in the bio or connected channel.\n"
+            f"❌ <b>Reason:</b> {reason_text or 'A non-ALEXA link is still present in the bio or connected channel.'}\n"
             f"⚠️ <b>Warnings:</b> {min(count, 3)}/3 (already counted; no extra warning added)\n\n"
             "<b>Action:</b> Remove the link from the bio or connected channel.",
             None,
@@ -380,7 +358,7 @@ def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: 
         return (
             f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\n\n"
             f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
-            "❌ <b>Reason:</b> URL found in bio or connected channel\n"
+            f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\n"
             f"⚠️ <b>Warning:</b> {min(count, 3)}/3\n\n"
             "<b>Notice:</b> Please remove any links from your bio.",
             _bio_warning_card_keyboard(group_id, user_id, warning_id) if warning_id else None,
@@ -427,10 +405,22 @@ async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: 
     state, count, warning_id = await _channelguard_warn_and_mute(
         bot, db_session, group_id, user, display_name
     )
+    evidence_types = {kind for kind, _value in evidence}
+    has_bio_link = "bio" in evidence_types
+    has_channel_link = any(kind.startswith("connected_channel_") for kind in evidence_types)
+    if has_bio_link and has_channel_link:
+        reason_text = "Non-ALEXA link detected in both the member bio and connected personal channel."
+    elif has_bio_link:
+        reason_text = "Non-ALEXA link detected in the member bio."
+    elif has_channel_link:
+        reason_text = "Non-ALEXA link detected in the connected personal channel."
+    else:
+        reason_text = "A non-ALEXA link is still present in the member profile."
+
     notice, markup = _channelguard_notice(
-        group_id, user.id, display_name, state, count, warning_id
+        group_id, user.id, display_name, state, count, warning_id, reason_text
     )
-    if notice and _channelguard_should_send_notice(group_id, user.id, state):
+    if notice:
         try:
             await bot.send_message(
                 group_id, notice, parse_mode="HTML", reply_markup=markup
