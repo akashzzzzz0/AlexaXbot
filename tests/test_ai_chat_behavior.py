@@ -201,6 +201,14 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             ai_chat._repair_feminine_self_reference("Main samajh gaya."),
             "Main samajh gayi.",
         )
+        self.assertEqual(
+            ai_chat._repair_feminine_self_reference("Haan, haan abhi kar deta hu."),
+            "Haan, haan abhi kar deti hoon.",
+        )
+        self.assertEqual(
+            ai_chat._repair_feminine_self_reference("Main tumhe bata dunga."),
+            "Main tumhe bata dungi.",
+        )
 
     def test_smart_reply_allows_about_seventy_percent_of_untagged_messages(self):
         self.assertEqual(ai_chat._SMART_REPLY_CHANCE, 0.70)
@@ -667,6 +675,10 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("CRITICAL SELF-GENDER RULE", system)
         self.assertIn("NEVER use masculine self-forms", system)
         self.assertIn("de deta hoon", system)
+        self.assertIn("AUTHORITATIVE CANON, NEVER OVERRIDE", system)
+        self.assertIn("prior model-generated claims are not verified user facts", system)
+        self.assertIn("father = Rajiv", system)
+        self.assertIn("mother = Naina", system)
         self.assertIn("Never dodge a direct factual question", system)
         self.assertNotIn("do not confirm or deny", system)
         self.assertIn("RELIGIOUS NEUTRALITY", system)
