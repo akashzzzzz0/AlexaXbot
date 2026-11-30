@@ -42,6 +42,28 @@ class AnimatedProfileCardTests(unittest.TestCase):
         with Image.open(BytesIO(payload)) as image:
             self.assertEqual(image.n_frames, FRAME_COUNT)
 
+    def test_renderer_accepts_equipped_shop_cosmetics(self):
+        payload = render_animated_profile_card(
+            name="Gold Player",
+            tier="GOLD",
+            balance="£99.00",
+            level=20,
+            kills=100,
+            deaths=4,
+            rank=1,
+            equipped_items=[
+                {"category": "frames", "code": "neon_frame", "name": "Neon Frame"},
+                {"category": "pets", "code": "golden_lion", "name": "Golden Lion"},
+                {"category": "badges", "code": "star_badge", "name": "Star Badge"},
+                {"category": "titles", "code": "veteran_title", "name": "Veteran"},
+                {"category": "backgrounds", "code": "royal_gold", "name": "Royal Gold"},
+                {"category": "effects", "code": "gold_aura", "name": "Gold Aura"},
+            ],
+        )
+        with Image.open(BytesIO(payload)) as image:
+            self.assertEqual(image.format, "GIF")
+            self.assertEqual(image.n_frames, FRAME_COUNT)
+
 
 if __name__ == "__main__":
     unittest.main()
