@@ -258,7 +258,7 @@ async def cmd_transactions(message: Message, _: callable, db_session: AsyncSessi
     text = _('transactions_title') + '\n\n'
     for tx in txs:
         sign = '+' if tx.amount > 0 else ''
-        text += f'{sign}{format_number(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
+        text += f'{sign}£{format_number(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
     await message.reply(text, parse_mode='HTML')
 
 #
@@ -393,7 +393,7 @@ async def eco_transactions(callback: CallbackQuery, _: callable, db_session: Asy
         text = _('transactions_title') + '\n\n'
         for tx in txs:
             sign = '+' if tx.amount > 0 else ''
-            text += f'{sign}{format_number(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
+            text += f'{sign}£{format_number(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=nav_kb(_, "menu:economy", "eco:transactions"))
     await callback.answer()
 
@@ -534,7 +534,7 @@ async def shop_category(callback: CallbackQuery, _: callable, db_session: AsyncS
     lines = [f"🛍️ <b>{category.title()} Shop</b>"]
     for item in items:
         label = f"{item.icon or '🎁'} {item.name_key} — £{item.price}"
-        builder.button(text=f"Buy · {item.price} 🪙", callback_data=f"shop:buy:{item.id}")
+        builder.button(text=f"Buy · £{item.price}", callback_data=f"shop:buy:{item.id}")
         lines.append(f"• <b>{item.name_key}</b> — £{item.price}\n  {item.description_key or ''}")
     builder.button(text="◀️ Shop", callback_data="eco:shop")
     builder.adjust(*([1] * (len(items) + 1)))
