@@ -3,6 +3,7 @@ import importlib.util
 import sys
 import types
 import unittest
+from unittest.mock import AsyncMock, patch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -242,6 +243,118 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(available)
         self.assertEqual(evidence, [])
+
+    async def test_flagged_member_message_is_deleted_and_warned(self):
+        bot = FakeBot({})
+        bot.sent_messages = []
+
+        async def send_message(chat_id, text, **kwargs):
+            bot.sent_messages.append((chat_id, text, kwargs))
+
+        bot.send_message = send_message
+
+        class FakeMessage:
+            chat = SimpleNamespace(id=-100123)
+            message_id = 55
+            deleted = False
+
+            async def delete(self):
+                self.deleted = True
+
+        message = FakeMessage()
+        user = SimpleNamespace(id=107, full_name="Test Member", first_name="Test")
+
+        with patch.object(
+            _welcome, "_channelguard_profile_links",
+            new=AsyncMock(return_value=([("bio", "https://example.com")], True)),
+        ), patch.object(
+            _welcome, "_channelguard_warn_and_mute",
+            new=AsyncMock(return_value=("warned", 1, 77)),
+        ), patch.object(
+            _welcome, "_channelguard_notice",
+            return_value=("Warning issued", None),
+        ):
+            flagged = await _welcome._channelguard_enforce_message(
+                bot, object(), message, -100123, user, "Test Member"
+            )
+
+        self.assertTrue(flagged)
+        self.assertTrue(message.deleted)
+        self.assertEqual(len(bot.sent_messages), 1)
+        self.assertEqual(bot.sent_messages[0][0], -100123)
+
+    async def test_flagged_message_is_deleted_even_when_warning_is_rate_limited(self):
+        bot = FakeBot({})
+        bot.sent_messages = []
+
+        async def send_message(chat_id, text, **kwargs):
+            bot.sent_messages.append((chat_id, text, kwargs))
+
+        bot.send_message = send_message
+
+        class FakeMessage:
+            chat = SimpleNamespace(id=-100124)
+            message_id = 56
+            deleted = False
+
+            async def delete(self):
+                self.deleted = True
+
+        message = FakeMessage()
+        user = SimpleNamespace(id=108, full_name="Repeat Member", first_name="Repeat")
+
+        with patch.object(
+            _welcome, "_channelguard_profile_links",
+            new=AsyncMock(return_value=([("connected_channel_message", "https://example.com")], True)),
+        ), patch.object(
+            _welcome, "_channelguard_warn_and_mute",
+            new=AsyncMock(return_value=("duplicate", 1, None)),
+        ), patch.object(
+            _welcome, "_channelguard_notice",
+            return_value=(None, None),
+        ):
+            flagged = await _welcome._channelguard_enforce_message(
+                bot, object(), message, -100124, user, "Repeat Member"
+            )
+
+        self.assertTrue(flagged)
+        self.assertTrue(message.deleted)
+        self.assertEqual(bot.sent_messages, [])
+
+    async def test_flagged_message_warning_still_records_when_delete_fails(self):
+        bot = FakeBot({})
+        bot.sent_messages = []
+
+        async def send_message(chat_id, text, **kwargs):
+            bot.sent_messages.append((chat_id, text, kwargs))
+
+        bot.send_message = send_message
+
+        class FakeMessage:
+            chat = SimpleNamespace(id=-100125)
+            message_id = 57
+
+            async def delete(self):
+                raise RuntimeError("missing delete permission")
+
+        user = SimpleNamespace(id=109, full_name="Member", first_name="Member")
+        warning = AsyncMock(return_value=("warned", 1, 78))
+
+        with patch.object(
+            _welcome, "_channelguard_profile_links",
+            new=AsyncMock(return_value=([("bio", "https://example.com")], True)),
+        ), patch.object(
+            _welcome, "_channelguard_warn_and_mute", new=warning,
+        ), patch.object(
+            _welcome, "_channelguard_notice", return_value=("Warning issued", None),
+        ):
+            flagged = await _welcome._channelguard_enforce_message(
+                bot, object(), FakeMessage(), -100125, user, "Member"
+            )
+
+        self.assertTrue(flagged)
+        warning.assert_awaited_once()
+        self.assertEqual(len(bot.sent_messages), 1)
 
     async def test_warning_notice_matches_admin_card_layout_and_actions(self):
         text, markup = _channelguard_notice(-100123, 107, "Test Member", "warned", 1, 77)
