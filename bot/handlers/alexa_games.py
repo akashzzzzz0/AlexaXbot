@@ -52,7 +52,7 @@ async def target_from_reply(message: Message, session: AsyncSession):
         )
         # A newly discovered reply target receives the one-time starter wallet.
         await _insert_or_get(
-            session, Wallet(user_id=tg.id, balance=100, bank_balance=0, total_earned=100),
+            session, Wallet(user_id=tg.id, balance=settings.STARTING_BALANCE, bank_balance=0, total_earned=settings.STARTING_BALANCE),
             Wallet, Wallet.user_id == tg.id,
         )
     return row
