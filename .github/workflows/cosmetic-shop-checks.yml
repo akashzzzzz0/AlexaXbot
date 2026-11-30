@@ -45,6 +45,7 @@ jobs:
           assert "function cardMarkup(x)" in page and "class=" + '"shop-category"' in page, "Shop category sections and individual cards must render"
           assert "SHOP COULD NOT LOAD" in page and "Loading shop inventory…" in page, "Loading failures must show a clear state instead of leaving a stuck loader"
           assert "api('unequip'" in page and "api('equip'" in page
+          assert ".pet-art.cat .body{animation:catPounce" in page and "@keyframes catPounce" in page, "Cat companion must have a visible pounce animation"
           for motion in ("pet-lion", "pet-cat", "pet-tiger", "pet-owl", "pet-dragon", "pet-rabbit"):
               assert motion in page, f"Missing companion motion: {motion}"
           assert "Number(p||0)/100" in page, "Wallet must continue displaying integer pence as pounds"
