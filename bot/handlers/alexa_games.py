@@ -103,7 +103,7 @@ async def protect(message: Message, _: callable, db_session: AsyncSession, db_us
     cost = settings.PROTECT_COST_PER_DAY * days
     ok, balance = await deduct_coins(db_session, db_user.id, cost, "protection", f"Protection for {days} day(s)")
     if not ok:
-        await message.reply(f"Not enough £. Need {cost}; your balance is {balance}.")
+        await message.reply(f"Not enough £. Need £{cost}; your balance is £{balance}.")
         return
     row = await profile(db_session, db_user.id)
     row.protection_until = datetime.now(timezone.utc) + duration
@@ -242,7 +242,7 @@ async def revive(message: Message, db_session: AsyncSession, db_user, **kwargs):
         return
     ok, balance = await deduct_coins(db_session, db_user.id, settings.REVIVE_COST, "revive", "Revive game profile")
     if not ok:
-        await message.reply(f"Revive costs £{settings.REVIVE_COST}. Balance: {balance}.")
+        await message.reply(f"Revive costs £{settings.REVIVE_COST}. Balance: £{balance}.")
         return
     row.deaths = 0
     row.revives = (row.revives or 0) + 1
@@ -253,7 +253,7 @@ async def rank(message: Message, db_session: AsyncSession, db_user, **kwargs):
     eco = await get_or_create_economy(db_session, db_user.id)
     wallet = await get_or_create_wallet(db_session, db_user.id)
     gp = await profile(db_session, db_user.id)
-    await message.reply(f"🏅 <b>Your Rank</b>\nLevel: {eco.level or 1}\nXP: {eco.total_xp or 0}\n£: {wallet.balance or 0}\nVirtual kills: {gp.kills or 0}\nSuccessful robs: {gp.successful_robs or 0}\nDefeats: {gp.deaths or 0}", parse_mode="HTML")
+    await message.reply(f"🏅 <b>Your Rank</b>\nLevel: {eco.level or 1}\nXP: {eco.total_xp or 0}\nBalance: £{wallet.balance or 0}\nVirtual kills: {gp.kills or 0}\nSuccessful robs: {gp.successful_robs or 0}\nDefeats: {gp.deaths or 0}", parse_mode="HTML")
 
 @router.message(Command("leaders"))
 async def leaders(message: Message, db_session: AsyncSession, **kwargs):
@@ -276,7 +276,7 @@ async def leaders(message: Message, db_session: AsyncSession, **kwargs):
             position = f'<tg-emoji emoji-id="{medal_ids[i]}">{fallback}</tg-emoji>'
             entries.append(f'{position} ㅤ{name}' + (' <tg-emoji emoji-id="6093786598422353987">👑</tg-emoji>' if i == 1 else '') + f' _ £{amount} {coin}')
         else:
-            entries.append(f'{i:02d}. ㅤ{name} _ {amount} {coin}')
+            entries.append(f'{i:02d}. ㅤ{name} _ £{amount} {coin}')
 
     heading = (
         '<b>ㅤㅤ<tg-emoji emoji-id="6095957657145840116">👑</tg-emoji> 𝗪𝗘𝗔𝗟𝗧𝗛 𝗟𝗘𝗚𝗘𝗡𝗗𝗦 <tg-emoji emoji-id="6095957657145840116">👑</tg-emoji>ㅤㅤ</b>\n'
@@ -346,9 +346,9 @@ async def hack(message: Message, db_session: AsyncSession, db_user, **kwargs):
     if random.random() < 0.35:
         reward = 100
         await add_coins(db_session, db_user.id, reward, "hack_win", "Hack mini-game win")
-        await message.reply(f"💻 Simulation solved! You won {reward} virtual £.")
+        await message.reply(f"💻 Simulation solved! You won £{reward} (virtual currency).")
     else:
-        await message.reply("💻 Simulation failed. You lost 25 virtual £.")
+        await message.reply("💻 Simulation failed. You lost £25 (virtual currency).")
 
 
 @router.message(Command("bomb"))
@@ -359,14 +359,14 @@ async def bomb_game(message: Message, db_session: AsyncSession, db_user, **kwarg
         db_session, db_user.id, wager, "bomb_bet", "Virtual bomb game entry"
     )
     if not ok:
-        await message.reply(f"💣 Bomb game costs £{wager}. Your balance: {balance}.")
+        await message.reply(f"💣 Bomb game costs £{wager}. Your balance: £{balance}.")
         return
     if random.random() < 0.55:
         reward = wager * 2
         await add_coins(db_session, db_user.id, reward, "bomb_win", "Virtual bomb game win")
         await message.reply(f"💣 You found the safe path! Reward: £{reward}.")
     else:
-        await message.reply(f"💥 Boom! You lost {wager} virtual £. Try again later.")
+        await message.reply(f"💥 Boom! You lost £{wager} (virtual currency). Try again later.")
 
 
 @router.message(Command("card"))
@@ -377,7 +377,7 @@ async def card_game(message: Message, db_session: AsyncSession, db_user, **kwarg
         db_session, db_user.id, wager, "card_bet", "Virtual card game entry"
     )
     if not ok:
-        await message.reply(f"🃏 Card game costs £{wager}. Your balance: {balance}.")
+        await message.reply(f"🃏 Card game costs £{wager}. Your balance: £{balance}.")
         return
     player_card = random.randint(1, 13)
     bot_card = random.randint(1, 13)
@@ -387,9 +387,9 @@ async def card_game(message: Message, db_session: AsyncSession, db_user, **kwarg
         result = f"🏆 You win! Reward: £{reward}."
     elif player_card == bot_card:
         await add_coins(db_session, db_user.id, wager, "card_draw", "Virtual card game refund")
-        result = f"🤝 Draw — your £{wager} were returned."
+        result = f"🤝 Draw — £{wager} returned."
     else:
-        result = f"❌ Bot wins. You lost {wager} virtual £."
+        result = f"❌ Bot wins. You lost £{wager} (virtual currency)."
     ranks = {1: "A", 11: "J", 12: "Q", 13: "K"}
     player_label = ranks.get(player_card, str(player_card))
     bot_label = ranks.get(bot_card, str(bot_card))
