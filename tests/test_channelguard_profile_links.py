@@ -46,6 +46,14 @@ class FakeBot:
         return self.personal_messages.get(user_id, [])
 
 
+class LegacyBotWithoutNativeMethod(FakeBot):
+    get_user_personal_chat_messages = None
+
+    async def __call__(self, method):
+        self.called_method = method
+        return self.personal_messages.get(method.user_id, [])
+
+
 class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
     def test_aiogram_chat_full_info_supports_connected_personal_channel(self):
         # Without this Bot API field in aiogram's model, getChat silently loses
@@ -141,6 +149,28 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(available)
         self.assertEqual([item[0] for item in evidence], ["connected_channel_description"])
+
+    async def test_aiogram_compatibility_method_uses_bot_api_personal_messages(self):
+        post = SimpleNamespace(
+            text="https://example.com",
+            caption=None,
+            entities=[],
+            caption_entities=[],
+            reply_markup=None,
+        )
+        bot = LegacyBotWithoutNativeMethod(
+            {113: SimpleNamespace(bio="", personal_chat=None)},
+            personal_messages={113: [post]},
+        )
+
+        evidence, available = await _channelguard_profile_links(bot, 113, force_refresh=True)
+
+        self.assertTrue(available)
+        self.assertEqual([item[0] for item in evidence], ["connected_channel_message"])
+        self.assertEqual(bot.called_method.__api_method__, "getUserPersonalChatMessages")
+        self.assertEqual(bot.called_method.user_id, 113)
+        self.assertEqual(bot.called_method.limit, 20)
+
 
     async def test_connected_channel_post_link_is_detected(self):
         post = SimpleNamespace(
