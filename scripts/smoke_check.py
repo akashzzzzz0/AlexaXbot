@@ -50,7 +50,7 @@ if "OWNER_ID=YOUR_TELEGRAM_USER_ID" in env_example or "BOT_OWNER_ID=YOUR_TELEGRA
     errors.append(".env.example contains non-numeric owner ID placeholders that break Settings parsing")
 
 main_source = (ROOT / "bot" / "main.py").read_text(encoding="utf-8")
-if 'BotCommand(command="owner"' not in main_source or 'BotCommandScopeDefault()' not in main_source:
+if "BotCommandScopeDefault()" not in main_source or "BotCommandScopeChat(chat_id=owner_id)" not in main_source:
     errors.append("Owner command scopes are not configured")
 if "BotCommandScopeAllPrivateChats()" not in main_source or "BotCommandScopeAllGroupChats()" not in main_source:
     errors.append("Common Telegram command scopes are not reset to hide /owner from non-owners")
@@ -98,11 +98,24 @@ for field in lock_fields:
     if field not in security_handler:
         errors.append(f"/lock handler does not expose field: {field}")
 welcome_source = (ROOT / "bot" / "handlers" / "welcome.py").read_text(encoding="utf-8")
-if "if group_security.lock_bots:" not in welcome_source:
+if (
+    "if message.from_user and message.from_user.is_bot:" not in welcome_source
+    or "group_security.lock_bots and not is_own_bot_message" not in welcome_source
+):
     errors.append("Bot-message lock is not enforced for bot accounts")
-if 'captcha_type not in {"math", "button"}' not in (ROOT / "bot" / "handlers" / "security.py").read_text(encoding="utf-8"):
+captcha_source = (ROOT / "bot" / "handlers" / "security.py").read_text(encoding="utf-8")
+captcha_keyboard = (ROOT / "bot" / "keyboards" / "security.py").read_text(encoding="utf-8")
+if (
+    "captcha_type not in {'math', 'button'}" not in captcha_source
+    or 'for typ in ("math", "button")' not in captcha_keyboard
+):
     errors.append("Captcha menu exposes an unsupported challenge type")
-if 'if any(reason.startswith("locked_") for reason in violations):' not in welcome_source:
+content_lock_source = (ROOT / "bot" / "middlewares" / "content_locks.py").read_text(encoding="utf-8")
+if (
+    'startswith("locked_")' not in content_lock_source
+    or "await event.delete()" not in content_lock_source
+    or "return None" not in content_lock_source
+):
     errors.append("Content locks do not force delete action")
 
 # Mutating group-tools commands must be guarded by the admin middleware.

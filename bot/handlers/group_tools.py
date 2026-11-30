@@ -36,7 +36,7 @@ async def _insert_or_get(session: AsyncSession, candidate, model, *conditions):
         return existing
 
 
-router.message.outer_middleware(AdminActionMiddleware(commands={"setrules", "approve", "unapprove", "save", "clear", "addblocklist", "rmblocklist", "locktypes", "disablecmd", "enablecmd", "autodelete", "grouppromo"}))
+router.message.outer_middleware(AdminActionMiddleware(commands={"setrules", "filter", "stopfilter", "approve", "unapprove", "save", "clear", "addblocklist", "rmblocklist", "locktypes", "disablecmd", "enablecmd", "autodelete", "grouppromo"}))
 
 class GroupToolsStates(StatesGroup):
     waiting_rules = State()
