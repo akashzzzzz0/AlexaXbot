@@ -119,20 +119,24 @@ footer{position:relative;z-index:1;border-top:1px solid #d4b46b2b;background:#0b
 .asset-credit{font-size:9px;opacity:.65}
 @media(max-width:760px){main{padding:12px 11px 90px}.hero{padding:14px 13px;min-height:0}.stage{height:225px}.preview-meta h2{font-size:21px}.tabs{top:57px;gap:6px}.tab{padding:10px 12px;font-size:10px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.art{height:132px}.art .emoji svg{width:118px;height:118px}.item{padding:8px}.wallet{font-size:13px}}
 @media(prefers-reduced-motion:reduce){body:before,body:after,.item:after{animation:none}}
+.event-hub{position:relative;overflow:hidden;margin:14px 0 16px;padding:18px;border:1px solid #d7b66b77;border-radius:8px;background:linear-gradient(110deg,#302a20ed,#17283bed 58%,#182b40ed);box-shadow:0 14px 35px #0008,inset 0 0 35px #eac77b0b}
+.event-hub[hidden]{display:none!important}.event-kicker{font-size:10px;letter-spacing:2.5px;color:#ffdc91;font-weight:900}.event-hub h2{margin:8px 0 5px;font-size:25px;letter-spacing:1px;text-transform:uppercase}.event-hub p{margin:0;color:#bdc9d9;font-size:12px;max-width:570px;line-height:1.6}.event-orbit{position:absolute;right:18px;top:12px;width:132px;height:110px;pointer-events:none}.event-orbit span{position:absolute;font-size:28px;filter:drop-shadow(0 5px 8px #0009);animation:eventFloat 4s ease-in-out infinite}.event-orbit span:nth-child(1){right:44px;top:26px;font-size:38px}.event-orbit span:nth-child(2){right:4px;top:6px;animation-delay:-1.2s}.event-orbit span:nth-child(3){right:7px;bottom:2px;animation-delay:-2.1s}.event-orbit span:nth-child(4){left:0;top:4px;font-size:18px;animation-delay:-.7s}@keyframes eventFloat{0%,100%{transform:translateY(3px) rotate(-8deg)}50%{transform:translateY(-11px) rotate(9deg)}}.event-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}.event-chip{border:1px solid #e4c47a66;background:#0b1727a8;color:#f3d99d;border-radius:3px;padding:6px 9px;font-size:9px;font-weight:900;letter-spacing:1px;text-transform:uppercase}.item[data-event="true"]{border-color:#d6b56d99;box-shadow:0 0 0 1px #d6b56d18 inset,0 8px 22px #0006}.emote-art{animation:emoteBob 2.8s ease-in-out infinite;filter:drop-shadow(0 12px 9px #0009)}@keyframes emoteBob{0%,100%{transform:translateY(3px) rotate(-4deg)}50%{transform:translateY(-8px) rotate(4deg)}}.emote-art text{font-size:66px;text-anchor:middle;dominant-baseline:middle}
+@media(max-width:760px){.event-hub{padding:15px 13px;min-height:142px}.event-hub h2{font-size:20px}.event-orbit{right:4px;top:18px;transform:scale(.82);transform-origin:top right}.event-hub p{max-width:68%}}
+@media(prefers-reduced-motion:reduce){.event-orbit span,.emote-art{animation:none}}
 </style></head>
 <body>
 <header><div class="top"><div><div class="brand">✦ ALEXA INVENTORY</div><div style="font-size:10px;color:#aebbd0;margin-top:3px;letter-spacing:1.5px">CHARACTER • COMPANIONS • COSMETICS</div></div><div class="wallet" id="wallet">£—</div></div></header>
 <main>
 <section class="hero"><div class="eyebrow">✦ FEATURED ITEM • 3D SHOWCASE</div><div class="stage"><div class="halo"></div><div class="pet" id="heroPet"><span style="font-size:13px;color:#d9bd83">Loading companion…</span></div></div><div class="preview-meta"><div><div class="eyebrow" id="heroCategory">FEATURED PET</div><h2 id="heroName">Golden Lion</h2></div><div class="price" id="heroPrice">£35.00</div></div><p class="desc" id="heroDesc">Your loyal royal companion, ready to appear on your player profile.</p><button class="primary" id="heroBuy">BUY COMPANION</button></section>
-<div class="tabs" id="tabs"></div><div class="notice" id="notice"></div>
+<section class="event-hub" id="eventHub" hidden><div class="event-kicker">✦ ALEXA FEATURED EVENT COLLECTION</div><h2>Royal Ascension</h2><p>Enter the royal collection. Unlock themed avatars, profile frames, effects, titles and expressive emotes using your ALEXA wallet. Every reward shown below is a real shop item.</p><div class="event-meta"><span class="event-chip">REWARD COLLECTION</span><span class="event-chip" id="eventRewardCount">0 REWARDS</span><span class="event-chip">BUY • OWN • EQUIP</span></div><div class="event-orbit"><span>👑</span><span>✨</span><span>💫</span><span>⚜️</span></div></section><div class="tabs" id="tabs"></div><div class="notice" id="notice"></div>
 <div class="section-title"><h3 id="listTitle">Featured cosmetics</h3><span id="count"></span></div><div id="items"><div class="empty">Loading shop inventory…</div></div>
 <p class="asset-credit">Animated lion, fox and cat models: Vinish.dev, CC BY 4.0. Modified for Alexa Shop.</p>
 </main><footer>Purchases use your ALEXA virtual wallet • Items equip to your game profile</footer>
 <script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
 const money=p=>'£'+(Number(p||0)/100).toFixed(2);
-const cats=[['all','✦ All'],['inventory','🎒 Inventory'],['pets','🐾 Pets'],['avatars','🎭 Avatars'],['frames','🖼 Frames'],['backgrounds','🌌 Backgrounds'],['effects','✨ Effects'],['badges','🏅 Badges'],['titles','🎖 Titles']];
-let items=[],selected=null,category='all',balance=0;
+const cats=[['events','⚔ Events'],['all','✦ All'],['inventory','🎒 Inventory'],['pets','🐾 Pets'],['avatars','🎭 Avatars'],['frames','🖼 Frames'],['backgrounds','🌌 Backgrounds'],['effects','✨ Effects'],['emotes','🎉 Emotes'],['badges','🏅 Badges'],['titles','🎖 Titles']];
+let items=[],selected=null,category='events',balance=0;
 const $=id=>document.getElementById(id);
 function say(t){$('notice').textContent=t;$('notice').classList.add('show');setTimeout(()=>$('notice').classList.remove('show'),3500)}
 function iconFor(x){
@@ -142,6 +146,7 @@ function iconFor(x){
  const defs='<defs><linearGradient id="'+uid+'-fur" x1="0" y1="0" x2="1" y2="1"><stop stop-color="'+gold+'"/><stop offset="1" stop-color="'+deep+'"/></linearGradient><radialGradient id="'+uid+'-glow"><stop stop-color="'+gold+'" stop-opacity=".5"/><stop offset="1" stop-color="'+gold+'" stop-opacity="0"/></radialGradient></defs>';
  const eye='<g class="eyes"><ellipse cx="104" cy="82" rx="6" ry="9" fill="#171923"/><ellipse cx="136" cy="82" rx="6" ry="9" fill="#171923"/><circle cx="106" cy="79" r="2" fill="#fff"/><circle cx="138" cy="79" r="2" fill="#fff"/></g>';
  const muzzle='<ellipse cx="120" cy="103" rx="27" ry="18" fill="#f3dfc5"/><path d="M114 96 L126 96 L120 103Z" fill="#553b3b"/><path d="M120 103 Q112 114 105 108 M120 103 Q128 114 135 108" fill="none" stroke="#553b3b" stroke-width="2.5" stroke-linecap="round"/>';
+ if(cat==='emotes')return '<svg class="pet-art emote-art" viewBox="0 0 180 150" role="img" aria-label="'+esc(x.name)+' emote"><defs><linearGradient id="'+uid+'-bubble" x1="0" y1="0" x2="1" y2="1"><stop stop-color="'+gold+'"/><stop offset="1" stop-color="'+deep+'"/></linearGradient></defs><circle cx="90" cy="72" r="61" fill="url(#'+uid+'-bubble)" opacity=".2"/><path d="M35 26 Q35 14 48 14 H132 Q145 14 145 27 V96 Q145 109 132 109 H87 L62 132 V109 H48 Q35 109 35 96Z" fill="url(#'+uid+'-bubble)" stroke="#fff0c8" stroke-width="3"/><text x="90" y="66">'+esc(x.icon||'✨')+'</text><path d="M18 35 L25 25 M155 115 L165 105 M153 24 L161 15" stroke="#fff0c8" stroke-width="3" stroke-linecap="round"/></svg>';
  if(cat==='pets'){
   const lion=code.includes('lion'),catpet=code.includes('cat'),tiger=code.includes('tiger'),wolf=code.includes('wolf')||code.includes('husky'),owl=code.includes('owl'),dragon=code.includes('dragon'),rabbit=code.includes('rabbit'),panda=code.includes('panda'),fox=code.includes('fox'),phoenix=code.includes('phoenix'),leopard=code.includes('leopard'),redpanda=code.includes('red_panda');
   const species=lion?'lion':catpet?'cat':tiger?'tiger':owl?'owl':dragon?'dragon':rabbit?'rabbit':panda?'panda':fox?'fox':phoenix?'phoenix':leopard?'leopard':redpanda?'red-panda':wolf?'wolf':'companion';
@@ -296,14 +301,19 @@ async function mountPetPreviews(){
 
 function setHero(x){selected=x;document.querySelectorAll('#heroPet .pet3d').forEach(el=>el._stopPet3D?.());$('heroPet').innerHTML=iconFor(x);$('heroPet').className='pet '+(x.category==='pets'?petMotion(x.code):'');if(x.category==='pets')mountPetPreviews(true);$('heroName').textContent=x.name;$('heroCategory').textContent=x.category.toUpperCase()+' PREVIEW';$('heroPrice').textContent=money(x.price);$('heroDesc').textContent=x.description;$('heroBuy').textContent=x.owned?(x.equipped?'✓ EQUIPPED':'EQUIP ITEM'):'BUY FOR '+money(x.price);$('heroBuy').disabled=false}
 function renderTabs(){$('tabs').innerHTML=cats.map(([id,label])=>'<button class="tab '+(id===category?'active':'')+'" data-cat="'+id+'">'+label+'</button>').join('');document.querySelectorAll('[data-cat]').forEach(b=>b.onclick=()=>{category=b.dataset.cat;render()})}
-const categoryOrder=['avatars','pets','frames','backgrounds','effects','badges','titles'];
-const categoryNames={avatars:'AVATARS',pets:'PETS',frames:'FRAMES',backgrounds:'BACKGROUNDS',effects:'PROFILE EFFECTS',badges:'BADGES',titles:'TITLES'};
-function cardMarkup(x){return '<article class="item"><div class="art"><span class="emoji">'+iconFor(x)+'</span></div><h4>'+esc(x.name)+'</h4><p>'+esc(x.description)+'</p><div class="item-bottom"><span class="item-price">'+money(x.price)+'</span><button class="small '+(x.owned?'owned':'')+'" data-item="'+x.id+'">'+(x.equipped?'Unequip':x.owned?'Equip':'Buy')+'</button></div></article>'}
+const categoryOrder=['avatars','pets','frames','backgrounds','effects','emotes','badges','titles'];
+const categoryNames={avatars:'AVATARS',pets:'PETS',frames:'FRAMES',backgrounds:'BACKGROUNDS',effects:'PROFILE EFFECTS',emotes:'EMOTES',badges:'BADGES',titles:'TITLES'};
+function cardMarkup(x){return '<article class="item" data-event="'+String(x.code||'').startsWith('event_')+'"><div class="art"><span class="emoji">'+iconFor(x)+'</span></div><h4>'+esc(x.name)+'</h4><p>'+esc(x.description)+'</p><div class="item-bottom"><span class="item-price">'+money(x.price)+'</span><button class="small '+(x.owned?'owned':'')+'" data-item="'+x.id+'">'+(x.equipped?'Unequip':x.owned?'Equip':'Buy')+'</button></div></article>'}
 function render(){
  renderTabs();
+ const eventItems=items.filter(x=>String(x.code||'').startsWith('event_'));
+ $('eventHub').hidden=category!=='events';
+ $('eventRewardCount').textContent=eventItems.length+' REWARDS';
  let groups=[];
  if(category==='all'||category==='inventory'){
   groups=categoryOrder.map(id=>({id,label:category==='inventory'?'MY '+categoryNames[id]:categoryNames[id],items:items.filter(x=>x.category===id&&(category!=='inventory'||x.owned))})).filter(g=>g.items.length);
+ }else if(category==='events'){
+  groups=[{id:'events',label:'ROYAL ASCENSION • EVENT REWARDS',items:eventItems}].filter(g=>g.items.length);
  }else{
   groups=[{id:category,label:categoryNames[category]||category.toUpperCase(),items:items.filter(x=>x.category===category)}].filter(g=>g.items.length);
  }
