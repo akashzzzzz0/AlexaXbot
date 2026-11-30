@@ -296,7 +296,7 @@ async def cmd_cards(message: Message, _: callable, db_session=None, db_user=None
     from bot.services.economy_service import deduct_coins, add_coins
     ok, balance = await deduct_coins(db_session, db_user.id, wager, 'card_bet', 'Card game wager')
     if not ok:
-        await message.reply(f"🃏 Card game costs £{wager}. Your balance: £{format_number(balance)}.")
+        await message.reply(f"🃏 Card game costs {format_gbp(wager)}. Your balance: {format_gbp(balance)}.")
         return
     p_rank, p_suit = random_card()
     b_rank, b_suit = random_card()
