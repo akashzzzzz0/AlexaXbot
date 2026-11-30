@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     # All economy amounts are stored as integer pence (100 pence = £1.00).
     STARTING_BALANCE: int = 100
     DAILY_REWARD: int = 100
-    WEEKLY_REWARD: int = 500
+    WEEKLY_REWARD: int = 700
     MONTHLY_REWARD: int = 2000
     REFERRAL_REWARD: int = 150
     PROTECT_COST_PER_DAY: int = 500
