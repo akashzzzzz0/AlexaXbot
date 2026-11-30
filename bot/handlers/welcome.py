@@ -3,6 +3,7 @@ import re
 from aiogram import Router, F
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.types import Message, ChatMemberUpdated, ChatPermissions, CallbackQuery
+from aiogram.methods.base import TelegramMethod
 from aiogram.filters import ChatMemberUpdatedFilter, JOIN_TRANSITION, LEAVE_TRANSITION, Command, Command
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, update, func, delete
@@ -88,6 +89,29 @@ async def _send_temporary_notice(bot, chat_id: int, text: str):
 
 
 
+class _GetUserPersonalChatMessages(TelegramMethod[list[Message]]):
+    """Compatibility wrapper for Bot API 10.0 on aiogram versions without this method."""
+
+    user_id: int
+    limit: int = 20
+
+    @property
+    def __returning__(self):
+        return list[Message]
+
+    @property
+    def __api_method__(self):
+        return "getUserPersonalChatMessages"
+
+
+async def _get_channelguard_personal_messages(bot, user_id: int):
+    """Fetch recent posts from a user's profile-connected personal channel."""
+    native_method = getattr(bot, "get_user_personal_chat_messages", None)
+    if callable(native_method):
+        return await native_method(user_id=user_id, limit=20)
+    return await bot(_GetUserPersonalChatMessages(user_id=user_id, limit=20))
+
+
 _channelguard_profile_cache = {}
 
 
@@ -105,11 +129,13 @@ def _normalize_channelguard_profile_text(value: str) -> str:
 
 
 async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool = False):
-    """Return actual URLs in exposed profile fields, caching successful reads briefly.
+    """Return non-ALEXA URLs exposed in a user's bio or connected personal channel.
 
-    Telegram may hide profile fields or temporarily reject getChat. Successful
-    reads are cached for 30 seconds to avoid one API request per group message;
-    unavailable/error responses are never cached so the next update can retry.
+    getUserPersonalChatMessages is independent of getChat(user_id): Telegram
+    documents personal_chat on private-chat getChat responses, while this method
+    directly returns recent posts from the user's profile-connected channel.
+    Keep the getChat path for bio/channel-description coverage and use the
+    personal-message method as a separate fallback/supplement.
     """
     now = asyncio.get_running_loop().time()
     cache_key = (getattr(bot, "id", None), user_id)
@@ -117,25 +143,40 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
     if not force_refresh and cached and now - cached[0] < 30:
         return cached[1], cached[2]
 
-    profile = await bot.get_chat(user_id)
-    bio = getattr(profile, "bio", None)
-    available = bio is not None
     evidence = []
+    available = False
+    profile = None
+    try:
+        profile = await bot.get_chat(user_id)
+    except Exception as exc:
+        # A group-only member may not have an accessible private-chat profile.
+        # Do not let that prevent the independent connected-channel API lookup.
+        logger.debug(
+            "ChannelGuard private profile lookup unavailable",
+            error_type=type(exc).__name__,
+        )
+
+    bio = getattr(profile, "bio", None) if profile is not None else None
+    if bio is not None:
+        available = True
     if bio and contains_non_alexa_link(_normalize_channelguard_profile_text(str(bio))):
         evidence.append(("bio", str(bio)))
 
-    linked_channel = getattr(profile, "personal_chat", None)
+    inspected_channel_ids = set()
+    linked_channel = getattr(profile, "personal_chat", None) if profile is not None else None
     if linked_channel is not None:
         available = True
         channel_info = linked_channel
         linked_id = getattr(linked_channel, "id", None)
         if linked_id is not None:
+            inspected_channel_ids.add(linked_id)
             try:
                 channel_info = await bot.get_chat(linked_id)
-            except Exception:
-                # The profile may expose a partial Chat object; inspect any
-                # description already present without treating its existence
-                # or username as a violation.
+            except Exception as exc:
+                logger.debug(
+                    "ChannelGuard connected-channel details unavailable",
+                    error_type=type(exc).__name__,
+                )
                 channel_info = linked_channel
         description = (
             getattr(channel_info, "description", None)
@@ -144,6 +185,62 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
         )
         if description and contains_non_alexa_link(_normalize_channelguard_profile_text(str(description))):
             evidence.append(("connected_channel_description", str(description)))
+
+    try:
+        personal_messages = await _get_channelguard_personal_messages(bot, user_id)
+        available = True
+    except Exception as exc:
+        personal_messages = []
+        logger.debug(
+            "ChannelGuard connected-channel messages unavailable",
+            error_type=type(exc).__name__,
+        )
+
+    for personal_message in personal_messages or []:
+        # The returned post includes its channel chat ID. Use it to fetch the
+        # channel's full info even when getChat(user_id) omitted personal_chat.
+        message_chat = getattr(personal_message, "chat", None)
+        message_chat_id = getattr(message_chat, "id", None)
+        if message_chat_id is not None and message_chat_id not in inspected_channel_ids:
+            inspected_channel_ids.add(message_chat_id)
+            try:
+                channel_info = await bot.get_chat(message_chat_id)
+                description = getattr(channel_info, "description", None) or ""
+                if description and contains_non_alexa_link(_normalize_channelguard_profile_text(str(description))):
+                    evidence.append(("connected_channel_description", str(description)))
+            except Exception as exc:
+                logger.debug(
+                    "ChannelGuard personal-channel description unavailable",
+                    error_type=type(exc).__name__,
+                )
+
+        parts = [
+            getattr(personal_message, "text", None) or "",
+            getattr(personal_message, "caption", None) or "",
+        ]
+        entities = (
+            list(getattr(personal_message, "entities", None) or [])
+            + list(getattr(personal_message, "caption_entities", None) or [])
+        )
+        for entity in entities:
+            entity_type = getattr(getattr(entity, "type", None), "value", getattr(entity, "type", None))
+            if entity_type == "text_link" and getattr(entity, "url", None):
+                parts.append(entity.url)
+
+        reply_markup = getattr(personal_message, "reply_markup", None)
+        for row in (getattr(reply_markup, "inline_keyboard", None) or []):
+            for button in row:
+                if getattr(button, "url", None):
+                    parts.append(button.url)
+                login_url = getattr(button, "login_url", None)
+                if getattr(login_url, "url", None):
+                    parts.append(login_url.url)
+
+        message_content = " ".join(part for part in parts if part)
+        normalized_content = _normalize_channelguard_profile_text(message_content)
+        if normalized_content and contains_non_alexa_link(normalized_content):
+            evidence.append(("connected_channel_message", normalized_content))
+
     if available:
         _channelguard_profile_cache[cache_key] = (now, evidence, available)
         if len(_channelguard_profile_cache) > 5000:

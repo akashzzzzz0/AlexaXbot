@@ -27,13 +27,31 @@ _channelguard_notice = _welcome._channelguard_notice
 
 
 class FakeBot:
-    def __init__(self, chats):
+    def __init__(self, chats, personal_messages=None, fail_profile=False):
         self.chats = chats
+        self.personal_messages = personal_messages or {}
+        self.fail_profile = fail_profile
         self.calls = 0
+        self.personal_calls = 0
 
     async def get_chat(self, chat_id):
         self.calls += 1
+        if self.fail_profile:
+            raise RuntimeError("private profile is not accessible")
         return self.chats[chat_id]
+
+    async def get_user_personal_chat_messages(self, user_id, limit):
+        self.personal_calls += 1
+        self.asserted_limit = limit
+        return self.personal_messages.get(user_id, [])
+
+
+class LegacyBotWithoutNativeMethod(FakeBot):
+    get_user_personal_chat_messages = None
+
+    async def __call__(self, method):
+        self.called_method = method
+        return self.personal_messages.get(method.user_id, [])
 
 
 class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
@@ -105,6 +123,123 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
             ),
         })
         evidence, available = await _channelguard_profile_links(bot, 106, force_refresh=True)
+        self.assertTrue(available)
+        self.assertEqual(evidence, [])
+
+
+
+    async def test_connected_channel_description_is_found_from_personal_post_chat_id(self):
+        post = SimpleNamespace(
+            text="A regular update",
+            caption=None,
+            entities=[],
+            caption_entities=[],
+            reply_markup=None,
+            chat=SimpleNamespace(id=-112),
+        )
+        bot = FakeBot(
+            {
+                112: SimpleNamespace(bio="", personal_chat=None),
+                -112: SimpleNamespace(description="Visit https://example.com from my channel."),
+            },
+            personal_messages={112: [post]},
+        )
+
+        evidence, available = await _channelguard_profile_links(bot, 112, force_refresh=True)
+
+        self.assertTrue(available)
+        self.assertEqual([item[0] for item in evidence], ["connected_channel_description"])
+
+    async def test_aiogram_compatibility_method_uses_bot_api_personal_messages(self):
+        post = SimpleNamespace(
+            text="https://example.com",
+            caption=None,
+            entities=[],
+            caption_entities=[],
+            reply_markup=None,
+        )
+        bot = LegacyBotWithoutNativeMethod(
+            {113: SimpleNamespace(bio="", personal_chat=None)},
+            personal_messages={113: [post]},
+        )
+
+        evidence, available = await _channelguard_profile_links(bot, 113, force_refresh=True)
+
+        self.assertTrue(available)
+        self.assertEqual([item[0] for item in evidence], ["connected_channel_message"])
+        self.assertEqual(bot.called_method.__api_method__, "getUserPersonalChatMessages")
+        self.assertEqual(bot.called_method.user_id, 113)
+        self.assertEqual(bot.called_method.limit, 20)
+
+
+    async def test_connected_channel_post_link_is_detected(self):
+        post = SimpleNamespace(
+            text="Read more at https://example.com/promo",
+            caption=None,
+            entities=[],
+            caption_entities=[],
+            reply_markup=None,
+        )
+        bot = FakeBot(
+            {108: SimpleNamespace(bio=None, personal_chat=None)},
+            personal_messages={108: [post]},
+        )
+
+        evidence, available = await _channelguard_profile_links(bot, 108, force_refresh=True)
+
+        self.assertTrue(available)
+        self.assertEqual([item[0] for item in evidence], ["connected_channel_message"])
+        self.assertEqual(bot.asserted_limit, 20)
+
+    async def test_connected_channel_is_checked_even_if_private_profile_lookup_fails(self):
+        post = SimpleNamespace(
+            text="",
+            caption="Updates: https://example.com",
+            entities=[],
+            caption_entities=[],
+            reply_markup=None,
+        )
+        bot = FakeBot({}, personal_messages={109: [post]}, fail_profile=True)
+
+        evidence, available = await _channelguard_profile_links(bot, 109, force_refresh=True)
+
+        self.assertTrue(available)
+        self.assertEqual([item[0] for item in evidence], ["connected_channel_message"])
+
+    async def test_hidden_link_in_connected_channel_post_is_detected(self):
+        hidden_link = SimpleNamespace(type="text_link", url="https://example.com/hidden")
+        post = SimpleNamespace(
+            text="Click here",
+            caption=None,
+            entities=[hidden_link],
+            caption_entities=[],
+            reply_markup=None,
+        )
+        bot = FakeBot(
+            {110: SimpleNamespace(bio="", personal_chat=None)},
+            personal_messages={110: [post]},
+        )
+
+        evidence, available = await _channelguard_profile_links(bot, 110, force_refresh=True)
+
+        self.assertTrue(available)
+        self.assertEqual([item[0] for item in evidence], ["connected_channel_message"])
+
+    async def test_connected_channel_post_without_links_is_not_flagged(self):
+        post = SimpleNamespace(
+            text="Normal channel update",
+            caption=None,
+            entities=[],
+            caption_entities=[],
+            reply_markup=None,
+        )
+        bot = FakeBot(
+            {111: SimpleNamespace(bio="", personal_chat=None)},
+            personal_messages={111: [post]},
+        )
+
+        evidence, available = await _channelguard_profile_links(bot, 111, force_refresh=True)
+
         self.assertTrue(available)
         self.assertEqual(evidence, [])
 
