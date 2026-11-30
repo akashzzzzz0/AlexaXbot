@@ -149,7 +149,7 @@ async def confirm_anonymous_action(callback: CallbackQuery, bot: Bot, db_session
         await callback.answer(f"Action failed: {str(exc)[:150]}", show_alert=True)
 
 router.message.outer_middleware(AdminActionMiddleware(
-    commands={"ban", "sban", "dban", "tban", "unban", "kick", "mute", "smute", "unmute", "warn", "unwarn", "warns", "warnings", "history", "note", "del", "purg", "pin", "unpin", "ro", "setrole", "clearrole", "role", "resetwarn", "resetwarns", "approvebio", "channelguard", "promote", "demote"}
+    commands={"ban", "sban", "dban", "tban", "unban", "kick", "mute", "smute", "unmute", "warn", "unwarn", "warns", "warnings", "history", "note", "del", "purg", "pin", "unpin", "ro", "setrole", "clearrole", "role", "resetwarn", "resetwarns", "approvebio", "unapprovebio", "channelguard", "promote", "demote"}
 ))
 router.callback_query.outer_middleware(AdminActionMiddleware(prefixes=("mod:", "mute_duration:", "ban_duration:", "warn_action:", "ban_confirm:", "anon_confirm:", "anon_cancel:")))
 
@@ -557,6 +557,33 @@ async def cmd_approvebio(message: Message, db_session: AsyncSession, **kwargs):
     )
 
 
+@router.message(Command("unapprovebio"))
+async def cmd_unapprovebio(message: Message, db_session: AsyncSession, **kwargs):
+    """Remove a member from the Bio+Channel Analyser whitelist."""
+    if message.chat.type not in ("group", "supergroup"):
+        await message.reply("Use /unapprovebio in a group.")
+        return
+    target, _ = await get_target_user(message, db_session)
+    if not target:
+        await message.reply("Reply to the member or use /unapprovebio @username (or user ID).")
+        return
+    member = await db_session.scalar(select(GroupMember).where(
+        GroupMember.group_id == message.chat.id, GroupMember.user_id == target.id
+    ))
+    if member is None or not member.is_whitelisted:
+        await message.reply("ℹ️ This member is not on the Bio+Channel whitelist.")
+        return
+    member.is_whitelisted = False
+    try:
+        await db_session.commit()
+    except Exception as exc:
+        await db_session.rollback()
+        logger.warning("Could not remove Bio+Channel whitelist entry", group_id=message.chat.id, user_id=target.id, error=str(exc))
+        await message.reply("❌ Could not remove this whitelist entry. Try again.")
+        return
+    await message.reply(f"✅ {escape(safe_username(target))} has been removed from the Bio+Channel whitelist. Protection applies again.", parse_mode="HTML")
+
+
 @router.message(Command("ban"))
 async def cmd_ban(message: Message, bot: Bot, _: callable, db_session: AsyncSession, db_group=None, db_user=None, **kwargs):
     if message.chat.type == "private":
@@ -791,10 +818,24 @@ async def cmd_unmute(message: Message, bot: Bot, _: callable, db_session: AsyncS
         await message.answer("This command only works in groups.")
         return
     target, _reason = await get_target_user(message, db_session)
+    # Bare /unmute is a member self-service action; targeted unmute stays admin-only.
+    if not target and message.from_user:
+        target_id = message.from_user.id
+        try:
+            success = await unmute_user(bot, db_session, message.chat.id, target_id, target_id)
+            if success:
+                await db_session.commit()
+                await message.answer("✅ You have been unmuted.")
+            else:
+                await db_session.rollback()
+                await message.answer("❌ Self-unmute failed. You may not be muted, or Alexa may lack Restrict Members permission.")
+        except Exception as exc:
+            await db_session.rollback()
+            logger.warning("Self-unmute failed", chat_id=message.chat.id, user_id=target_id, error=str(exc))
+            await message.answer("❌ Could not unmute you right now. Please ask a group admin.")
+        return
     if not target:
-        await message.answer(
-            "Reply to the muted member's message with /unmute, or use /unmute <user ID>."
-        )
+        await message.answer("Reply to the muted member's message with /unmute, or use /unmute <user ID>.")
         return
     try:
         if await _queue_anonymous_confirmation(message, "unmute", target):
