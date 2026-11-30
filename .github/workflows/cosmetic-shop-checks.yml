@@ -16,6 +16,8 @@ jobs:
           python-version: "3.11"
       - name: Compile bot modules
         run: python -m compileall -q bot
+      - name: Test animated profile card and companion rendering
+        run: python -m unittest discover -s tests -p 'test_profile_card.py'
       - name: Verify shop catalog, inventory and API wiring
         run: |
           python - <<'PY'
