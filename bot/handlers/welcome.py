@@ -676,7 +676,7 @@ async def on_new_member(event: ChatMemberUpdated, db_session: AsyncSession, **kw
                         chat.id, user.id, user.full_name or user.first_name or "User",
                         state, count, warning_id,
                     )
-                    if notice and _channelguard_should_send_notice(chat.id, user.id, state):
+                    if notice:
                         await event.bot.send_message(chat.id, notice, parse_mode="HTML", reply_markup=markup)
                     if state in ("muted", "mute_failed"):
                         return
