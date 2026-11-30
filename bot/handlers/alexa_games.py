@@ -131,6 +131,16 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
         # A missing/private profile photo must not prevent the profile card.
         avatar_bytes = None
 
+    equipped_rows = (await db_session.execute(
+        select(ShopItem.category, ShopItem.code, ShopItem.name_key)
+        .join(UserShopItem, UserShopItem.item_id == ShopItem.id)
+        .where(UserShopItem.user_id == account.id, UserShopItem.is_equipped.is_(True))
+    )).all()
+    equipped_items = [
+        {"category": row.category, "code": row.code, "name": row.name_key}
+        for row in equipped_rows
+    ]
+
     from bot.services.profile_card import render_animated_profile_card
     gif_bytes = render_animated_profile_card(
         name=account.first_name or "Player",
@@ -141,6 +151,7 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
         deaths=int(game_profile.deaths or 0),
         rank=rank_position,
         avatar_bytes=avatar_bytes,
+        equipped_items=equipped_items,
     )
     await message.answer_animation(
         BufferedInputFile(gif_bytes, filename="alexa-profile.gif"),
@@ -367,8 +378,86 @@ async def task(message: Message, _: callable, **kwargs):
 @router.message(Command("items"))
 async def items(message: Message, db_session: AsyncSession, db_user, **kwargs):
     rows = (await db_session.execute(select(UserShopItem, ShopItem).join(ShopItem, ShopItem.id == UserShopItem.item_id).where(UserShopItem.user_id == db_user.id).order_by(UserShopItem.purchased_at.desc()).limit(30))).all()
-    text = "🎒 <b>Your Items</b>\n\n" + ("\n".join(f"{item.icon or '🎁'} {escape(item.name_key)} × {owned.quantity}" for owned,item in rows) if rows else "You have no items yet. Open /menu → Economy → Shop to buy items.")
+    text = "🎒 <b>Your Items</b>\\n\\n" + ("\\n".join(
+        f"{'✅ ' if owned.is_equipped else ''}{item.icon or '🎁'} {escape(item.name_key)} × {owned.quantity}"
+        for owned,item in rows
+    ) if rows else "You have no items yet. Open /menu → Economy → Shop to buy items.")
+    text += "\\n\\nUse <code>/equip item_code</code> to display a cosmetic on /profile."
     await message.reply(text, parse_mode="HTML")
+    await message.reply(text, parse_mode="HTML")
+
+@router.message(Command("equip"))
+async def equip_shop_item(message: Message, db_session: AsyncSession, db_user, **kwargs):
+    """Equip one owned cosmetic per category for the animated game profile."""
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2:
+        await message.reply(
+            "Usage: /equip item_code\\nExample: /equip neon_frame\\n"
+            "Use /items to see your collection."
+        )
+        return
+    item_key = parts[1].strip().strip('"').strip("'")
+    owned_item = await db_session.execute(
+        select(UserShopItem, ShopItem)
+        .join(ShopItem, ShopItem.id == UserShopItem.item_id)
+        .where(
+            UserShopItem.user_id == db_user.id,
+            (func.lower(ShopItem.code) == item_key.lower())
+            | (func.lower(ShopItem.name_key) == item_key.lower()),
+        )
+    )
+    match = owned_item.first()
+    if not match:
+        await message.reply("You don't own that item. Buy it from the Shop first.")
+        return
+    owned, item = match
+    category = (item.category or "").lower()
+    if category not in {"frames", "pets", "badges", "titles", "backgrounds", "effects"}:
+        await message.reply("This item is not an equipable profile cosmetic.")
+        return
+    current = (await db_session.execute(
+        select(UserShopItem, ShopItem)
+        .join(ShopItem, ShopItem.id == UserShopItem.item_id)
+        .where(
+            UserShopItem.user_id == db_user.id,
+            ShopItem.category == item.category,
+            UserShopItem.is_equipped.is_(True),
+        )
+    )).all()
+    for current_owned, _current_item in current:
+        current_owned.is_equipped = False
+    owned.is_equipped = True
+    await db_session.flush()
+    await message.reply(
+        f"✅ Equipped <b>{escape(item.name_key)}</b>. It will appear on your animated /profile.",
+        parse_mode="HTML",
+    )
+
+
+@router.message(Command("unequip"))
+async def unequip_shop_item(message: Message, db_session: AsyncSession, db_user, **kwargs):
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2:
+        await message.reply("Usage: /unequip frames|pets|badges|titles|backgrounds|effects")
+        return
+    category = parts[1].strip().lower()
+    if category not in {"frames", "pets", "badges", "titles", "backgrounds", "effects"}:
+        await message.reply("Choose a valid cosmetic category.")
+        return
+    rows = (await db_session.execute(
+        select(UserShopItem)
+        .join(ShopItem, ShopItem.id == UserShopItem.item_id)
+        .where(
+            UserShopItem.user_id == db_user.id,
+            ShopItem.category == category,
+            UserShopItem.is_equipped.is_(True),
+        )
+    )).scalars().all()
+    for row in rows:
+        row.is_equipped = False
+    await db_session.flush()
+    await message.reply(f"Removed equipped {category} from your animated /profile.")
+
 
 @router.message(Command("pfp"))
 async def pfp(message: Message, **kwargs):
