@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#090d18"><title>ALEXA • Cosmetic Shop</title>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js"}}</script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{color-scheme:dark;--gold:#e9bd68;--muted:#9da8bd;--panel:#151e30;--line:#293750}
@@ -59,7 +60,7 @@ footer{position:fixed;bottom:0;left:0;right:0;padding:12px 16px calc(12px + env(
 /* Real 3D animal viewer (Three.js). One lightweight model per visible preview. */
 .pet3d{width:100%;height:100%;min-height:104px;position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at 50% 42%,#52617a66,transparent 68%)}
 .pet3d canvas{display:block;width:100%!important;height:100%!important;position:absolute;inset:0;z-index:1}
-.pet3d-loading{font-size:10px;color:#d9bd83;z-index:0}
+.pet3d-loading{font-size:10px;color:#d9bd83;z-index:0}.frame-art{filter:drop-shadow(0 0 10px #e9bd6866)}.effect-art{filter:drop-shadow(0 0 13px #ff782a88)}
 .stage .pet3d{width:min(100%,330px);height:220px;background:transparent}
 .stage .pet3d canvas{height:100%!important}
 </style></head>
@@ -109,66 +110,102 @@ function iconFor(x){
  }
  function golden(c){return c==='#e8edf2'?'#fff':c==='#48a99e'?'#83d6c5':c==='#d88b36'?'#f3bc62':c==='#aeb9c6'?'#e0e5ec':c==='#e9e0d5'?'#fff7ef':c==='#d87932'?'#f3a45e':c==='#e76d37'?'#ffb05e':c==='#d5b47b'?'#f0d9a8':c==='#b85d35'?'#e89562':gold;}
  if(cat==='avatars')return '<svg class="pet-art avatar-art" viewBox="0 0 180 150" role="img" aria-label="'+esc(x.name)+' avatar">'+defs+'<circle cx="90" cy="72" r="66" fill="url(#'+uid+'-glow)"/><path d="M27 149 Q31 94 90 91 Q149 94 153 149Z" fill="url(#'+uid+'-fur)" stroke="#3a2a27" stroke-width="4"/><path d="M53 63 Q45 14 92 16 Q139 18 127 66 Q111 42 89 43 Q68 44 53 63Z" fill="#25263a"/><ellipse cx="90" cy="65" rx="34" ry="39" fill="#d6a17e"/><path d="M74 67 L82 67 M99 67 L107 67" stroke="#30222a" stroke-width="5" stroke-linecap="round"/><path d="M83 84 Q90 91 97 84" stroke="#77433e" fill="none" stroke-width="3"/><path d="M43 32 L90 7 L137 32" fill="none" stroke="'+gold+'" stroke-width="6" stroke-linecap="round"/><circle cx="90" cy="10" r="6" fill="#fff1ba"/></svg>';
- if(cat==='frames')return '<svg class="pet-art frame-art" viewBox="0 0 180 150" role="img" aria-label="'+esc(x.name)+' frame"><rect x="30" y="12" width="120" height="126" rx="25" fill="#15243a" stroke="'+gold+'" stroke-width="11"/><rect x="40" y="22" width="100" height="106" rx="18" fill="none" stroke="#fff1c8" stroke-width="2" stroke-dasharray="7 5"/><path d="M90 34 L101 61 L130 63 L108 82 L115 111 L90 95 L65 111 L72 82 L50 63 L79 61Z" fill="'+gold+'"/><path d="M-20 30 L200 30" stroke="#fff" stroke-width="18" opacity=".45" class="shine"/></svg>';
+ if(cat==='frames')return '<svg class="pet-art frame-art" viewBox="0 0 180 150" role="img" aria-label="'+esc(x.name)+' live-stream profile frame"><defs><linearGradient id="'+uid+'-rail" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0bd"/><stop offset=".35" stop-color="'+gold+'"/><stop offset=".72" stop-color="'+deep+'"/><stop offset="1" stop-color="#fff0bd"/></linearGradient><filter id="'+uid+'-glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><rect x="27" y="7" width="126" height="136" rx="28" fill="#091321" stroke="url(#'+uid+'-rail)" stroke-width="9" filter="url(#'+uid+'-glow)"/><rect x="37" y="17" width="106" height="116" rx="21" fill="#1c2b42" stroke="#fff0c7" stroke-opacity=".65" stroke-width="1.6"/><circle cx="90" cy="70" r="34" fill="#0b1524" stroke="'+gold+'" stroke-width="2.5"/><circle cx="90" cy="70" r="28" fill="url(#'+uid+'-glow)" opacity=".65"/><path d="M90 42 L97 61 L117 63 L102 76 L106 96 L90 85 L74 96 L78 76 L63 63 L83 61Z" fill="'+gold+'" opacity=".82"/><path d="M29 29 L45 13 L57 13 M151 29 L135 13 L123 13 M29 121 L45 137 L57 137 M151 121 L135 137 L123 137" fill="none" stroke="#fff1c8" stroke-width="3" stroke-linecap="round"/><circle cx="90" cy="8" r="4" fill="#fff5d5"/><circle cx="90" cy="142" r="4" fill="'+gold+'"/><path d="M0 48 L180 48" stroke="#fff" stroke-width="9" opacity=".16" class="shine"/></svg>';
  if(cat==='backgrounds')return '<svg class="pet-art scenery-art" viewBox="0 0 180 150" role="img" aria-label="'+esc(x.name)+' animated scene">'+defs+'<rect width="180" height="150" rx="14" fill="#101c35"/><circle cx="135" cy="32" r="19" fill="'+gold+'" opacity=".9"/><g class="scenery"><path d="M0 112 L40 68 L69 104 L105 48 L180 117 V150 H0Z" fill="'+deep+'"/><path d="M0 129 L58 94 L91 127 L142 82 L180 120 V150 H0Z" fill="'+gold+'" opacity=".42"/></g>'+Array.from({length:9},(_,i)=>'<circle cx="'+(12+i*19)+'" cy="'+(15+(i%3)*16)+'" r="1.8" fill="#fff4ce"><animate attributeName="opacity" values=".2;1;.2" dur="'+(1.2+i*.17)+'s" repeatCount="indefinite"/></circle>').join('')+'</svg>';
- if(cat==='effects')return '<svg class="pet-art effect-art" viewBox="0 0 180 150" role="img" aria-label="'+esc(x.name)+' animated effect">'+defs+'<circle cx="90" cy="75" r="48" fill="none" stroke="'+gold+'" stroke-width="3" stroke-dasharray="8 7" class="orbit"/><circle cx="90" cy="75" r="31" fill="url(#'+uid+'-glow)"/><path d="M90 23 L101 63 L143 75 L101 87 L90 127 L79 87 L37 75 L79 63Z" fill="'+gold+'"/><circle cx="90" cy="75" r="11" fill="#fff3c9"/></svg>';
+ if(cat==='effects')return '<svg class="pet-art effect-art" viewBox="0 0 180 150" role="img" aria-label="'+esc(x.name)+' animated flame effect"><defs><radialGradient id="'+uid+'-fire"><stop stop-color="#fff8c8"/><stop offset=".35" stop-color="#ffca54"/><stop offset=".72" stop-color="#ff6a24"/><stop offset="1" stop-color="#9f1d24" stop-opacity="0"/></radialGradient><linearGradient id="'+uid+'-flame" x1="0" y1="1" x2="0" y2="0"><stop stop-color="#b91c1c"/><stop offset=".48" stop-color="#ff6b25"/><stop offset="1" stop-color="#ffe9a3"/></linearGradient></defs><ellipse cx="90" cy="126" rx="54" ry="12" fill="url(#'+uid+'-fire)" opacity=".8"/><path d="M88 126 C54 104 78 81 76 54 C94 70 97 85 98 91 C116 72 115 49 108 28 C148 63 137 104 112 126Z" fill="url(#'+uid+'-flame)"/><path d="M89 125 C74 107 91 93 91 76 C109 92 110 108 101 125Z" fill="#fff0a8"/><path d="M42 115 C30 97 45 87 43 74 C61 89 60 104 53 117 M132 116 C122 99 137 87 135 73 C151 90 151 104 143 117" fill="none" stroke="#ff9d39" stroke-width="7" stroke-linecap="round"/><g fill="#ffe7a0"><circle cx="48" cy="48" r="3"><animate attributeName="cy" values="48;19;48" dur="2s" repeatCount="indefinite"/></circle><circle cx="132" cy="38" r="2.5"><animate attributeName="cy" values="38;12;38" dur="1.7s" repeatCount="indefinite"/></circle><circle cx="65" cy="75" r="2"><animate attributeName="cy" values="75;42;75" dur="2.2s" repeatCount="indefinite"/></circle><circle cx="119" cy="68" r="2"><animate attributeName="cy" values="68;34;68" dur="1.9s" repeatCount="indefinite"/></circle></g></svg>';
  return '<svg class="pet-art badge-art" viewBox="0 0 180 150" role="img" aria-label="'+esc(x.name)+' animated badge"><path d="M90 12 L107 50 L149 56 L119 85 L126 128 L90 108 L54 128 L61 85 L31 56 L73 50Z" fill="url(#'+uid+'-fur)" stroke="#fff0bd" stroke-width="4"/><circle cx="90" cy="72" r="20" fill="#fff1c9" opacity=".8"/><path d="M90 52 L96 68 L113 72 L96 78 L90 94 L84 78 L67 72 L84 68Z" fill="'+deep+'"/></svg>';
 }
 function petMotion(code){if(code.includes('lion'))return 'pet-lion';if(code.includes('cat'))return 'pet-cat';if(code.includes('tiger'))return 'pet-tiger';if(code.includes('wolf')||code.includes('husky'))return 'pet-wolf';if(code.includes('fox'))return 'pet-fox';if(code.includes('owl'))return 'pet-owl';if(code.includes('dragon'))return 'pet-dragon';if(code.includes('rabbit'))return 'pet-rabbit';if(code.includes('panda'))return 'pet-panda';if(code.includes('leopard'))return 'pet-leopard';return 'walk'}
 
-let THREE_READY=null;
+let THREE_READY=null,GLTF_LOADER_READY=null;
+const PET_MODEL_URLS={
+ lion:'https://cdn.3dassets.dev/assets/30195/v1/model.glb',
+ tiger:'https://cdn.3dassets.dev/assets/30200/v1/model.glb',
+ snowleopard:'https://cdn.3dassets.dev/assets/6066/v1/model.glb',
+ wolf:'https://cdn.mint.gg/owned-artifacts/05d6b83fe2e9ec93a133257fbe1c668d95edaf19c0342de7651a2c9331b40022',
+ fox:'https://cdn.3dassets.dev/assets/6062/v1/model.glb',
+ panda:'https://cdn.3dassets.dev/assets/6055/v1/model.glb',
+ redpanda:'https://cdn.3dassets.dev/assets/6067/v1/model.glb',
+ owl:'https://cdn.mint.gg/owned-artifacts/84b573359bed07b2dbee22e143ac9fd79a000e2ae4c10d7d88077a5f36902f53',
+ rabbit:'https://cdn.mint.gg/owned-artifacts/bdc5e306cfba96a92514388f91b006407b9df8f484f34579a137e7a94c54142c',
+ cat:'https://cdn.3dassets.dev/assets/20538/v1/model.glb',
+ dragon:'https://cdn.3dassets.dev/assets/36694/v1/model.glb'
+};
+const PET_MODEL_CACHE=new Map();
+function petModelKey(code){
+ const c=String(code||'').toLowerCase();
+ if(c.includes('lion'))return 'lion';
+ if(c.includes('tiger'))return 'tiger';
+ if(c.includes('leopard')||c.includes('snow_cat'))return 'snowleopard';
+ if(c.includes('wolf')||c.includes('husky'))return 'wolf';
+ if(c.includes('fox'))return 'fox';
+ if(c.includes('red_panda')||c.includes('red-panda'))return 'redpanda';
+ if(c.includes('panda'))return 'panda';
+ if(c.includes('owl'))return 'owl';
+ if(c.includes('rabbit'))return 'rabbit';
+ if(c.includes('dragon'))return 'dragon';
+ if(c.includes('cat'))return 'cat';
+ if(c.includes('phoenix'))return 'owl';
+ return null;
+}
 function loadThree(){if(!THREE_READY)THREE_READY=import('https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js');return THREE_READY}
-function buildAnimal(T,code){
- const c=code.toLowerCase(),lion=c.includes('lion'),tiger=c.includes('tiger'),wolf=c.includes('wolf')||c.includes('husky'),cat=c.includes('cat'),owl=c.includes('owl'),dragon=c.includes('dragon'),rabbit=c.includes('rabbit'),panda=c.includes('panda'),fox=c.includes('fox'),phoenix=c.includes('phoenix'),leopard=c.includes('leopard'),red=c.includes('red_panda');
- const fur=lion?0xc98736:tiger?0xd88b36:wolf?0x9baaba:cat?0xd9e0e7:owl?0x80674f:dragon?0x319b91:rabbit?0xe8ddd2:panda?0xe9e6df:fox?0xd87932:phoenix?0xe76d37:leopard?0xc9a66e:red?0xb85d35:0xc9a66e;
- const dark=lion?0x63371f:tiger?0x38261c:wolf?0x465362:cat?0x66717d:owl?0x42382f:dragon?0x164e50:rabbit?0xa99a8b:panda?0x20232c:fox?0x66351f:phoenix?0x792b20:leopard?0x5b4634:red?0x623626:0x554333;
- const cream=panda||cat||rabbit?0xf2eee7:0xe6c9a5;
- const root=new T.Group(),rig=new T.Group();root.add(rig);
- const mat=(color,rough=.82,metal=0)=>new T.MeshStandardMaterial({color,roughness:rough,metalness:metal});
- const coat=mat(fur),shade=mat(dark),pale=mat(cream),black=mat(0x171923,.35),eye=mat(0xf3c86a,.25),shine=mat(0xffffff,.2);
- function ball(parent,x,y,z,sx,sy,sz,m){const o=new T.Mesh(new T.SphereGeometry(1,24,18),m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
- function link(parent,a,b,r,m){const d=new T.Vector3(...b).sub(new T.Vector3(...a)),o=new T.Mesh(new T.CylinderGeometry(r*.82,r,d.length(),12),m);o.position.copy(new T.Vector3(...a).add(new T.Vector3(...b)).multiplyScalar(.5));o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());o.castShadow=true;parent.add(o);return o}
- ball(rig,0,0,0,.9,.48,.42,coat);
- const chest=ball(rig,.52,-.02,0,.34,.43,.37,pale);
- const headPivot=new T.Group();headPivot.position.set(.58,.48,0);rig.add(headPivot);
- ball(headPivot,0,0,0,.43,.42,.38,coat);
- ball(headPivot,.28,-.17,.015,.29,.2,.29,pale);
- ball(headPivot,.48,-.09,.02,.075,.065,.09,black);
- for(const z of [-.205,.205]){ball(headPivot,.13,.09,z,.105,.14,.065,shade);ball(headPivot,.16,.105,z*1.23,.045,.065,.025,eye);ball(headPivot,.175,.13,z*1.34,.018,.025,.012,shine)}
- const ears=[];
- if(owl){for(const z of [-.22,.22])ball(headPivot,-.08,.34,z,.19,.22,.16,shade);ball(headPivot,.15,-.35,0,.1,.14,.12,mat(0xd68b35))}
- else if(!lion){for(const z of [-.25,.25]){const ear=ball(headPivot,-.12,.35,z,.13,rabbit?.46:.22,.105,coat);ears.push(ear);if(rabbit)ball(headPivot,-.11,.38,z*1.45,.06,.34,.04,mat(0xd99da6))}}
- if(lion){for(let i=0;i<14;i++){const a=i*Math.PI*2/14;const m=ball(headPivot,Math.cos(a)*.27,Math.sin(a)*.25,Math.sin(a)*.2,.2,.23,.17,mat(i%2?0x9b5428:0xb86e32));m.position.z+=Math.cos(a)*.08} }
- const legs=[];
- for(const x of [-.55,.55])for(const z of [-.24,.24]){const pivot=new T.Group();pivot.position.set(x,-.23,z);rig.add(pivot);link(pivot,[0,0,0],[.02,-.43,0],.105,coat);ball(pivot,.07,-.44,.015,.17,.11,.14,shade);legs.push(pivot)}
- const tailPivot=new T.Group();tailPivot.position.set(-.77,.08,0);rig.add(tailPivot);
- const curve=new T.CatmullRomCurve3([new T.Vector3(0,0,0),new T.Vector3(-.28,.12,.02),new T.Vector3(-.48,.34,.04),new T.Vector3(-.62,.29,.05)]);
- const tailMesh=new T.Mesh(new T.TubeGeometry(curve,20,fox||red?.095:.055,10,false),coat);tailMesh.castShadow=true;tailPivot.add(tailMesh);
- ball(tailPivot,-.62,.29,.05,fox||red?.14:.09,fox||red?.13:.09,fox||red?.13:.09,fox||red?mat(0xf0e7d9):shade);
- if(tiger||leopard){for(let i=0;i<5;i++){const z=(i-2)*.13;const stripe=ball(rig,-.18+(i%2)*.25,.14,z,.09,.31,.025,shade);stripe.rotation.z=.55}}
- if(owl||dragon||phoenix){const wings=[];for(const z of [-1,1]){const w=new T.Group();w.position.set(-.08,.18,z*.3);rig.add(w);const feather=ball(w,-.18,.02,z*.27,.43,.12,.25,owl?mat(0x80674f):dragon?mat(0x267c78):mat(0xe96a32));feather.rotation.z=z*.15;wings.push(w)}root.userData.wings=wings}
- if(dragon){for(let i=0;i<3;i++){const horn=link(headPivot,[-.18,.28,(i-1)*.13],[-.35,.57,(i-1)*.18],.055,shade)}}
- if(panda){for(const z of [-.19,.19])ball(headPivot,.13,-.01,z,.13,.17,.055,shade)}
- root.userData={...root.userData,headPivot,tailPivot,legs,ears,rig,lion,owl,dragon,phoenix,cat,tiger,rabbit,wolf,fox};
- return root;
+function loadGLTFLoader(){if(!GLTF_LOADER_READY)GLTF_LOADER_READY=import('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/loaders/GLTFLoader.js');return GLTF_LOADER_READY}
+async function buildAnimal(T,code){
+ const key=petModelKey(code),url=key&&PET_MODEL_URLS[key];
+ if(!url)throw Error('No licensed 3D model is mapped for '+code);
+ if(!PET_MODEL_CACHE.has(key)){
+  const promise=(async()=>{const {GLTFLoader}=await loadGLTFLoader();const loader=new GLTFLoader();const gltf=await loader.loadAsync(url);return gltf.scene})()
+   .catch(error=>{PET_MODEL_CACHE.delete(key);throw error});
+  PET_MODEL_CACHE.set(key,promise);
+ }
+ const source=await PET_MODEL_CACHE.get(key);
+ const model=source.clone(true);
+ model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;if(o.material){o.material=o.material.clone();o.material.needsUpdate=true}}});
+ const bounds=new T.Box3().setFromObject(model),size=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3());
+ const maxDim=Math.max(size.x,size.y,size.z)||1;
+ model.scale.setScalar(1.7/maxDim);
+ model.position.set(-center.x*model.scale.x,-bounds.min.y*model.scale.y,-center.z*model.scale.z);
+ model.rotation.y=Math.PI;
+ model.userData.modelKey=key;
+ return model;
 }
 async function mountPet3D(el,animated=false){
  if(el.dataset.ready==='1')return;el.dataset.ready='1';
+ let renderer=null;
  try{
-  const T=await loadThree();const w=Math.max(110,el.clientWidth||180),h=Math.max(100,el.clientHeight||110);
-  const scene=new T.Scene();scene.background=null;
-  const camera=new T.PerspectiveCamera(33,w/h,.1,100);camera.position.set(3.1,1.55,4.8);camera.lookAt(0,.12,0);
-  const renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.setSize(w,h);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.25;el.replaceChildren(renderer.domElement);
-  scene.add(new T.HemisphereLight(0xdceaff,0x382b20,2.0));
-  const key=new T.DirectionalLight(0xffe0b1,3.1);key.position.set(3,5,4);scene.add(key);
-  const rim=new T.DirectionalLight(0x8ebdff,2);rim.position.set(-4,2,-3);scene.add(rim);
-  const floor=new T.Mesh(new T.CircleGeometry(1.2,40),new T.MeshBasicMaterial({color:0x111827,transparent:true,opacity:.35}));floor.rotation.x=-Math.PI/2;floor.position.y=-.78;scene.add(floor);
-  const animal=buildAnimal(T,el.dataset.pet3d||'');animal.scale.setScalar(el.closest('.stage') ? 1.45 : 1.0);scene.add(animal);
-  const clock=new T.Clock();
-  function draw(){const t=clock.getElapsedTime();if(animated){animal.rotation.y=Math.sin(t*.55)*.13;animal.position.y=Math.sin(t*1.6)*.035;animal.userData.headPivot.rotation.y=Math.sin(t*1.15)*.09;animal.userData.tailPivot.rotation.z=Math.sin(t*2.4)*.24;animal.userData.legs.forEach((p,i)=>p.rotation.z=Math.sin(t*2.5+i*Math.PI)*.08);(animal.userData.wings||[]).forEach((p,i)=>p.rotation.z=Math.sin(t*5+i*Math.PI)*.38);if(animal.userData.lion)animal.userData.headPivot.rotation.x=Math.max(0,Math.sin(t*1.25)-.82)*.35;if(animal.userData.owl)animal.userData.headPivot.rotation.y=Math.sin(t*.8)*.32;if(animal.userData.rabbit)animal.position.y=Math.max(0,Math.sin(t*2.3)-.55)*.24}
-   renderer.render(scene,camera);if(animated)requestAnimationFrame(draw);else{const snapshot=renderer.domElement.toDataURL('image/png');const image=document.createElement('img');image.src=snapshot;image.alt=el.dataset.name||'3D pet';image.style.cssText='width:100%;height:100%;object-fit:contain;position:absolute;inset:0';el.replaceChildren(image);const gl=renderer.getContext();renderer.dispose();gl.getExtension('WEBGL_lose_context')?.loseContext()}}
-  draw();
- }catch(e){el.innerHTML='<span class="pet3d-loading">3D preview unavailable</span>';console.warn('3D pet preview failed',e)}
+  const T=await loadThree(),w=Math.max(110,el.clientWidth||180),h=Math.max(100,el.clientHeight||110);
+  const scene=new T.Scene();
+  const camera=new T.PerspectiveCamera(32,w/h,.05,100);camera.position.set(2.7,1.7,4.9);camera.lookAt(0,.55,0);
+  renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer.setSize(w,h);
+  renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
+  el.replaceChildren(renderer.domElement);
+  scene.add(new T.HemisphereLight(0xeaf2ff,0x45352a,1.7));
+  const key=new T.DirectionalLight(0xffe2bd,2.6);key.position.set(3,5,4);scene.add(key);
+  const rim=new T.DirectionalLight(0x91bfff,1.65);rim.position.set(-4,2,-3);scene.add(rim);
+  const fill=new T.PointLight(0xffc978,.55,8);fill.position.set(0,1.5,3);scene.add(fill);
+  const floor=new T.Mesh(new T.CircleGeometry(1.05,48),new T.MeshBasicMaterial({color:0x111827,transparent:true,opacity:.3}));
+  floor.rotation.x=-Math.PI/2;floor.position.y=-.015;scene.add(floor);
+  const animal=await buildAnimal(T,el.dataset.pet3d||'');scene.add(animal);
+  const clock=new T.Clock();let raf=0;
+  function draw(){
+   const t=clock.getElapsedTime();
+   if(animated){animal.rotation.y=Math.PI+Math.sin(t*.34)*.13;animal.position.y=Math.sin(t*.8)*.012}
+   renderer.render(scene,camera);
+   if(animated)raf=requestAnimationFrame(draw);
+   else{
+    const img=document.createElement('img');img.src=renderer.domElement.toDataURL('image/png');img.alt=el.dataset.name||'3D companion';
+    img.style.cssText='width:100%;height:100%;object-fit:contain;position:absolute;inset:0';
+    el.replaceChildren(img);renderer.dispose();renderer.forceContextLoss();
+   }
+  }
+  draw();el.dataset.renderer='1';
+  if(animated)el._stopPet3D=()=>cancelAnimationFrame(raf);
+ }catch(e){
+  el.dataset.ready='0';el.innerHTML='<span class="pet3d-loading">3D model could not load</span>';
+  console.warn('Pet GLB preview failed',el.dataset.pet3d,e);
+  if(renderer){renderer.dispose();renderer.forceContextLoss()}
+ }
 }
 function mountPetPreviews(animatedHero=false){
  document.querySelectorAll('.pet3d').forEach(el=>{const isHero=!!el.closest('#heroPet');mountPet3D(el,isHero)});
