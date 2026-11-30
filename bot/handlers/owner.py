@@ -183,7 +183,7 @@ def _group_detail_kb(group_id: int):
     builder = InlineKeyboardBuilder()
     builder.button(text="🛡️ Security Settings", callback_data=f"owner:security:{group_id}")
     builder.button(text="🔒 Content Locks", callback_data=f"owner:locks:{group_id}")
-    builder.button(text="🛡️ Bio Link Protection", callback_data=f"owner:biolink:{group_id}")
+    builder.button(text="🔎 Bio+Channel Analyser", callback_data=f"owner:biolink:{group_id}")
     builder.button(text="🚨 Emergency Lockdown", callback_data=f"owner:emergency_view:{group_id}")
     builder.button(text="📈 Activity", callback_data=f"owner:activity:{group_id}")
     builder.button(text="🔗 Group Link", callback_data=f"owner:link:{group_id}")
@@ -624,7 +624,7 @@ async def _render_owner_security(callback: CallbackQuery, session: AsyncSession,
 def _owner_biolink_kb(group_id: int, enabled: bool, action: str, duration: int):
     builder = InlineKeyboardBuilder()
     builder.button(
-        text=("🟢 Protection ON" if enabled else "🔴 Protection OFF"),
+        text=("🟢 Bio+Channel Analyser ON" if enabled else "🔴 Bio+Channel Analyser OFF"),
         callback_data=f"owner:biolink_toggle:{group_id}",
     )
     for value, label in (
@@ -669,11 +669,11 @@ async def _owner_render_biolink(callback: CallbackQuery, session: AsyncSession, 
         "warn": "warnings only",
     }
     await callback.message.edit_text(
-        f"🛡️ <b>Bio Link Protection — {escape(group.title)}</b>\n\n"
+        f"🔎 <b>Bio+Channel Analyser — {escape(group.title)}</b>\n\n"
         f"Status: <b>{'ON' if setting.enabled else 'OFF'}</b>\n"
         f"Action: <b>{escape(labels.get(config.action, config.action))}</b>\n"
         f"Mute duration: <b>{max(1, config.mute_duration // 60)} minutes</b>\n\n"
-        "Manage this group's Bio Link Protection from the Owner Panel.",
+        "One switch controls both Bio Link Protection and connected personal-channel analysis. No /channelguard command is needed. The analyser checks member bios and connected-channel details/posts for non-ALEXA links.",
         parse_mode="HTML",
         reply_markup=_owner_biolink_kb(group_id, bool(setting.enabled), config.action, config.mute_duration),
     )
