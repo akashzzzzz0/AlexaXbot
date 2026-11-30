@@ -23,7 +23,14 @@ def bio_link_protection_kb(enabled=False):
 
 def bio_link_action_kb(action="warn_mute", mute_duration=3600):
     b = InlineKeyboardBuilder()
-    b.button(text="✅ 3 warnings → 1 hour mute", callback_data="mod:bio_action:warn_mute")
+    b.button(
+        text=("✅ " if action == "warn_mute" else "") + "3 warnings → 1 hour mute",
+        callback_data="mod:bio_action:warn_mute",
+    )
+    b.button(
+        text=("✅ " if action == "warn_ban" else "") + "3 warnings → permanent ban",
+        callback_data="mod:bio_action:warn_ban",
+    )
     b.button(text="💾 Save Settings", callback_data="mod:bio_settings_save")
     b.button(text="◀️ Back", callback_data="mod:bio_link_protection")
     b.adjust(1)

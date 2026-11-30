@@ -149,7 +149,7 @@ async def confirm_anonymous_action(callback: CallbackQuery, bot: Bot, db_session
         await callback.answer(f"Action failed: {str(exc)[:150]}", show_alert=True)
 
 router.message.outer_middleware(AdminActionMiddleware(
-    commands={"ban", "sban", "dban", "tban", "unban", "kick", "mute", "smute", "unmute", "warn", "unwarn", "warns", "warnings", "history", "note", "del", "purg", "pin", "unpin", "ro", "setrole", "clearrole", "role", "resetwarn", "resetwarns", "approvebio", "channelguard", "promote", "demote"}
+    commands={"ban", "sban", "dban", "tban", "unban", "kick", "mute", "smute", "unmute", "warn", "unwarn", "warns", "warnings", "history", "note", "del", "purg", "pin", "unpin", "ro", "setrole", "clearrole", "role", "resetwarn", "resetwarns", "approvebio", "unapprovebio", "channelguard", "promote", "demote"}
 ))
 router.callback_query.outer_middleware(AdminActionMiddleware(prefixes=("mod:", "mute_duration:", "ban_duration:", "warn_action:", "ban_confirm:", "anon_confirm:", "anon_cancel:")))
 
@@ -372,14 +372,14 @@ async def open_bio_link_settings(callback: CallbackQuery, db_session: AsyncSessi
         await callback.answer("Could not verify your group-admin permissions.", show_alert=True)
         return
     config = await db_session.scalar(select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == chat.id))
-    action = "warn_mute"
+    action = config.action if config and config.action in {"warn_mute", "warn_ban"} else "warn_mute"
     duration = 3600
     _bio_link_settings_drafts[(chat.id, callback.from_user.id)] = {"action": action, "duration": duration}
     await callback.message.edit_text(
         "⚙️ <b>ChannelGuard Settings</b>\n\n"
-        "ChannelGuard has one fixed action: 3 warnings, then a 1-hour mute. "
-        "Save Settings to apply this rule to the group.\n\n"
-        "Selected action: <b>3 WARNINGS → 1 HOUR MUTE</b>",
+        "Choose what happens after 3 Bio+Channel warnings. "
+        "You can apply a 1-hour mute or a permanent ban. Save Settings to apply.\n\n"
+        f"Selected action: <b>{'3 WARNINGS → PERMANENT BAN' if action == 'warn_ban' else '3 WARNINGS → 1 HOUR MUTE'}</b>",
         parse_mode="HTML",
         reply_markup=bio_link_action_kb(action, duration),
     )
@@ -389,15 +389,15 @@ async def open_bio_link_settings(callback: CallbackQuery, db_session: AsyncSessi
 @router.callback_query(F.data.startswith("mod:bio_action:"))
 async def select_bio_link_action(callback: CallbackQuery, **kwargs):
     action = callback.data.rsplit(":", 1)[-1]
-    if action != "warn_mute":
+    if action not in {"warn_mute", "warn_ban"}:
         await callback.answer("Invalid action.", show_alert=True)
         return
     key = (callback.message.chat.id, callback.from_user.id)
     draft = _bio_link_settings_drafts.setdefault(key, {"action": "warn_mute", "duration": 3600})
-    draft["action"] = "warn_mute"
+    draft["action"] = action
     draft["duration"] = 3600
-    await callback.message.edit_reply_markup(reply_markup=bio_link_action_kb("warn_mute", 3600))
-    await callback.answer(f"Action selected: {action.upper()}. Save to apply.")
+    await callback.message.edit_reply_markup(reply_markup=bio_link_action_kb(action, 3600))
+    await callback.answer("Action selected. Save to apply.")
 
 
 @router.callback_query(F.data.startswith("mod:bio_duration:"))
@@ -441,7 +441,7 @@ async def save_bio_link_settings(callback: CallbackQuery, db_session: AsyncSessi
             BioLinkProtectionConfig(group_id=chat.id, action="warn_mute", mute_duration=3600),
             BioLinkProtectionConfig, BioLinkProtectionConfig.group_id == chat.id,
         )
-    config.action = "warn_mute"
+    config.action = draft.get("action", "warn_mute")
     config.mute_duration = 3600
     try:
         await db_session.commit()
@@ -453,7 +453,7 @@ async def save_bio_link_settings(callback: CallbackQuery, db_session: AsyncSessi
     _bio_link_settings_drafts.pop(key, None)
     await callback.message.edit_text(
         "✅ <b>ChannelGuard settings saved</b>\n\n"
-        "Action: <b>3 WARNINGS → 1 HOUR MUTE</b>\n\n"
+        f"Action: <b>{'3 WARNINGS → PERMANENT BAN' if config.action == 'warn_ban' else '3 WARNINGS → 1 HOUR MUTE'}</b>\n\n"
         "These settings apply only to this group.",
         parse_mode="HTML",
         reply_markup=bio_link_protection_kb(await _bio_link_protection_enabled(db_session, chat.id)),
@@ -555,6 +555,33 @@ async def cmd_approvebio(message: Message, db_session: AsyncSession, **kwargs):
         f"✅ {escape(safe_username(target))} is approved for ChannelGuard and can keep links in their bio.",
         parse_mode="HTML",
     )
+
+
+@router.message(Command("unapprovebio"))
+async def cmd_unapprovebio(message: Message, db_session: AsyncSession, **kwargs):
+    """Remove a member from the Bio+Channel Analyser whitelist."""
+    if message.chat.type not in ("group", "supergroup"):
+        await message.reply("Use /unapprovebio in a group.")
+        return
+    target, _ = await get_target_user(message, db_session)
+    if not target:
+        await message.reply("Reply to the member or use /unapprovebio @username (or user ID).")
+        return
+    member = await db_session.scalar(select(GroupMember).where(
+        GroupMember.group_id == message.chat.id, GroupMember.user_id == target.id
+    ))
+    if member is None or not member.is_whitelisted:
+        await message.reply("ℹ️ This member is not on the Bio+Channel whitelist.")
+        return
+    member.is_whitelisted = False
+    try:
+        await db_session.commit()
+    except Exception as exc:
+        await db_session.rollback()
+        logger.warning("Could not remove Bio+Channel whitelist entry", group_id=message.chat.id, user_id=target.id, error=str(exc))
+        await message.reply("❌ Could not remove this whitelist entry. Try again.")
+        return
+    await message.reply(f"✅ {escape(safe_username(target))} has been removed from the Bio+Channel whitelist. Protection applies again.", parse_mode="HTML")
 
 
 @router.message(Command("ban"))
@@ -791,10 +818,24 @@ async def cmd_unmute(message: Message, bot: Bot, _: callable, db_session: AsyncS
         await message.answer("This command only works in groups.")
         return
     target, _reason = await get_target_user(message, db_session)
+    # Bare /unmute is a member self-service action; targeted unmute stays admin-only.
+    if not target and message.from_user:
+        target_id = message.from_user.id
+        try:
+            success = await unmute_user(bot, db_session, message.chat.id, target_id, target_id)
+            if success:
+                await db_session.commit()
+                await message.answer("✅ You have been unmuted.")
+            else:
+                await db_session.rollback()
+                await message.answer("❌ Self-unmute failed. You may not be muted, or Alexa may lack Restrict Members permission.")
+        except Exception as exc:
+            await db_session.rollback()
+            logger.warning("Self-unmute failed", chat_id=message.chat.id, user_id=target_id, error=str(exc))
+            await message.answer("❌ Could not unmute you right now. Please ask a group admin.")
+        return
     if not target:
-        await message.answer(
-            "Reply to the muted member's message with /unmute, or use /unmute <user ID>."
-        )
+        await message.answer("Reply to the muted member's message with /unmute, or use /unmute <user ID>.")
         return
     try:
         if await _queue_anonymous_confirmation(message, "unmute", target):

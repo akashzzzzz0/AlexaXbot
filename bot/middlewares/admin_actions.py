@@ -46,7 +46,9 @@ class AdminActionMiddleware(BaseMiddleware):
             protected = any(callback_data.startswith(prefix) for prefix in self.prefixes)
         elif text.startswith("/"):
             command = text.split(None, 1)[0].split("@", 1)[0].lstrip("/").lower()
-            protected = command in self.commands
+            # Bare /unmute is self-service; /unmute <target> remains admin-only.
+            self_unmute = command == "unmute" and len(text.split()) == 1
+            protected = command in self.commands and not self_unmute
         if not protected:
             return await handler(event, data)
 
