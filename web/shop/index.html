@@ -210,8 +210,14 @@ async function mountPet3D(el,animated=false){
   if(renderer){renderer.dispose();renderer.forceContextLoss()}
  }
 }
-function mountPetPreviews(animatedHero=false){
- document.querySelectorAll('.pet3d').forEach(el=>{const isHero=!!el.closest('#heroPet');mountPet3D(el,isHero)});
+async function mountPetPreviews(){
+ const nodes=Array.from(document.querySelectorAll('.pet3d'));
+ const hero=nodes.find(el=>el.closest('#heroPet'));
+ if(hero)await mountPet3D(hero,true);
+ const cards=nodes.filter(el=>el!==hero);
+ let cursor=0;
+ const worker=async()=>{while(cursor<cards.length){const el=cards[cursor++];await mountPet3D(el,false)}};
+ await Promise.all([worker(),worker()]);
 }
 
 function setHero(x){selected=x;document.querySelectorAll('#heroPet .pet3d').forEach(el=>el._stopPet3D?.());$('heroPet').innerHTML=iconFor(x);$('heroPet').className='pet '+(x.category==='pets'?petMotion(x.code):'');if(x.category==='pets')mountPetPreviews(true);$('heroName').textContent=x.name;$('heroCategory').textContent=x.category.toUpperCase()+' PREVIEW';$('heroPrice').textContent=money(x.price);$('heroDesc').textContent=x.description;$('heroBuy').textContent=x.owned?(x.equipped?'✓ EQUIPPED':'EQUIP ITEM'):'BUY FOR '+money(x.price);$('heroBuy').disabled=false}
