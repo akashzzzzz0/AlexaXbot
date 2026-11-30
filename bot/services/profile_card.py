@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from io import BytesIO
 import math
+import re
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -63,6 +64,10 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
     title_item = by_category.get("titles")
     background_item = by_category.get("backgrounds")
     effect_item = by_category.get("effects")
+    def safe_item_name(item, fallback):
+        value = str((item or {}).get("name", fallback))
+        value = re.sub(r"^[^A-Za-z0-9]+", "", value)
+        return value[:15] or fallback
     frames = []
     title_font = _font(34, True)
     name_font = _font(30, True)
@@ -111,7 +116,7 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
         draw.text((300, 153), f"{tier.upper()} TIER", font=title_font,
                   fill=(*accent, 255))
         if title_item:
-            draw.text((302, 193), str(title_item.get("name", ""))[:26],
+            draw.text((302, 193), safe_item_name(title_item, "Title"),
                       font=small_font, fill=(235, 220, 190, 255))
 
         # Pulsing ring is the primary animation.
@@ -135,12 +140,22 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
         if pet_item:
             draw.rounded_rectangle((45, 385, 275, 440), radius=18,
                                    fill=(24, 30, 43, 235), outline=(*accent, 210), width=2)
-            draw.text((60, 401), f"PET: {str(pet_item.get('name', 'Pet'))[:15]}",
+            # Small illustrated companion face, independent of font emoji support.
+            draw.polygon([(57, 404), (59, 391), (72, 400)], fill=(*accent, 255))
+            draw.polygon([(77, 400), (90, 391), (91, 405)], fill=(*accent, 255))
+            draw.ellipse((58, 398, 90, 427), fill=(*accent, 255))
+            draw.ellipse((67, 408, 70, 412), fill=(18, 22, 30, 255))
+            draw.ellipse((79, 408, 82, 412), fill=(18, 22, 30, 255))
+            draw.text((103, 401), f"PET: {safe_item_name(pet_item, 'Pet')}",
                       font=small_font, fill=(250, 242, 225, 255))
         if badge_item:
             draw.rounded_rectangle((45, 450, 275, 495), radius=15,
                                    fill=(24, 30, 43, 235), outline=(238, 190, 85, 220), width=2)
-            draw.text((60, 463), f"BADGE: {str(badge_item.get('name', 'Badge'))[:15]}",
+            draw.ellipse((58, 456, 87, 485), fill=(238, 190, 85, 255),
+                         outline=(255, 232, 170, 255), width=2)
+            draw.polygon([(63, 480), (69, 493), (74, 481)], fill=(205, 145, 45, 255))
+            draw.polygon([(75, 481), (81, 493), (84, 478)], fill=(205, 145, 45, 255))
+            draw.text((103, 463), f"BADGE: {safe_item_name(badge_item, 'Badge')}",
                       font=small_font, fill=(255, 225, 164, 255))
         if effect_item:
             for i in range(12):
