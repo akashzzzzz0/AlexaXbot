@@ -389,7 +389,7 @@ async def card_game(message: Message, db_session: AsyncSession, db_user, **kwarg
         await add_coins(db_session, db_user.id, wager, "card_draw", "Virtual card game refund")
         result = f"🤝 Draw — {format_gbp(wager)} returned."
     else:
-        result = f"❌ Bot wins. You lost £{wager} (virtual currency)."
+        result = f"❌ Bot wins. You lost {format_gbp(wager)} (virtual currency)."
     ranks = {1: "A", 11: "J", 12: "Q", 13: "K"}
     player_label = ranks.get(player_card, str(player_card))
     bot_label = ranks.get(bot_card, str(bot_card))
