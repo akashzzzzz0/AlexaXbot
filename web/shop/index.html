@@ -166,7 +166,7 @@ async function mountPet3D(el,animated=false){
   const animal=buildAnimal(T,el.dataset.pet3d||'');animal.scale.setScalar(el.closest('.stage')?.1.45:1.0);scene.add(animal);
   const clock=new T.Clock();
   function draw(){const t=clock.getElapsedTime();if(animated){animal.rotation.y=Math.sin(t*.55)*.13;animal.position.y=Math.sin(t*1.6)*.035;animal.userData.headPivot.rotation.y=Math.sin(t*1.15)*.09;animal.userData.tailPivot.rotation.z=Math.sin(t*2.4)*.24;animal.userData.legs.forEach((p,i)=>p.rotation.z=Math.sin(t*2.5+i*Math.PI)*.08);(animal.userData.wings||[]).forEach((p,i)=>p.rotation.z=Math.sin(t*5+i*Math.PI)*.38);if(animal.userData.lion)animal.userData.headPivot.rotation.x=Math.max(0,Math.sin(t*1.25)-.82)*.35;if(animal.userData.owl)animal.userData.headPivot.rotation.y=Math.sin(t*.8)*.32;if(animal.userData.rabbit)animal.position.y=Math.max(0,Math.sin(t*2.3)-.55)*.24}
-   renderer.render(scene,camera);if(animated)requestAnimationFrame(draw);else{renderer.render(scene,camera);renderer.dispose()}}
+   renderer.render(scene,camera);if(animated)requestAnimationFrame(draw);else{const snapshot=renderer.domElement.toDataURL('image/png');const image=document.createElement('img');image.src=snapshot;image.alt=el.dataset.name||'3D pet';image.style.cssText='width:100%;height:100%;object-fit:contain;position:absolute;inset:0';el.replaceChildren(image);const gl=renderer.getContext();renderer.dispose();gl.getExtension('WEBGL_lose_context')?.loseContext()}}
   draw();
  }catch(e){el.innerHTML='<span class="pet3d-loading">3D preview unavailable</span>';console.warn('3D pet preview failed',e)}
 }
