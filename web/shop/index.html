@@ -123,13 +123,14 @@ const PET_MODEL_URLS={
  tiger:'https://cdn.3dassets.dev/assets/30200/v1/model.glb',
  snowleopard:'https://cdn.3dassets.dev/assets/6066/v1/model.glb',
  wolf:'https://cdn.3dassets.dev/assets/30197/v1/model.glb',
+ husky:'https://cdn.3dassets.dev/assets/28135/v1/model.glb',
  fox:'https://cdn.3dassets.dev/assets/6062/v1/model.glb',
  panda:'https://cdn.3dassets.dev/assets/6055/v1/model.glb',
  redpanda:'https://cdn.3dassets.dev/assets/6067/v1/model.glb',
  owl:'https://cdn.3dassets.dev/assets/28079/v1/model.glb',
  phoenix:'https://cdn.3dassets.dev/assets/28096/v1/model.glb',
- rabbit:'https://cdn.mint.gg/owned-artifacts/bdc5e306cfba96a92514388f91b006407b9df8f484f34579a137e7a94c54142c',
- cat:'https://cdn.3dassets.dev/assets/20538/v1/model.glb',
+ rabbit:'https://cdn.3dassets.dev/assets/28156/v1/model.glb',
+ cat:'https://cdn.3dassets.dev/assets/28146/v1/model.glb',
  dragon:'https://cdn.3dassets.dev/assets/36694/v1/model.glb'
 };
 const PET_MODEL_CACHE=new Map();
@@ -138,7 +139,8 @@ function petModelKey(code){
  if(c.includes('lion'))return 'lion';
  if(c.includes('tiger'))return 'tiger';
  if(c.includes('leopard')||c.includes('snow_cat'))return 'snowleopard';
- if(c.includes('wolf')||c.includes('husky'))return 'wolf';
+ if(c.includes('husky'))return 'husky';
+ if(c.includes('wolf'))return 'wolf';
  if(c.includes('fox'))return 'fox';
  if(c.includes('red_panda')||c.includes('red-panda'))return 'redpanda';
  if(c.includes('panda'))return 'panda';
