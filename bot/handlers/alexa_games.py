@@ -276,7 +276,7 @@ async def leaders(message: Message, db_session: AsyncSession, **kwargs):
             position = f'<tg-emoji emoji-id="{medal_ids[i]}">{fallback}</tg-emoji>'
             entries.append(f'{position} ㅤ{name}' + (' <tg-emoji emoji-id="6093786598422353987">👑</tg-emoji>' if i == 1 else '') + f' _ {{amount} {coin}')
         else:
-            entries.append(f'{i:02d}. ㅤ{name} _ {format_money(amount)} {coin}')
+            entries.append(f'{i:02d}. ㅤ{name} _ {{amount} {coin}')
 
     heading = (
         '<b>ㅤㅤ<tg-emoji emoji-id="6095957657145840116">👑</tg-emoji> 𝗪𝗘𝗔𝗟𝗧𝗛 𝗟𝗘𝗚𝗘𝗡𝗗𝗦 <tg-emoji emoji-id="6095957657145840116">👑</tg-emoji>ㅤㅤ</b>\n'
@@ -325,7 +325,7 @@ async def bluff(message: Message, db_session: AsyncSession, db_user, **kwargs):
     wallet = await get_or_create_wallet(db_session, db_user.id)
     wager = 50
     if (wallet.balance or 0) < wager:
-        await message.reply("Bluff game costs {format_money(50)} to play.")
+        await message.reply(f"Bluff game costs {format_money(50)} to play.")
         return
     await deduct_coins(db_session, db_user.id, wager, "bluff_bet", "Bluff game wager")
     if random.random() < 0.45:
