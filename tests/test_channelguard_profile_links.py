@@ -390,5 +390,27 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bot.calls, 2)
 
 
+class ChannelGuardModerationControlTests(unittest.TestCase):
+    def test_admin_action_keyboard_exposes_unwhitelist_toggle(self):
+        normal = _welcome._bio_admin_action_keyboard(-100123, 107)
+        normal_labels = [button.text for row in normal.inline_keyboard for button in row]
+        self.assertIn("✅ Whitelist", normal_labels)
+        self.assertNotIn("↩️ Unwhitelist", normal_labels)
+
+        approved = _welcome._bio_admin_action_keyboard(
+            -100123, 107, include_whitelist=False, include_unwhitelist=True
+        )
+        approved_labels = [button.text for row in approved.inline_keyboard for button in row]
+        self.assertIn("↩️ Unwhitelist", approved_labels)
+        self.assertIn("🔓 Unmute", approved_labels)
+
+    def test_bio_ban_action_has_a_clear_enforcement_notice(self):
+        notice, markup = _welcome._channelguard_notice(
+            -100123, 107, "Test Member", "banned", 3, 77
+        )
+        self.assertIn("permanently banned", notice)
+        self.assertIsNone(markup)
+
+
 if __name__ == "__main__":
     unittest.main()
