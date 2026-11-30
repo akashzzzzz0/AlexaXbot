@@ -372,14 +372,14 @@ async def open_bio_link_settings(callback: CallbackQuery, db_session: AsyncSessi
         await callback.answer("Could not verify your group-admin permissions.", show_alert=True)
         return
     config = await db_session.scalar(select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == chat.id))
-    action = "warn_mute"
+    action = config.action if config and config.action in {"warn_mute", "warn_ban"} else "warn_mute"
     duration = 3600
     _bio_link_settings_drafts[(chat.id, callback.from_user.id)] = {"action": action, "duration": duration}
     await callback.message.edit_text(
         "⚙️ <b>ChannelGuard Settings</b>\n\n"
-        "ChannelGuard has one fixed action: 3 warnings, then a 1-hour mute. "
-        "Save Settings to apply this rule to the group.\n\n"
-        "Selected action: <b>3 WARNINGS → 1 HOUR MUTE</b>",
+        "Choose what happens after 3 Bio+Channel warnings. "
+        "You can apply a 1-hour mute or a permanent ban. Save Settings to apply.\n\n"
+        f"Selected action: <b>{'3 WARNINGS → PERMANENT BAN' if action == 'warn_ban' else '3 WARNINGS → 1 HOUR MUTE'}</b>",
         parse_mode="HTML",
         reply_markup=bio_link_action_kb(action, duration),
     )
@@ -389,15 +389,15 @@ async def open_bio_link_settings(callback: CallbackQuery, db_session: AsyncSessi
 @router.callback_query(F.data.startswith("mod:bio_action:"))
 async def select_bio_link_action(callback: CallbackQuery, **kwargs):
     action = callback.data.rsplit(":", 1)[-1]
-    if action != "warn_mute":
+    if action not in {"warn_mute", "warn_ban"}:
         await callback.answer("Invalid action.", show_alert=True)
         return
     key = (callback.message.chat.id, callback.from_user.id)
     draft = _bio_link_settings_drafts.setdefault(key, {"action": "warn_mute", "duration": 3600})
-    draft["action"] = "warn_mute"
+    draft["action"] = action
     draft["duration"] = 3600
-    await callback.message.edit_reply_markup(reply_markup=bio_link_action_kb("warn_mute", 3600))
-    await callback.answer(f"Action selected: {action.upper()}. Save to apply.")
+    await callback.message.edit_reply_markup(reply_markup=bio_link_action_kb(action, 3600))
+    await callback.answer("Action selected. Save to apply.")
 
 
 @router.callback_query(F.data.startswith("mod:bio_duration:"))
@@ -441,7 +441,7 @@ async def save_bio_link_settings(callback: CallbackQuery, db_session: AsyncSessi
             BioLinkProtectionConfig(group_id=chat.id, action="warn_mute", mute_duration=3600),
             BioLinkProtectionConfig, BioLinkProtectionConfig.group_id == chat.id,
         )
-    config.action = "warn_mute"
+    config.action = draft.get("action", "warn_mute")
     config.mute_duration = 3600
     try:
         await db_session.commit()
@@ -453,7 +453,7 @@ async def save_bio_link_settings(callback: CallbackQuery, db_session: AsyncSessi
     _bio_link_settings_drafts.pop(key, None)
     await callback.message.edit_text(
         "✅ <b>ChannelGuard settings saved</b>\n\n"
-        "Action: <b>3 WARNINGS → 1 HOUR MUTE</b>\n\n"
+        f"Action: <b>{'3 WARNINGS → PERMANENT BAN' if config.action == 'warn_ban' else '3 WARNINGS → 1 HOUR MUTE'}</b>\n\n"
         "These settings apply only to this group.",
         parse_mode="HTML",
         reply_markup=bio_link_protection_kb(await _bio_link_protection_enabled(db_session, chat.id)),
