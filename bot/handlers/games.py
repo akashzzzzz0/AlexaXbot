@@ -181,7 +181,7 @@ async def process_rps(callback: CallbackQuery, _: callable, db_session=None, db_
         from bot.services.user_service import get_or_create_wallet
         wallet = await get_or_create_wallet(db_session, db_user.id)
         balance = wallet.balance or 0
-        await callback.answer(f"RPS costs £{wager}. Your pocket balance is £{format_number(balance)}.", show_alert=True)
+        await callback.answer(f"RPS costs {format_gbp(wager)}. Your pocket balance is {format_gbp(balance)}.", show_alert=True)
         return
     emojis = {'rock': _('btn_rock'), 'paper': _('btn_paper'), 'scissors': _('btn_scissors')}
     p_e = emojis.get(result['player_choice'], '❓')
