@@ -364,7 +364,7 @@ async def eco_referral(callback: CallbackQuery, _: callable, db_session: AsyncSe
 async def transfer_confirm_callback(callback: CallbackQuery, db_session: AsyncSession, db_user, **kwargs):
     try:
         _, _, target_raw, amount_raw = callback.data.split(":", 3)
-        target_id = int(target_raw); amount = parse_gbp_amount(amount_raw)
+        target_id = int(target_raw); amount = int(amount_raw)
     except (ValueError, TypeError):
         await callback.answer("Invalid transfer request.", show_alert=True); return
     if not db_user or amount <= 0 or target_id == db_user.id:
