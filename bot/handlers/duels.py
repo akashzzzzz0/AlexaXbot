@@ -205,8 +205,8 @@ async def duel_stats_view(callback: CallbackQuery, _: callable, db_session: Asyn
         f"📈 Win Rate: <b>{rate}%</b>\n"
         f"🔥 Win Streak: <b>{stats.win_streak or 0}</b>\n"
         f"⭐ Best Streak: <b>{stats.best_streak or 0}</b>\n"
-        f"💰 Coins Won: <b>{format_number(stats.coins_won or 0)}</b>\n"
-        f"💸 Coins Lost: <b>{format_number(stats.coins_lost or 0)}</b>"
+        f"💰 Won: <b>£{format_number(stats.coins_won or 0)}</b>\n"
+        f"💸 Lost: <b>£{format_number(stats.coins_lost or 0)}</b>"
     )
     await callback.message.edit_text(text, parse_mode="HTML", reply_markup=back_button_kb(_, "menu:duels"))
     await callback.answer()

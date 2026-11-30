@@ -121,7 +121,7 @@ async def cmd_wheel(message: Message, _: callable, db_session=None, db_user=None
     from bot.services.economy_service import deduct_coins
     ok, balance = await deduct_coins(db_session, db_user.id, wager, 'wheel_bet', 'Wheel spin wager')
     if not ok:
-        await message.reply(f"🎡 Wheel spin costs {wager} coins. Your balance: {format_number(balance)}.")
+        await message.reply(f"🎡 Wheel spin costs £{wager}. Your balance: £{format_number(balance)}.")
         return
     segments = [('💀', 0), ('🟡 0.5×', 0.5), ('🟢 1.5×', 1.5), ('🔵 2×', 2), ('🟣 3×', 3), ('🌟 5×', 5), ('💎 10×', 10)]
     probs = [0.30, 0.05, 0.20, 0.25, 0.15, 0.03, 0.02]
@@ -181,7 +181,7 @@ async def process_rps(callback: CallbackQuery, _: callable, db_session=None, db_
         from bot.services.user_service import get_or_create_wallet
         wallet = await get_or_create_wallet(db_session, db_user.id)
         balance = wallet.balance or 0
-        await callback.answer(f"RPS costs {wager} coins. Your pocket balance is {format_number(balance)}.", show_alert=True)
+        await callback.answer(f"RPS costs £{wager}. Your pocket balance is £{format_number(balance)}.", show_alert=True)
         return
     emojis = {'rock': _('btn_rock'), 'paper': _('btn_paper'), 'scissors': _('btn_scissors')}
     p_e = emojis.get(result['player_choice'], '❓')
@@ -296,7 +296,7 @@ async def cmd_cards(message: Message, _: callable, db_session=None, db_user=None
     from bot.services.economy_service import deduct_coins, add_coins
     ok, balance = await deduct_coins(db_session, db_user.id, wager, 'card_bet', 'Card game wager')
     if not ok:
-        await message.reply(f"🃏 Card game costs {wager} coins. Your balance: {format_number(balance)}.")
+        await message.reply(f"🃏 Card game costs £{wager}. Your balance: £{format_number(balance)}.")
         return
     p_rank, p_suit = random_card()
     b_rank, b_suit = random_card()
@@ -512,7 +512,7 @@ async def game_wheel(callback: CallbackQuery, _: callable, db_session=None, db_u
     from bot.services.economy_service import deduct_coins, get_balance
     ok, balance = await deduct_coins(db_session, db_user.id, wager, 'wheel_bet', 'Wheel spin wager')
     if not ok:
-        await callback.answer(f"Wheel spin costs {wager} coins. Pocket balance: {format_number(balance)}.", show_alert=True)
+        await callback.answer(f"Wheel spin costs £{wager}. Pocket balance: £{format_number(balance)}.", show_alert=True)
         return
     segments = [('💀', 0), ('🟡 0.5×', 0.5), ('🟢 1.5×', 1.5), ('🔵 2×', 2), ('🟣 3×', 3), ('🌟 5×', 5), ('💎 10×', 10)]
     probs = [0.30, 0.05, 0.20, 0.25, 0.15, 0.03, 0.02]
@@ -559,7 +559,7 @@ async def game_cards(callback: CallbackQuery, _: callable, db_session=None, db_u
     from bot.services.economy_service import deduct_coins, add_coins
     ok, balance = await deduct_coins(db_session, db_user.id, wager, 'card_bet', 'Card game wager')
     if not ok:
-        await callback.answer(f"Card game costs {wager} coins. Pocket balance: {format_number(balance)}.", show_alert=True)
+        await callback.answer(f"Card game costs £{wager}. Pocket balance: £{format_number(balance)}.", show_alert=True)
         return
     p_rank, p_suit = random_card()
     b_rank, b_suit = random_card()

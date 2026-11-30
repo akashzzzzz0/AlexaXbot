@@ -13,6 +13,7 @@ from bot.database.models import (
 from bot.services.economy_service import (
     add_coins, deduct_coins, process_referral, claim_daily_reward,
 )
+from bot.services.user_service import get_or_create_wallet
 from bot.config import settings
 
 
@@ -35,6 +36,23 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
         await self.engine.dispose()
         os.unlink(self.path)
 
+    async def test_new_wallet_starts_with_virtual_pounds(self):
+        async with self.sessions() as session:
+            wallet = await get_or_create_wallet(session, 987650001)
+            self.assertEqual(wallet.balance, settings.STARTING_BALANCE)
+            self.assertEqual(wallet.total_earned, settings.STARTING_BALANCE)
+            await session.commit()
+
+    async def test_existing_wallet_balance_is_preserved(self):
+        async with self.sessions() as session:
+            session.add(Wallet(user_id=987650001, balance=725, bank_balance=40, total_earned=900))
+            await session.commit()
+        async with self.sessions() as session:
+            wallet = await get_or_create_wallet(session, 987650001)
+            self.assertEqual(wallet.balance, 725)
+            self.assertEqual(wallet.bank_balance, 40)
+            self.assertEqual(wallet.total_earned, 900)
+
     async def test_wallet_rewards_and_deductions_accumulate(self):
         async with self.sessions() as session:
             await add_coins(session, 987650001, 100, "test_reward")
@@ -43,14 +61,14 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
             await add_coins(session, 987650001, 75, "test_reward")
             ok, balance = await deduct_coins(session, 987650001, 40, "test_spend")
             self.assertTrue(ok)
-            self.assertEqual(balance, 135)
+            self.assertEqual(balance, settings.STARTING_BALANCE + 135)
             await session.commit()
         async with self.sessions() as session:
             wallet = await session.scalar(
                 select(Wallet).where(Wallet.user_id == 987650001)
             )
-            self.assertEqual(wallet.balance, 135)
-            self.assertEqual(wallet.total_earned, 175)
+            self.assertEqual(wallet.balance, settings.STARTING_BALANCE + 135)
+            self.assertEqual(wallet.total_earned, settings.STARTING_BALANCE + 175)
             self.assertEqual(wallet.total_spent, 40)
             transactions = (await session.scalars(
                 select(Transaction).where(Transaction.wallet_id == wallet.id)
@@ -74,7 +92,7 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
             txs = (await session.scalars(
                 select(Transaction).where(Transaction.wallet_id == wallet.id)
             )).all()
-            self.assertEqual(wallet.balance, 0 + __import__("bot.config", fromlist=["settings"]).settings.REFERRAL_REWARD)
+            self.assertEqual(wallet.balance, settings.STARTING_BALANCE + settings.REFERRAL_REWARD)
             self.assertEqual(wallet.total_earned, wallet.balance)
             self.assertTrue(referral.reward_given)
             self.assertEqual(len(txs), 1)

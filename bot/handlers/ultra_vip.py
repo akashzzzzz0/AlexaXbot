@@ -105,12 +105,12 @@ async def vault_command(message: Message, db_session: AsyncSession = None, db_us
     if result["status"] == "already_opened":
         if result["reward_type"] == "badge":
             summary = f"you received the {BADGES.get(result['badge_code'], ('🏅', result['badge_code']))[1]} badge"
-        else: summary = f"you received {result['amount']} coins"
+        else: summary = f"you received £{result['amount']}"
         await message.reply(f"🎁 Today's Legendary Vault is already open — {summary}. Come back after the UTC reset."); return
     if result["reward_type"] == "badge":
         icon, name = BADGES[result["badge_code"]]
         detail = f"{icon} <b>{escape(name)} badge unlocked!</b>"
-    else: detail = f"🪙 <b>+{result['amount']} coins</b> added to your wallet. Balance: {result['balance']} coins."
+    else: detail = f"🪙 <b>+£{result['amount']}</b> added to your wallet. Balance: £{result['balance']}."
     await message.reply("🎁 <b>LEGENDARY MYSTERY VAULT</b>\n\n" + detail +
         "\n✨ +10 Elite XP\n\nCheck your status with /vip and collection with /badges.", parse_mode="HTML")
 

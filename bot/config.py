@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     MAX_CONNECTIONS: int = 10
     POOL_SIZE: int = 5
 
+    STARTING_BALANCE: int = 100
     DAILY_REWARD: int = 100
     WEEKLY_REWARD: int = 500
     MONTHLY_REWARD: int = 2000

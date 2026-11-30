@@ -21,7 +21,7 @@ COMMANDS_EN = (
     "  /daily — daily reward\n"
     "  /weekly — weekly reward\n"
     "  /monthly — monthly reward\n"
-    "  /transfer — transfer coins\n"
+    "  /transfer — transfer £\n"
     "  /referral — referral link\n\n"
     "🎮 Games:\n"
     "  /dice — dice roll\n"

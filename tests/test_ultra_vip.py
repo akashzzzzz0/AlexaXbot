@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from bot.database.models import Base, EliteBadge, EliteProfile, EmpireGuild, User, VaultClaim, Wallet
 from bot.services.ultra_vip import contribute_to_empire, create_empire, open_legendary_vault, vip_tier
+from bot.config import settings
 
 class UltraVipTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -54,7 +55,7 @@ class UltraVipTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(profile.xp, 10)
             if first["reward_type"] == "coins":
                 wallet = await session.scalar(select(Wallet).where(Wallet.user_id == 101))
-                self.assertEqual(wallet.balance, first["amount"])
+                self.assertEqual(wallet.balance, settings.STARTING_BALANCE + first["amount"])
                 self.assertIn(first["amount"], (50, 100, 150, 250, 500))
             else:
                 badge = await session.scalar(select(EliteBadge).where(EliteBadge.user_id == 101))

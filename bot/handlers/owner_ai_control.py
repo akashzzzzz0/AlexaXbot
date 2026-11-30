@@ -314,7 +314,7 @@ async def _user_details(session: AsyncSession, prompt: str) -> str:
         f"Telegram ID: <code>{user.id}</code>",
         f"DM started: <b>{'Yes' if user.dm_started else 'No'}</b> · Bot DB banned flag: <b>{'Yes' if user.is_banned else 'No'}</b>",
         f"Telegram Premium flag: <b>{'Yes' if user.is_premium else 'No'}</b>",
-        f"Wallet balance: <b>{getattr(wallet, 'balance', 0) or 0}</b> · Bank: <b>{getattr(wallet, 'bank_balance', 0) or 0}</b>",
+        f"Wallet balance (£): <b>{getattr(wallet, 'balance', 0) or 0}</b> · Bank (£): <b>{getattr(wallet, 'bank_balance', 0) or 0}</b>",
         f"Level: <b>{getattr(economy, 'level', 1) or 1}</b> · XP: <b>{getattr(economy, 'total_xp', 0) or 0}</b>",
         f"Recorded referrals: <b>{refs or 0}</b>",
         f"Tracked group memberships: <b>{len(memberships)}</b>",
