@@ -74,7 +74,7 @@ async def cmd_daily(message: Message, _: callable, db_session: AsyncSession, db_
 async def cmd_weekly(message: Message, _: callable, db_session: AsyncSession, db_user, **kwargs):
     success, amount, next_claim = await claim_weekly_reward(db_session, db_user.id)
     if success:
-        await message.reply(_('weekly_reward').format(amount=amount))
+        await message.reply(_('weekly_reward').format(amount=format_money(amount)))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         await message.reply(_('reward_cooldown').format(type='weekly', time=time_str))
