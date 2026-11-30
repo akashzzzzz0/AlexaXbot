@@ -162,12 +162,14 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
     if bio and contains_non_alexa_link(_normalize_channelguard_profile_text(str(bio))):
         evidence.append(("bio", str(bio)))
 
+    inspected_channel_ids = set()
     linked_channel = getattr(profile, "personal_chat", None) if profile is not None else None
     if linked_channel is not None:
         available = True
         channel_info = linked_channel
         linked_id = getattr(linked_channel, "id", None)
         if linked_id is not None:
+            inspected_channel_ids.add(linked_id)
             try:
                 channel_info = await bot.get_chat(linked_id)
             except Exception as exc:
@@ -195,6 +197,23 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
         )
 
     for personal_message in personal_messages or []:
+        # The returned post includes its channel chat ID. Use it to fetch the
+        # channel's full info even when getChat(user_id) omitted personal_chat.
+        message_chat = getattr(personal_message, "chat", None)
+        message_chat_id = getattr(message_chat, "id", None)
+        if message_chat_id is not None and message_chat_id not in inspected_channel_ids:
+            inspected_channel_ids.add(message_chat_id)
+            try:
+                channel_info = await bot.get_chat(message_chat_id)
+                description = getattr(channel_info, "description", None) or ""
+                if description and contains_non_alexa_link(_normalize_channelguard_profile_text(str(description))):
+                    evidence.append(("connected_channel_description", str(description)))
+            except Exception as exc:
+                logger.debug(
+                    "ChannelGuard personal-channel description unavailable",
+                    error_type=type(exc).__name__,
+                )
+
         parts = [
             getattr(personal_message, "text", None) or "",
             getattr(personal_message, "caption", None) or "",
