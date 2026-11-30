@@ -293,7 +293,7 @@ async def owner_settings(callback: CallbackQuery, _: callable, db_session: Async
     builder.button(text="👑 GLOBAL PROMOTION — ALL GROUPS", callback_data="owner:promotion")
     builder.button(text="🚀 Free Group Promotion Requests", callback_data="owner:promo_requests")
     builder.button(text="👥 Groups • Activity • Links • Permissions", callback_data="owner:groups")
-    builder.button(text="💰 Add Coins to My Account", callback_data="owner:addcoins")
+    builder.button(text="💰 Add £ to My Account", callback_data="owner:addcoins")
     builder.button(text="◀️ Owner Panel", callback_data="owner:menu")
     builder.adjust(1, 2, 1, 1)
     await callback.message.edit_text(
@@ -313,7 +313,7 @@ async def owner_add_coins_start(callback: CallbackQuery, state: FSMContext, **kw
         await callback.answer("Not available.", show_alert=True)
         return
     await state.set_state(OwnerStates.waiting_owner_coin_amount)
-    await callback.message.answer("Send the number of coins to add to your own account.")
+    await callback.message.answer("Send the number of £ to add to your own account.")
     await callback.answer()
 
 
@@ -333,10 +333,10 @@ async def owner_add_coins_apply(message: Message, db_session: AsyncSession, stat
     if owner_user is None:
         await state.clear()
         return
-    balance = await add_coins(db_session, owner_user.id, amount, "owner_credit", "Owner-added coins")
+    balance = await add_coins(db_session, owner_user.id, amount, "owner_credit", "Owner-added £")
     await db_session.commit()
     await state.clear()
-    await message.reply(f"✅ Added {format_number(amount)} coins to your account. Balance: {format_number(balance)}.")
+    await message.reply(f"✅ Added {format_number(amount)} £ to your account. Balance: {format_number(balance)}.")
 
 
 @router.callback_query(F.data == "owner:chat")
