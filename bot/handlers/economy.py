@@ -507,7 +507,7 @@ async def rewards_shop(callback: CallbackQuery, _: callable, **kwargs):
     await callback.answer()
 
 
-@router.callback_query(F.data.in_({"shop:badges", "shop:titles", "shop:frames", "shop:lootboxes", "shop:cosmetics"}))
+@router.callback_query(F.data.in_({"shop:badges", "shop:titles", "shop:frames", "shop:pets", "shop:backgrounds", "shop:effects", "shop:lootboxes", "shop:cosmetics"}))
 async def shop_category(callback: CallbackQuery, _: callable, db_session: AsyncSession, db_user=None, **kwargs):
     from aiogram.utils.keyboard import InlineKeyboardBuilder
     from bot.database.models import ShopItem
@@ -516,6 +516,9 @@ async def shop_category(callback: CallbackQuery, _: callable, db_session: AsyncS
         ("star_badge", "⭐ Star Badge", "badges", 500, "A profile badge"),
         ("veteran_title", "🎖 Veteran Title", "titles", 1000, "A veteran title"),
         ("neon_frame", "🖼 Neon Frame", "frames", 2000, "A neon profile frame"),
+        ("golden_lion", "🦁 Golden Lion", "pets", 3500, "A royal companion shown on your animated profile"),
+        ("royal_gold_bg", "👑 Royal Gold Background", "backgrounds", 2500, "A matching royal profile background"),
+        ("gold_aura", "✨ Golden Aura", "effects", 3000, "A subtle animated gold profile effect"),
         ("loot_box", "📦 Loot Box", "lootboxes", 300, "A random cosmetic item"),
         ("xp_boost", "✨ XP Boost", "cosmetics", 1500, "An XP boost token"),
     ]
