@@ -347,7 +347,7 @@ def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: 
             f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
             f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\n"
             f"⚠️ <b>Warning:</b> {min(count, 3)}/3\n\n"
-            "<b>Notice:</b> Please remove any links from your bio.",
+            "<b>Notice:</b> Please remove the link from your bio or connected channel.",
             _bio_warning_card_keyboard(group_id, user_id, warning_id) if warning_id else None,
         )
     if state == "muted":
