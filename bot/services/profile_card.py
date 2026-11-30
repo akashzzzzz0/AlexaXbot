@@ -58,6 +58,7 @@ def _render_cosmetic_avatar(code: str, size: int = 214) -> Image.Image:
         "astral_avatar": ((56, 48, 112), (174, 151, 255), (238, 224, 255)),
         "cyber_avatar": ((18, 66, 91), (62, 220, 245), (220, 250, 255)),
         "royal_avatar": ((92, 61, 24), (235, 190, 86), (255, 238, 184)),
+        "event_royal_avatar": ((92, 61, 24), (255, 215, 112), (255, 242, 196)),
         "shadow_assassin": ((30, 28, 48), (132, 112, 190), (222, 216, 240)),
         "celestial_queen": ((72, 48, 105), (239, 190, 255), (255, 230, 242)),
         "storm_knight": ((25, 50, 76), (94, 190, 255), (215, 239, 255)),
@@ -100,6 +101,7 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
     title_item = by_category.get("titles")
     background_item = by_category.get("backgrounds")
     effect_item = by_category.get("effects")
+    emote_item = by_category.get("emotes")
     def safe_item_name(item, fallback):
         value = str((item or {}).get("name", fallback))
         value = re.sub(r"^[^A-Za-z0-9]+", "", value)
@@ -264,6 +266,14 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
             draw.polygon([(75, 481), (81, 493), (84, 478)], fill=(205, 145, 45, 255))
             draw.text((103, 463), f"BADGE: {safe_item_name(badge_item, 'Badge')}",
                       font=small_font, fill=(255, 225, 164, 255))
+        if emote_item:
+            emote_icon = str(emote_item.get("icon", "✨"))[:4]
+            draw.rounded_rectangle((620, 430, 850, 490), radius=18,
+                                   fill=(24, 30, 43, 235), outline=(*accent, 220), width=2)
+            draw.text((638, 439), emote_icon, font=_font(32, True), fill=(255, 225, 164, 255))
+            draw.text((686, 450), safe_item_name(emote_item, "Emote"),
+                      font=small_font, fill=(250, 242, 225, 255))
+
         if effect_item:
             for i in range(12):
                 ex = int((cx - 120 + i * 21 + frame_no * 3) % WIDTH)
