@@ -50,13 +50,13 @@ def format_money(amount_pence: int) -> str:
     return f"{sign}£{pounds:,}.{pence:02d}"
 
 
-def parse_money(value: str) -> Optional[int]:
+def parse_money(value: str, *, allow_zero: bool = False) -> Optional[int]:
     """Parse a GBP amount (e.g. '1.25') into integer pence."""
     from decimal import Decimal, InvalidOperation
 
     try:
         amount = Decimal(value.strip().replace(",", "").replace("£", ""))
-        if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -2:
+        if not amount.is_finite() or amount < 0 or (amount == 0 and not allow_zero) or amount.as_tuple().exponent < -2:
             return None
         pence = amount * 100
         if pence != pence.to_integral_value():
