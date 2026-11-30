@@ -274,9 +274,9 @@ async def leaders(message: Message, db_session: AsyncSession, **kwargs):
         if i in medal_ids:
             fallback = {1: "🥇", 2: "🥈", 3: "🥉"}[i]
             position = f'<tg-emoji emoji-id="{medal_ids[i]}">{fallback}</tg-emoji>'
-            entries.append(f'{position} ㅤ{name}' + (' <tg-emoji emoji-id="6093786598422353987">👑</tg-emoji>' if i == 1 else '') + f' _ {format_gbp(amount)} {coin}')
+            entries.append(f'{position} ㅤ{name}' + (' <tg-emoji emoji-id="6093786598422353987">👑</tg-emoji>' if i == 1 else '') + f' _ {amount} {coin}')
         else:
-            entries.append(f'{i:02d}. ㅤ{name} _ £{amount} {coin}')
+            entries.append(f'{i:02d}. ㅤ{name} _ {amount} {coin}')
 
     heading = (
         '<b>ㅤㅤ<tg-emoji emoji-id="6095957657145840116">👑</tg-emoji> 𝗪𝗘𝗔𝗟𝗧𝗛 𝗟𝗘𝗚𝗘𝗡𝗗𝗦 <tg-emoji emoji-id="6095957657145840116">👑</tg-emoji>ㅤㅤ</b>\n'
@@ -364,7 +364,7 @@ async def bomb_game(message: Message, db_session: AsyncSession, db_user, **kwarg
     if random.random() < 0.55:
         reward = wager * 2
         await add_coins(db_session, db_user.id, reward, "bomb_win", "Virtual bomb game win")
-        await message.reply(f"💣 You found the safe path! Reward: £{reward}.")
+        await message.reply(f"💣 You found the safe path! Reward: {format_gbp(reward)}.")
     else:
         await message.reply(f"💥 Boom! You lost {format_gbp(wager)} (virtual currency). Try again later.")
 
@@ -377,7 +377,7 @@ async def card_game(message: Message, db_session: AsyncSession, db_user, **kwarg
         db_session, db_user.id, wager, "card_bet", "Virtual card game entry"
     )
     if not ok:
-        await message.reply(f"🃏 Card game costs £{wager}. Your balance: {format_gbp(balance)}.")
+        await message.reply(f"🃏 Card game costs {format_gbp(wager)}. Your balance: {format_gbp(balance)}.")
         return
     player_card = random.randint(1, 13)
     bot_card = random.randint(1, 13)
