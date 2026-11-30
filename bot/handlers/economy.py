@@ -14,7 +14,7 @@ from bot.services.user_service import get_or_create_wallet, add_xp
 from bot.database.models import User
 from bot.keyboards.economy import economy_menu_kb, wallet_kb, rewards_menu_kb, shop_categories_kb, missions_kb
 from bot.keyboards.main_menu import back_button_kb, nav_kb
-from bot.utils.helpers import format_number, format_money, parse_money, get_time_until, calculate_coin_level
+from bot.utils.helpers import format_money, parse_money, get_time_until, calculate_coin_level
 import structlog
 
 logger = structlog.get_logger()
