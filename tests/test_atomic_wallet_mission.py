@@ -8,12 +8,13 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from bot.database.models import (
-    Base, User, Wallet, Transaction, Referral, Mission, UserMission,
+    Base, User, Wallet, Transaction, Referral, Mission, UserMission, GlobalSetting,
 )
 from bot.services.economy_service import (
     add_coins, deduct_coins, process_referral, claim_daily_reward,
 )
 from bot.services.user_service import get_or_create_wallet
+from bot.services.game_service import claim_daily_free_wheel_spin
 from bot.config import settings
 
 
@@ -116,6 +117,25 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(wallet.balance, settings.DAILY_REWARD)
             self.assertEqual(wallet.total_earned, settings.DAILY_REWARD)
+
+    async def test_daily_free_wheel_spin_is_single_use_and_resets_next_day(self):
+        user_id = 987650001
+        async with self.sessions() as session:
+            first = await claim_daily_free_wheel_spin(session, user_id)
+            second = await claim_daily_free_wheel_spin(session, user_id)
+            self.assertTrue(first)
+            self.assertFalse(second)
+            row = await session.get(GlobalSetting, f"wheel_free:{user_id}")
+            self.assertIsNotNone(row)
+            row.value = "2000-01-01"
+            await session.commit()
+
+        async with self.sessions() as session:
+            next_day_claim = await claim_daily_free_wheel_spin(session, user_id)
+            self.assertTrue(next_day_claim)
+            duplicate = await claim_daily_free_wheel_spin(session, user_id)
+            self.assertFalse(duplicate)
+            await session.commit()
 
     async def test_mission_claim_transition_is_single_use(self):
         async with self.sessions() as session:

@@ -7,7 +7,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot.keyboards.games import dice_menu_kb, games_menu_kb, rps_choice_kb, wheel_spin_kb
-from bot.services.game_service import play_classic_dice, spin_wheel, play_rps
+from bot.services.game_service import play_classic_dice, spin_wheel, play_rps, claim_daily_free_wheel_spin
 from bot.services.user_service import get_or_create_game_stats
 from bot.utils.helpers import format_money, parse_money
 import structlog
@@ -118,11 +118,14 @@ async def cmd_wheel(message: Message, _: callable, db_session=None, db_user=None
         await message.reply(_('error_generic'))
         return
     wager = 20
+    # Free wheel spin reward: one free spin per user per UTC day; later spins cost 20 coins.
+    free_spin = await claim_daily_free_wheel_spin(db_session, db_user.id)
     from bot.services.economy_service import deduct_coins
-    ok, balance = await deduct_coins(db_session, db_user.id, wager, 'wheel_bet', 'Wheel spin wager')
-    if not ok:
-        await message.reply(f"🎡 Wheel spin costs {format_money(wager)}. Your balance: {format_money(balance)}.")
-        return
+    if not free_spin:
+        ok, balance = await deduct_coins(db_session, db_user.id, wager, 'wheel_bet', 'Wheel spin wager')
+        if not ok:
+            await message.reply(f"🎡 Wheel spin costs {format_money(wager)}. Your balance: {format_money(balance)}.")
+            return
     segments = [('💀', 0), ('🟡 0.5×', 0.5), ('🟢 1.5×', 1.5), ('🔵 2×', 2), ('🟣 3×', 3), ('🌟 5×', 5), ('💎 10×', 10)]
     probs = [0.30, 0.05, 0.20, 0.25, 0.15, 0.03, 0.02]
     rand = random.random()
@@ -135,13 +138,13 @@ async def cmd_wheel(message: Message, _: callable, db_session=None, db_user=None
             break
     spin_animation = '🎡 ' + ' → '.join([s[0] for s in random.sample(segments, 4)]) + f' → <b>{chosen_label}</b>'
     if chosen_mult <= 0:
-        outcome = _('game_lost').format(amount=format_money(wager))
+        outcome = "🎁 Daily free spin used — no coins won." if free_spin else _('game_lost').format(amount=format_money(wager))
     else:
         payout = int(wager * chosen_mult)
         if payout > 0:
             from bot.services.economy_service import add_coins
             await add_coins(db_session, db_user.id, payout, 'wheel_payout', f'Wheel payout at {chosen_mult}x')
-        net = payout - wager
+        net = payout if free_spin else payout - wager
         if net > 0:
             outcome = _('game_won').format(amount=format_money(net))
         elif net < 0:
@@ -150,7 +153,7 @@ async def cmd_wheel(message: Message, _: callable, db_session=None, db_user=None
             outcome = _('game_draw')
     text = (
         f"🎡 <b>{_('btn_game_wheel')}</b>\n"
-        f"\n\n"
+        f"{'🎁 Daily free spin' if free_spin else '💰 Paid spin: 20 coins'}\n\n"
         f"{spin_animation}\n\n"
         f"{'🎯' if chosen_label != '💀' else '💀'} {chosen_label}\n\n"
         f"{outcome}"
@@ -509,11 +512,13 @@ async def game_wheel(callback: CallbackQuery, _: callable, db_session=None, db_u
         await callback.answer(_('error_generic'), show_alert=True)
         return
     wager = 20
-    from bot.services.economy_service import deduct_coins, get_balance
-    ok, balance = await deduct_coins(db_session, db_user.id, wager, 'wheel_bet', 'Wheel spin wager')
-    if not ok:
-        await callback.answer(f"Wheel spin costs {format_money(wager)}. Pocket balance: {format_money(balance)}.", show_alert=True)
-        return
+    free_spin = await claim_daily_free_wheel_spin(db_session, db_user.id)
+    from bot.services.economy_service import deduct_coins
+    if not free_spin:
+        ok, balance = await deduct_coins(db_session, db_user.id, wager, 'wheel_bet', 'Wheel spin wager')
+        if not ok:
+            await callback.answer(f"Wheel spin costs {format_money(wager)}. Pocket balance: {format_money(balance)}.", show_alert=True)
+            return
     segments = [('💀', 0), ('🟡 0.5×', 0.5), ('🟢 1.5×', 1.5), ('🔵 2×', 2), ('🟣 3×', 3), ('🌟 5×', 5), ('💎 10×', 10)]
     probs = [0.30, 0.05, 0.20, 0.25, 0.15, 0.03, 0.02]
     rand = random.random()
@@ -526,12 +531,13 @@ async def game_wheel(callback: CallbackQuery, _: callable, db_session=None, db_u
             break
     spin_animation = '🎡 ' + ' → '.join([s[0] for s in random.sample(segments, 4)]) + f' → <b>{chosen_label}</b>'
     if chosen_mult <= 0:
-        outcome = _('game_lost').format(amount=format_money(wager))
+        outcome = "🎁 Daily free spin used — no coins won." if free_spin else _('game_lost').format(amount=format_money(wager))
     else:
         payout = int(wager * chosen_mult)
-        from bot.services.economy_service import add_coins
-        await add_coins(db_session, db_user.id, payout, 'wheel_payout', f'Wheel payout at {chosen_mult}x')
-        net = payout - wager
+        if payout > 0:
+            from bot.services.economy_service import add_coins
+            await add_coins(db_session, db_user.id, payout, 'wheel_payout', f'Wheel payout at {chosen_mult}x')
+        net = payout if free_spin else payout - wager
         if net > 0:
             outcome = _('game_won').format(amount=format_money(net))
         elif net < 0:
@@ -540,7 +546,7 @@ async def game_wheel(callback: CallbackQuery, _: callable, db_session=None, db_u
             outcome = _('game_draw')
     text = (
         f"🎡 <b>{_('btn_game_wheel')}</b>\n"
-        f"\n\n"
+        f"{'🎁 Daily free spin' if free_spin else '💰 Paid spin: 20 coins'}\n\n"
         f"{spin_animation}\n\n"
         f"{'🎯' if chosen_label != '💀' else '💀'} {chosen_label}\n\n"
         f"{outcome}"
