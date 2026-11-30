@@ -11,7 +11,7 @@ from bot.database.models import Duel, User
 from bot.keyboards.main_menu import back_button_kb
 from bot.services.game_service import create_duel, accept_duel
 from bot.services.user_service import get_or_create_duel_stats
-from bot.utils.helpers import format_number, safe_username, mention_user
+from bot.utils.helpers import format_number, format_gbp, parse_gbp_amount, safe_username, mention_user
 import structlog
 
 logger = structlog.get_logger()
@@ -75,7 +75,7 @@ async def new_duel(callback: CallbackQuery, _: callable, state: FSMContext, **kw
 @router.message(DuelStates.waiting_wager)
 async def process_duel_wager(message: Message, _: callable, state: FSMContext, **kwargs):
     try:
-        wager = int(message.text.strip())
+        wager = parse_gbp_amount(message.text.strip())
         if wager < 0:
             raise ValueError
     except ValueError:
@@ -129,7 +129,7 @@ async def process_duel_opponent(message: Message, _: callable, db_session: Async
     text = _("duel_challenge").format(
         challenger=challenger_name,
         opponent=opponent_name,
-        wager=format_number(wager),
+        wager=format_gbp(wager),
         game="Dice",
     )
     await message.reply(text, reply_markup=duel_kb(duel.id, _), parse_mode="HTML")
@@ -165,7 +165,7 @@ async def accept_duel_cb(callback: CallbackQuery, _: callable, db_session: Async
         prize = result.get("prize", 0)
         text = _("duel_won").format(
             winner=safe_username(winner) if winner else "Unknown",
-            amount=format_number(prize),
+            amount=format_gbp(prize),
         )
         text += f"\n🎲 {result['challenger_score']} vs {result['opponent_score']}"
 
@@ -205,8 +205,8 @@ async def duel_stats_view(callback: CallbackQuery, _: callable, db_session: Asyn
         f"📈 Win Rate: <b>{rate}%</b>\n"
         f"🔥 Win Streak: <b>{stats.win_streak or 0}</b>\n"
         f"⭐ Best Streak: <b>{stats.best_streak or 0}</b>\n"
-        f"💰 Won: <b>£{format_number(stats.coins_won or 0)}</b>\n"
-        f"💸 Lost: <b>£{format_number(stats.coins_lost or 0)}</b>"
+        f"💰 Won: <b>{format_gbp(stats.coins_won or 0)}</b>\n"
+        f"💸 Lost: <b>{format_gbp(stats.coins_lost or 0)}</b>"
     )
     await callback.message.edit_text(text, parse_mode="HTML", reply_markup=back_button_kb(_, "menu:duels"))
     await callback.answer()
@@ -233,7 +233,7 @@ async def duel_history_cb(callback: CallbackQuery, _: callable, db_session: Asyn
             text = _("duel_history_title") + "\n\n"
             for d in rows:
                 result_icon = "🏆" if d.winner_id == db_user.id else ("🤝" if d.status == "draw" else "💔")
-                wager_str = format_number(d.wager or 0)
+                wager_str = format_gbp(d.wager or 0)
                 text += f"{result_icon} Wager: {wager_str} — {d.status}\n"
     except Exception as e:
         logger.warning("duel_history error", error=str(e))
@@ -281,7 +281,7 @@ async def cmd_duel(message: Message, _: callable, db_session: AsyncSession, db_u
     wager = 0
     if len(parts) > 1:
         try:
-            wager = int(parts[1])
+            wager = parse_gbp_amount(parts[1])
         except ValueError:
             wager = 0
 
