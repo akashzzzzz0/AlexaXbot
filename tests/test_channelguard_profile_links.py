@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from aiogram.types import ChatFullInfo
+
 # Bypass unrelated eager package initializers; this focused test only needs the
 # i18n module itself, not the Redis throttling middleware package.
 _middlewares_package = types.ModuleType("bot.middlewares")
@@ -35,6 +37,11 @@ class FakeBot:
 
 
 class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
+    def test_aiogram_chat_full_info_supports_connected_personal_channel(self):
+        # Without this Bot API field in aiogram's model, getChat silently loses
+        # the user's connected channel before ChannelGuard can inspect it.
+        self.assertIn("personal_chat", ChatFullInfo.model_fields)
+
     async def test_connected_channel_without_description_link_is_not_a_violation(self):
         bot = FakeBot({
             100: SimpleNamespace(
@@ -75,7 +82,6 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(available)
         self.assertEqual([item[0] for item in evidence], ["connected_channel_description"])
-
 
     async def test_obfuscated_bio_urls_are_normalized_and_detected(self):
         for bio in (
