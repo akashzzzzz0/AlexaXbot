@@ -384,7 +384,6 @@ async def items(message: Message, db_session: AsyncSession, db_user, **kwargs):
     ) if rows else "You have no items yet. Open /menu → Economy → Shop to buy items.")
     text += "\\n\\nUse <code>/equip item_code</code> to display a cosmetic on /profile."
     await message.reply(text, parse_mode="HTML")
-    await message.reply(text, parse_mode="HTML")
 
 @router.message(Command("equip"))
 async def equip_shop_item(message: Message, db_session: AsyncSession, db_user, **kwargs):
