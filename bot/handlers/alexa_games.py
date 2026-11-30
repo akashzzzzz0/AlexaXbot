@@ -441,7 +441,7 @@ async def unequip_shop_item(message: Message, db_session: AsyncSession, db_user,
         await message.reply("Usage: /unequip frames|pets|avatars|badges|titles|backgrounds|effects")
         return
     category = parts[1].strip().lower()
-    if category not in {"frames", "pets", "badges", "titles", "backgrounds", "effects"}:
+    if category not in {"frames", "pets", "avatars", "badges", "titles", "backgrounds", "effects"}:
         await message.reply("Choose a valid cosmetic category.")
         return
     rows = (await db_session.execute(
