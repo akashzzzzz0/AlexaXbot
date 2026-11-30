@@ -140,7 +140,7 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
     now = asyncio.get_running_loop().time()
     cache_key = (getattr(bot, "id", None), user_id)
     cached = _channelguard_profile_cache.get(cache_key)
-    if not force_refresh and cached and now - cached[0] < 30:
+    if not force_refresh and cached and now - cached[0] < 5:
         return cached[1], cached[2]
 
     evidence = []
@@ -369,6 +369,51 @@ def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: 
             None,
         )
     return None, None
+
+
+async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: Message, group_id: int, user, display_name: str) -> bool:
+    """Delete every flagged member message, while rate-limiting warning cards."""
+    evidence, profile_available = await _channelguard_profile_links(bot, user.id)
+    if not evidence:
+        if not profile_available:
+            logger.debug(
+                "ChannelGuard could not inspect member profile",
+                chat_id=group_id,
+                user_id=user.id,
+            )
+        return False
+
+    try:
+        await message.delete()
+    except Exception as exc:
+        # Keep warning/accountability even if the bot lacks Delete Messages rights.
+        logger.warning(
+            "ChannelGuard could not delete a flagged member message; check Delete Messages permission",
+            chat_id=group_id,
+            user_id=user.id,
+            message_id=message.message_id,
+            error_type=type(exc).__name__,
+        )
+
+    state, count, warning_id = await _channelguard_warn_and_mute(
+        bot, db_session, group_id, user, display_name
+    )
+    notice, markup = _channelguard_notice(
+        group_id, user.id, display_name, state, count, warning_id
+    )
+    if notice:
+        try:
+            await bot.send_message(
+                group_id, notice, parse_mode="HTML", reply_markup=markup
+            )
+        except Exception as exc:
+            logger.warning(
+                "ChannelGuard warning notice could not be sent",
+                chat_id=group_id,
+                user_id=user.id,
+                error_type=type(exc).__name__,
+            )
+    return True
 
 
 _recent_welcome_keys = {}
@@ -1298,6 +1343,44 @@ async def group_message_handler(message: Message, db_session: AsyncSession, db_u
                 error=str(exc),
             )
 
+    # Bio Link Protection runs before content locks so a locked message still
+    # receives its profile-link warning. Any message from a member whose bio or
+    # connected personal channel contains a non-ALEXA link is removed, even when
+    # their warning is throttled as a duplicate.
+    if message.from_user and not message.from_user.is_bot and sender_role_verified and not sender_is_admin:
+        bio_setting = await db_session.scalar(
+            select(BioLinkProtectionSetting).where(
+                BioLinkProtectionSetting.group_id == db_group.id
+            )
+        )
+        if bio_setting and bio_setting.enabled:
+            member_row = await db_session.scalar(
+                select(GroupMember).where(
+                    GroupMember.group_id == db_group.id,
+                    GroupMember.user_id == message.from_user.id,
+                )
+            )
+            if not (member_row and member_row.is_whitelisted):
+                try:
+                    flagged = await _channelguard_enforce_message(
+                        message.bot,
+                        db_session,
+                        message,
+                        db_group.id,
+                        message.from_user,
+                        message.from_user.full_name or message.from_user.first_name or "User",
+                    )
+                    if flagged:
+                        return
+                except Exception as exc:
+                    logger.warning(
+                        "ChannelGuard message enforcement failed",
+                        chat_id=message.chat.id,
+                        user_id=message.from_user.id,
+                        message_id=message.message_id,
+                        error_type=type(exc).__name__,
+                    )
+
     # Enforce each content lock independently before other moderation branches.
     # Admin messages containing links bypass only text/link locks; other content
     # locks (photos, videos, etc.) still apply as usual.
@@ -1368,59 +1451,6 @@ async def group_message_handler(message: Message, db_session: AsyncSession, db_u
                     error=str(exc),
                 )
             return
-
-    # ChannelGuard checks profile fields only when its own per-group switch is ON.
-    # Ordinary message links remain governed by the group's existing Anti-Link rules.
-    if message.from_user and not message.from_user.is_bot:
-        bio_setting = await db_session.scalar(
-            select(BioLinkProtectionSetting).where(
-                BioLinkProtectionSetting.group_id == db_group.id
-            )
-        )
-        if bio_setting and bio_setting.enabled and sender_role_verified and not sender_is_admin:
-            member_row = await db_session.scalar(
-                select(GroupMember).where(
-                    GroupMember.group_id == db_group.id,
-                    GroupMember.user_id == message.from_user.id,
-                )
-            )
-            if not (member_row and member_row.is_whitelisted):
-                try:
-                    evidence, profile_available = await _channelguard_profile_links(
-                        message.bot, message.from_user.id
-                    )
-                    if evidence:
-                        state, count, warning_id = await _channelguard_warn_and_mute(
-                            message.bot,
-                            db_session,
-                            db_group.id,
-                            message.from_user,
-                            message.from_user.full_name or message.from_user.first_name or "User",
-                        )
-                        notice, markup = _channelguard_notice(
-                            db_group.id, message.from_user.id,
-                            message.from_user.full_name or message.from_user.first_name or "User",
-                            state, count, warning_id,
-                        )
-                        if notice:
-                            await message.bot.send_message(
-                                message.chat.id, notice, parse_mode="HTML", reply_markup=markup
-                            )
-                        if state in ("muted", "mute_failed"):
-                            return
-                    elif not profile_available:
-                        logger.debug(
-                            "ChannelGuard profile fields unavailable for message sender",
-                            chat_id=message.chat.id,
-                            user_id=message.from_user.id,
-                        )
-                except Exception as exc:
-                    logger.debug(
-                        "ChannelGuard profile scan unavailable",
-                        chat_id=message.chat.id,
-                        user_id=message.from_user.id,
-                        error=str(exc),
-                    )
 
     # Persistent keyword blocklist and auto-reply filters configured by group admins.
     text_content = (message.text or message.caption or "").lower()
