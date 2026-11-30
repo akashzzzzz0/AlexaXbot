@@ -54,7 +54,7 @@ async def cmd_wallet(message: Message, _: callable, db_session: AsyncSession, db
         + _('total_earned').format(amount=format_number(wallet.total_earned or 0))
     )
     coin_level, level_progress, level_target = calculate_coin_level(wallet.total_earned or 0)
-    text += f'\n🏅 Coin Level: <b>{coin_level}</b> · {format_number(level_progress)}/{format_number(level_target)}'
+    text += f'\n🏅 Wealth Level: <b>{coin_level}</b> · {format_number(level_progress)}/{format_number(level_target)}'
     await message.reply(text, parse_mode='HTML')
 
 
@@ -163,11 +163,11 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
         success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target.id, amount)
         if success:
             await message.reply(
-                f"✅ {format_number(amount)} coins sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
+                f"✅ {format_number(amount)} £ sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
                 parse_mode="HTML",
             )
         else:
-            await message.reply("❌ Not enough coins.")
+            await message.reply("❌ Not enough £.")
         return
     await state.set_state(EconomyStates.waiting_transfer_user)
     await message.reply(_('transfer_enter_user'), parse_mode='HTML')
@@ -187,7 +187,7 @@ async def process_transfer_user(message: Message, _: callable, db_session: Async
         await message.reply(_('transfer_user_not_found'))
         return
     if target.id == db_user.id:
-        await message.reply("You can't transfer coins to yourself. Please choose another user.")
+        await message.reply("You can't transfer £ to yourself. Please choose another user.")
         return
     await state.update_data(transfer_target_id=target.id, transfer_target_name=target.first_name)
     await state.set_state(EconomyStates.waiting_transfer_amount)
