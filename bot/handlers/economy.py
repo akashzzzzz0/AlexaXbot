@@ -126,7 +126,7 @@ async def cmd_withdraw(message: Message, _: callable, state: FSMContext, **kwarg
 @router.message(EconomyStates.waiting_withdraw, F.text & ~F.text.startswith('/'))
 async def process_withdraw(message: Message, _: callable, db_session: AsyncSession, db_user, state: FSMContext, **kwargs):
     try:
-        amount = int(message.text.strip())
+        amount = parse_gbp_amount(message.text.strip())
         if amount <= 0:
             raise ValueError
     except ValueError:
