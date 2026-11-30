@@ -49,8 +49,8 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
             wallet = await session.scalar(
                 select(Wallet).where(Wallet.user_id == 987650001)
             )
-            self.assertEqual(wallet.balance, 135)
-            self.assertEqual(wallet.total_earned, 175)
+            self.assertEqual(wallet.balance, settings.STARTING_BALANCE + 135)
+            self.assertEqual(wallet.total_earned, settings.STARTING_BALANCE + 175)
             self.assertEqual(wallet.total_spent, 40)
             transactions = (await session.scalars(
                 select(Transaction).where(Transaction.wallet_id == wallet.id)
@@ -74,7 +74,7 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
             txs = (await session.scalars(
                 select(Transaction).where(Transaction.wallet_id == wallet.id)
             )).all()
-            self.assertEqual(wallet.balance, 0 + __import__("bot.config", fromlist=["settings"]).settings.REFERRAL_REWARD)
+            self.assertEqual(wallet.balance, settings.STARTING_BALANCE + settings.REFERRAL_REWARD)
             self.assertEqual(wallet.total_earned, wallet.balance)
             self.assertTrue(referral.reward_given)
             self.assertEqual(len(txs), 1)
