@@ -873,12 +873,17 @@ async def channelguard_warning_card_action(callback: CallbackQuery, db_session: 
     await callback.answer("ChannelGuard warning cancelled.")
 
 
-def _bio_admin_action_keyboard(group_id: int, user_id: int, *, include_whitelist: bool = True):
+def _bio_admin_action_keyboard(group_id: int, user_id: int, *, include_whitelist: bool = True, include_unwhitelist: bool = False):
     builder = InlineKeyboardBuilder()
     if include_whitelist:
         builder.button(
             text="✅ Whitelist",
             callback_data=f"bio_admin:whitelist:{group_id}:{user_id}",
+        )
+    if include_unwhitelist:
+        builder.button(
+            text="↩️ Unwhitelist",
+            callback_data=f"bio_admin:unwhitelist:{group_id}:{user_id}",
         )
     builder.button(
         text="🔓 Unmute",
@@ -986,7 +991,7 @@ async def bio_link_admin_action(callback: CallbackQuery, db_session: AsyncSessio
         await callback.answer("This Bio Link Protection action is invalid.", show_alert=True)
         return
 
-    if action not in {"whitelist", "unmute"}:
+    if action not in {"whitelist", "unwhitelist", "unmute"}:
         await callback.answer("Unknown Bio Link Protection action.", show_alert=True)
         return
     if not callback.message or callback.message.chat.id != group_id:
@@ -1048,9 +1053,9 @@ async def bio_link_admin_action(callback: CallbackQuery, db_session: AsyncSessio
         await callback.answer("This member is not currently muted.", show_alert=True)
         return
 
-    if action == "whitelist":
+    if action in {"whitelist", "unwhitelist"}:
         try:
-            member.is_whitelisted = True
+            member.is_whitelisted = action == "whitelist"
             await db_session.commit()
         except Exception as exc:
             await db_session.rollback()
@@ -1060,11 +1065,19 @@ async def bio_link_admin_action(callback: CallbackQuery, db_session: AsyncSessio
 
         try:
             await callback.message.edit_reply_markup(
-                reply_markup=_bio_admin_action_keyboard(group_id, user_id, include_whitelist=False)
+                reply_markup=_bio_admin_action_keyboard(
+                    group_id, user_id,
+                    include_whitelist=(action == "unwhitelist"),
+                    include_unwhitelist=(action == "whitelist"),
+                )
             )
         except Exception:
             pass
-        await callback.answer("Member added to the Bio Link Protection whitelist.")
+        await callback.answer(
+            "Member added to the Bio Link Protection whitelist."
+            if action == "whitelist"
+            else "Member removed from the Bio Link Protection whitelist; protection applies again."
+        )
         return
 
     ok = await unmute_user(callback.bot, db_session, group_id, user_id, callback.from_user.id)
