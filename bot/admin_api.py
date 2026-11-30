@@ -2427,7 +2427,7 @@ def _verify_shop_telegram_init_data(init_data: str):
         auth_date = int(pairs.get("auth_date", "0"))
         if not supplied_hash or auth_date <= 0 or time.time() - auth_date > 86400 or auth_date > time.time() + 60:
             return None
-        check = "\\n".join(f"{key}={value}" for key, value in sorted(pairs.items()))
+        check = "\n".join(f"{key}={value}" for key, value in sorted(pairs.items()))
         secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
         expected = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, supplied_hash):
