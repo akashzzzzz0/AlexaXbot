@@ -53,7 +53,7 @@ async def active_tournaments(callback: CallbackQuery, _: callable, db_session: A
                     icon = "🟢" if t.status == "open" else "🔵"
                     text += (
                         f"{icon} <b>{t.name}</b>\n"
-                        f"  {_('tournament_prize')}: {format_number(t.prize_pool or 0)} {_('coin_unit')}\n"
+                        f"  {_('tournament_prize')}: £{format_number(t.prize_pool or 0)}\n"
                         f"  {count}/{t.max_players} {_('participants_unit')}\n\n"
                     )
         except Exception as e:
@@ -86,7 +86,7 @@ async def tournament_history(callback: CallbackQuery, _: callable, db_session: A
                 for t in rows:
                     text += (
                         f"🏆 <b>{t.name}</b>\n"
-                        f"  {_('tournament_prize')}: {format_number(t.prize_pool or 0)} {_('coin_unit')}\n\n"
+                        f"  {_('tournament_prize')}: £{format_number(t.prize_pool or 0)}\n\n"
                     )
         except Exception as e:
             logger.warning("tournament_history error", error=str(e))
