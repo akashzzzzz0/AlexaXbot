@@ -134,7 +134,7 @@ async def process_withdraw(message: Message, _: callable, db_session: AsyncSessi
         return
     success, bal, bank = await withdraw_from_bank(db_session, db_user.id, amount)
     if success:
-        await message.reply(_('withdraw_success').format(amount=format_number(amount)))
+        await message.reply(_('withdraw_success').format(amount=format_money(amount)))
     else:
         wallet = await get_or_create_wallet(db_session, db_user.id)
         await message.reply(_('insufficient_funds').format(balance=format_money(wallet.bank_balance or 0)))
@@ -163,7 +163,7 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
         success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target.id, amount)
         if success:
             await message.reply(
-                f"✅ £{format_number(amount)} sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
+                f"✅ {format_money(amount)} sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
                 parse_mode="HTML",
             )
         else:
@@ -209,12 +209,12 @@ async def process_transfer_amount(message: Message, _: callable, db_session: Asy
     success, sender_bal, _ = await transfer_coins(db_session, db_user.id, target_id, amount)
     if success:
         await message.reply(
-            _('transfer_success').format(amount=format_number(amount), name=target_name, balance=format_money(sender_bal)),
+            _('transfer_success').format(amount=format_money(amount), name=target_name, balance=format_money(sender_bal)),
             parse_mode='HTML',
         )
     else:
         wallet = await get_or_create_wallet(db_session, db_user.id)
-        await message.reply(_('insufficient_funds').format(balance=format_number(wallet.balance or 0)))
+        await message.reply(_('insufficient_funds').format(balance=format_money(wallet.balance or 0)))
     await state.clear()
 
 
@@ -273,9 +273,9 @@ async def eco_wallet(callback: CallbackQuery, _: callable, db_session: AsyncSess
     wallet = await get_or_create_wallet(db_session, db_user.id)
     text = (
         _('wallet_title') + '\n\n'
-        + _('balance').format(amount=format_number(balance)) + '\n'
-        + _('bank').format(amount=format_number(bank)) + '\n'
-        + _('total_earned').format(amount=format_number(wallet.total_earned or 0))
+        + _('balance').format(amount=format_money(balance)) + '\n'
+        + _('bank').format(amount=format_money(bank)) + '\n'
+        + _('total_earned').format(amount=format_money(wallet.total_earned or 0))
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=wallet_kb(_))
     await callback.answer()
@@ -289,8 +289,8 @@ async def eco_bank(callback: CallbackQuery, _: callable, db_session: AsyncSessio
     balance, bank = await get_balance(db_session, db_user.id)
     text = (
         _('bank_title') + '\n\n'
-        + _('balance').format(amount=format_number(balance)) + '\n'
-        + _('bank').format(amount=format_number(bank)) + '\n\n'
+        + _('balance').format(amount=format_money(balance)) + '\n'
+        + _('bank').format(amount=format_money(bank)) + '\n\n'
         + _('bank_hint')
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=wallet_kb(_))
@@ -393,7 +393,7 @@ async def eco_transactions(callback: CallbackQuery, _: callable, db_session: Asy
         text = _('transactions_title') + '\n\n'
         for tx in txs:
             sign = '+' if tx.amount > 0 else ''
-            text += f'{sign}£{format_number(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
+            text += f'{sign}{format_money(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=nav_kb(_, "menu:economy", "eco:transactions"))
     await callback.answer()
 
@@ -534,8 +534,8 @@ async def shop_category(callback: CallbackQuery, _: callable, db_session: AsyncS
     lines = [f"🛍️ <b>{category.title()} Shop</b>"]
     for item in items:
         label = f"{item.icon or '🎁'} {item.name_key} — {format_money(item.price)}"
-        builder.button(text=f"Buy · £{item.price}", callback_data=f"shop:buy:{item.id}")
-        lines.append(f"• <b>{item.name_key}</b> — £{item.price}\n  {item.description_key or ''}")
+        builder.button(text=f"Buy · {format_money(item.price)}", callback_data=f"shop:buy:{item.id}")
+        lines.append(f"• <b>{item.name_key}</b> — {format_money(item.price)}\n  {item.description_key or ''}")
     builder.button(text="◀️ Shop", callback_data="eco:shop")
     builder.adjust(*([1] * (len(items) + 1)))
     await callback.message.edit_text("\n\n".join(lines), parse_mode="HTML", reply_markup=builder.as_markup())
@@ -578,7 +578,7 @@ async def shop_buy(callback: CallbackQuery, _: callable, db_session: AsyncSessio
         await db_session.flush()
         await callback.answer(f"Not enough £. Balance: {format_money(balance)}", show_alert=True)
         return
-    await callback.answer(f"Purchased {item.name_key} for £{item.price}!", show_alert=True)
+    await callback.answer(f"Purchased {item.name_key} for {format_money(item.price)}!", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
 
 
