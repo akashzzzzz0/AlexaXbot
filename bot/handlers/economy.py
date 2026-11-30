@@ -214,7 +214,7 @@ async def process_transfer_amount(message: Message, _: callable, db_session: Asy
         )
     else:
         wallet = await get_or_create_wallet(db_session, db_user.id)
-        await message.reply(_('insufficient_funds').format(balance=format_number(wallet.balance or 0)))
+        await message.reply(_('insufficient_funds').format(balance=format_gbp(wallet.balance or 0)))
     await state.clear()
 
 
@@ -289,8 +289,8 @@ async def eco_bank(callback: CallbackQuery, _: callable, db_session: AsyncSessio
     balance, bank = await get_balance(db_session, db_user.id)
     text = (
         _('bank_title') + '\n\n'
-        + _('balance').format(amount=format_number(balance)) + '\n'
-        + _('bank').format(amount=format_number(bank)) + '\n\n'
+        + _('balance').format(amount=format_gbp(balance)) + '\n'
+        + _('bank').format(amount=format_gbp(bank)) + '\n\n'
         + _('bank_hint')
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=wallet_kb(_))
