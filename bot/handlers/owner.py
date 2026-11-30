@@ -336,7 +336,7 @@ async def owner_add_coins_apply(message: Message, db_session: AsyncSession, stat
     balance = await add_coins(db_session, owner_user.id, amount, "owner_credit", "Owner-added £")
     await db_session.commit()
     await state.clear()
-    await message.reply(f"✅ Added £{format_number(amount)} to your account. Balance: {format_number(balance)}.")
+    await message.reply(f"✅ Added £{format_number(amount)} to your account. Balance: £{format_number(balance)}.")
 
 
 @router.callback_query(F.data == "owner:chat")
