@@ -95,7 +95,7 @@ async def cmd_monthly(message: Message, _: callable, db_session: AsyncSession, d
 @router.message(Command('deposit'))
 async def cmd_deposit(message: Message, _: callable, state: FSMContext, **kwargs):
     await state.set_state(EconomyStates.waiting_deposit)
-    await message.reply(_('enter_amount'))
+    await message.reply('Enter GBP amount (e.g. 1.25).')
 
 
 @router.message(EconomyStates.waiting_deposit, F.text & ~F.text.startswith('/'))
@@ -191,14 +191,14 @@ async def process_transfer_user(message: Message, _: callable, db_session: Async
         return
     await state.update_data(transfer_target_id=target.id, transfer_target_name=target.first_name)
     await state.set_state(EconomyStates.waiting_transfer_amount)
-    await message.reply(_('transfer_enter_amount').format(name=target.first_name), parse_mode='HTML')
+    await message.reply(_('transfer_enter_amount').format(name=target.first_name) + '\nEnter GBP amount (e.g. 1.25).', parse_mode='HTML')
 
 
 @router.message(EconomyStates.waiting_transfer_amount, F.text & ~F.text.startswith('/'))
 async def process_transfer_amount(message: Message, _: callable, db_session: AsyncSession, db_user, state: FSMContext, **kwargs):
     try:
-        amount = int(message.text.strip())
-        if amount <= 0:
+        amount = parse_money(message.text)
+        if amount is None:
             raise ValueError
     except ValueError:
         await state.clear()
@@ -401,7 +401,7 @@ async def eco_transactions(callback: CallbackQuery, _: callable, db_session: Asy
 @router.callback_query(F.data == "eco:deposit")
 async def eco_deposit(callback: CallbackQuery, _: callable, state: FSMContext, **kwargs):
     await state.set_state(EconomyStates.waiting_deposit)
-    await callback.message.answer(_('enter_amount'))
+    await callback.message.answer('Enter GBP amount (e.g. 1.25).')
     await callback.answer()
 
 
