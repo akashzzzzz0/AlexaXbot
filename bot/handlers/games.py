@@ -512,7 +512,7 @@ async def game_wheel(callback: CallbackQuery, _: callable, db_session=None, db_u
     from bot.services.economy_service import deduct_coins, get_balance
     ok, balance = await deduct_coins(db_session, db_user.id, wager, 'wheel_bet', 'Wheel spin wager')
     if not ok:
-        await callback.answer(f"Wheel spin costs £{wager}. Pocket balance: £{format_number(balance)}.", show_alert=True)
+        await callback.answer(f"Wheel spin costs {format_gbp(wager)}. Pocket balance: {format_gbp(balance)}.", show_alert=True)
         return
     segments = [('💀', 0), ('🟡 0.5×', 0.5), ('🟢 1.5×', 1.5), ('🔵 2×', 2), ('🟣 3×', 3), ('🌟 5×', 5), ('💎 10×', 10)]
     probs = [0.30, 0.05, 0.20, 0.25, 0.15, 0.03, 0.02]
