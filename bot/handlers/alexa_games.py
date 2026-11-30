@@ -412,7 +412,7 @@ async def equip_shop_item(message: Message, db_session: AsyncSession, db_user, *
         return
     owned, item = match
     category = (item.category or "").lower()
-    if category not in {"frames", "pets", "avatars", "badges", "titles", "backgrounds", "effects"}:
+    if category not in {"frames", "pets", "avatars", "badges", "titles", "backgrounds", "effects", "emotes"}:
         await message.reply("This item is not an equipable profile cosmetic.")
         return
     current = (await db_session.execute(
@@ -438,10 +438,10 @@ async def equip_shop_item(message: Message, db_session: AsyncSession, db_user, *
 async def unequip_shop_item(message: Message, db_session: AsyncSession, db_user, **kwargs):
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2:
-        await message.reply("Usage: /unequip frames|pets|avatars|badges|titles|backgrounds|effects")
+        await message.reply("Usage: /unequip frames|pets|avatars|badges|titles|backgrounds|effects|emotes")
         return
     category = parts[1].strip().lower()
-    if category not in {"frames", "pets", "avatars", "badges", "titles", "backgrounds", "effects"}:
+    if category not in {"frames", "pets", "avatars", "badges", "titles", "backgrounds", "effects", "emotes"}:
         await message.reply("Choose a valid cosmetic category.")
         return
     rows = (await db_session.execute(
