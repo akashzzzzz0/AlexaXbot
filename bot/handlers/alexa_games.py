@@ -119,7 +119,7 @@ async def unprotect(message: Message, db_session: AsyncSession, db_user, **kwarg
 async def kill(message: Message, db_session: AsyncSession, db_user, **kwargs):
     target = await target_from_reply(message, db_session)
     if not target:
-        await message.reply("Reply to a user's message with /kill. This is a virtual coin-game action only.")
+        await message.reply("Reply to a user's message with /kill. This is a virtual £ game action only.")
         return
     if target.id == db_user.id or target.is_bot:
         await message.reply("Choose another human player.")
@@ -274,7 +274,7 @@ async def leaders(message: Message, db_session: AsyncSession, **kwargs):
         if i in medal_ids:
             fallback = {1: "🥇", 2: "🥈", 3: "🥉"}[i]
             position = f'<tg-emoji emoji-id="{medal_ids[i]}">{fallback}</tg-emoji>'
-            entries.append(f'{position} ㅤ{name}' + (' <tg-emoji emoji-id="6093786598422353987">👑</tg-emoji>' if i == 1 else '') + f' _ {amount} {coin}')
+            entries.append(f'{position} ㅤ{name}' + (' <tg-emoji emoji-id="6093786598422353987">👑</tg-emoji>' if i == 1 else '') + f' _ £{amount} {coin}')
         else:
             entries.append(f'{i:02d}. ㅤ{name} _ {amount} {coin}')
 
