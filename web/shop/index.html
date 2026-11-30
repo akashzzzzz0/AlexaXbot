@@ -59,6 +59,7 @@ footer{position:fixed;bottom:0;left:0;right:0;padding:12px 16px calc(12px + env(
 
 /* Real 3D animal viewer (Three.js). One lightweight model per visible preview. */
 .pet3d{width:100%;height:100%;min-height:104px;position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at 50% 42%,#52617a66,transparent 68%)}
+ .asset-credit{margin:18px 4px 0;color:#8390a7;font-size:10px;text-align:center;line-height:1.5}
 .pet3d canvas{display:block;width:100%!important;height:100%!important;position:absolute;inset:0;z-index:1}
 .pet3d-loading{font-size:10px;color:#d9bd83;z-index:0}.frame-art{filter:drop-shadow(0 0 10px #e9bd6866)}.effect-art{filter:drop-shadow(0 0 13px #ff782a88)}
 .stage .pet3d{width:min(100%,330px);height:220px;background:transparent}
@@ -70,6 +71,7 @@ footer{position:fixed;bottom:0;left:0;right:0;padding:12px 16px calc(12px + env(
 <section class="hero"><div class="eyebrow">LIVE COMPANION PREVIEW</div><div class="stage"><div class="halo"></div><div class="pet" id="heroPet"><span style="font-size:13px;color:#d9bd83">Loading companion…</span></div></div><div class="preview-meta"><div><div class="eyebrow" id="heroCategory">FEATURED PET</div><h2 id="heroName">Golden Lion</h2></div><div class="price" id="heroPrice">£35.00</div></div><p class="desc" id="heroDesc">Your loyal royal companion, ready to appear on your player profile.</p><button class="primary" id="heroBuy">BUY COMPANION</button></section>
 <div class="tabs" id="tabs"></div><div class="notice" id="notice"></div>
 <div class="section-title"><h3 id="listTitle">Featured cosmetics</h3><span id="count"></span></div><div id="items"><div class="empty">Loading shop inventory…</div></div>
+<p class="asset-credit">Animated lion, fox and cat models: Vinish.dev, CC BY 4.0. Modified for Alexa Shop.</p>
 </main><footer>Purchases use your ALEXA virtual wallet • Items equip to your game profile</footer>
 <script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
@@ -133,7 +135,15 @@ const PET_MODEL_URLS={
  cat:'https://cdn.3dassets.dev/assets/28146/v1/model.glb',
  dragon:'https://cdn.3dassets.dev/assets/36694/v1/model.glb'
 };
+// Rigged quadruped GLBs with embedded walk/idle clips; CC BY 4.0.
+const PET_ANIMATED_MODEL_URLS={
+ lion:'https://models.vinish.dev/wildlife/lion.glb',
+ fox:'https://models.vinish.dev/wildlife/fox.glb',
+ cat:'https://models.vinish.dev/wildlife/cat.glb'
+};
 const PET_MODEL_CACHE=new Map();
+let SKELETON_UTILS_READY=null;
+function loadSkeletonUtils(){if(!SKELETON_UTILS_READY)SKELETON_UTILS_READY=import('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/utils/SkeletonUtils.js');return SKELETON_UTILS_READY}
 function petModelKey(code){
  const c=String(code||'').toLowerCase();
  if(c.includes('lion'))return 'lion';
@@ -154,15 +164,16 @@ function petModelKey(code){
 function loadThree(){if(!THREE_READY)THREE_READY=import('https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js');return THREE_READY}
 function loadGLTFLoader(){if(!GLTF_LOADER_READY)GLTF_LOADER_READY=import('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/loaders/GLTFLoader.js');return GLTF_LOADER_READY}
 async function buildAnimal(T,code){
- const key=petModelKey(code),url=key&&PET_MODEL_URLS[key];
+ const key=petModelKey(code),url=key&&(PET_ANIMATED_MODEL_URLS[key]||PET_MODEL_URLS[key]);
  if(!url)throw Error('No licensed 3D model is mapped for '+code);
  if(!PET_MODEL_CACHE.has(key)){
-  const promise=(async()=>{const {GLTFLoader}=await loadGLTFLoader();const loader=new GLTFLoader();const gltf=await loader.loadAsync(url);return gltf.scene})()
+  const promise=(async()=>{const {GLTFLoader}=await loadGLTFLoader();const loader=new GLTFLoader();const gltf=await loader.loadAsync(url);return gltf})()
    .catch(error=>{PET_MODEL_CACHE.delete(key);throw error});
   PET_MODEL_CACHE.set(key,promise);
  }
- const source=await PET_MODEL_CACHE.get(key);
- const model=source.clone(true);
+ const gltf=await PET_MODEL_CACHE.get(key);
+ const {clone:cloneSkinned}=await loadSkeletonUtils();
+ const model=cloneSkinned(gltf.scene);
  model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;if(o.material){o.material=o.material.clone();o.material.needsUpdate=true}}});
  const bounds=new T.Box3().setFromObject(model),size=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3());
  const maxDim=Math.max(size.x,size.y,size.z)||1;
@@ -170,7 +181,7 @@ async function buildAnimal(T,code){
  model.position.set(-center.x*model.scale.x,-bounds.min.y*model.scale.y,-center.z*model.scale.z);
  model.rotation.y=0;
  model.userData.modelKey=key;
- return model;
+ return {model,animations:gltf.animations||[]};
 }
 async function mountPet3D(el,animated=false){
  if(el.dataset.ready==='1')return;el.dataset.ready='1';
@@ -189,11 +200,18 @@ async function mountPet3D(el,animated=false){
   const fill=new T.PointLight(0xffc978,.55,8);fill.position.set(0,1.5,3);scene.add(fill);
   const floor=new T.Mesh(new T.CircleGeometry(1.05,48),new T.MeshBasicMaterial({color:0x111827,transparent:true,opacity:.3}));
   floor.rotation.x=-Math.PI/2;floor.position.y=-.015;scene.add(floor);
-  const animal=await buildAnimal(T,el.dataset.pet3d||'');scene.add(animal);
+  const pet=await buildAnimal(T,el.dataset.pet3d||''),animal=pet.model;scene.add(animal);
+  const mixer=pet.animations.length?new T.AnimationMixer(animal):null;
+  if(mixer){
+   const preferred=animated?['walk','walking','trot','idle','stand']:['idle','stand','walk'];
+   const clip=preferred.map(name=>pet.animations.find(a=>a.name.toLowerCase().includes(name))).find(Boolean)||pet.animations[0];
+   if(clip)mixer.clipAction(clip).play();
+  }
   const clock=new T.Clock();let raf=0;
   function draw(){
-   const t=clock.getElapsedTime();
-   if(animated){animal.rotation.y=Math.sin(t*.24)*.035}
+   const delta=Math.min(clock.getDelta(),.05);
+   if(mixer)mixer.update(delta);
+   if(animated&&!mixer)animal.rotation.y=Math.sin(clock.elapsedTime*.24)*.035;
    renderer.render(scene,camera);
    if(animated)raf=requestAnimationFrame(draw);
    else{
@@ -202,6 +220,7 @@ async function mountPet3D(el,animated=false){
     el.replaceChildren(img);renderer.dispose();renderer.forceContextLoss();
    }
   }
+  if(mixer&&!animated)mixer.update(.35);
   draw();el.dataset.renderer='1';
   if(animated)el._stopPet3D=()=>cancelAnimationFrame(raf);
  }catch(e){
