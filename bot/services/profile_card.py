@@ -51,9 +51,18 @@ def _cover_avatar(raw: bytes | None, size: int = 214) -> Image.Image:
 
 def render_animated_profile_card(*, name: str, tier: str, balance: str,
                                  level: int, kills: int, deaths: int,
-                                 rank: int, avatar_bytes: bytes | None = None) -> bytes:
+                                 rank: int, avatar_bytes: bytes | None = None,
+                                 equipped_items: list[dict] | None = None) -> bytes:
     """Return a compact looping GIF; no user data is persisted by the renderer."""
     avatar = _cover_avatar(avatar_bytes)
+    equipped_items = equipped_items or []
+    by_category = {str(item.get("category", "")).lower(): item for item in equipped_items}
+    frame_item = by_category.get("frames")
+    pet_item = by_category.get("pets")
+    badge_item = by_category.get("badges")
+    title_item = by_category.get("titles")
+    background_item = by_category.get("backgrounds")
+    effect_item = by_category.get("effects")
     frames = []
     title_font = _font(34, True)
     name_font = _font(30, True)
@@ -81,24 +90,63 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
             draw.ellipse((x-radius, y-radius, x+radius, y+radius),
                          fill=(238, 190, 85, alpha))
 
+        # Equipped background changes the card accent while preserving the established VIP layout.
+        accent = (190, 145, 58)
+        background_code = str((background_item or {}).get("code", "")).lower()
+        if "neon" in background_code or "blue" in background_code:
+            accent = (75, 165, 245)
+        elif "purple" in background_code or "galaxy" in background_code:
+            accent = (164, 112, 235)
+        elif "emerald" in background_code or "green" in background_code:
+            accent = (75, 190, 135)
+        elif "crimson" in background_code or "red" in background_code:
+            accent = (220, 85, 85)
         draw.rounded_rectangle((18, 18, WIDTH-18, HEIGHT-18), radius=34,
-                               outline=(190, 145, 58, 210), width=3)
+                               outline=(*accent, 225), width=4)
         draw.rounded_rectangle((34, 34, WIDTH-34, HEIGHT-34), radius=27,
                                outline=(255, 224, 155, 55), width=1)
         draw.text((300, 68), "ALEXA PLAYER PROFILE", font=small_font,
                   fill=(226, 195, 125, 255))
         draw.text((300, 103), name[:22], font=name_font, fill=(250, 247, 238, 255))
         draw.text((300, 153), f"{tier.upper()} TIER", font=title_font,
-                  fill=(242, 195, 86, 255))
+                  fill=(*accent, 255))
+        if title_item:
+            draw.text((302, 193), str(title_item.get("name", ""))[:26],
+                      font=small_font, fill=(235, 220, 190, 255))
 
         # Pulsing ring is the primary animation.
         pulse = int(5 + 4 * (0.5 + 0.5 * math.sin(phase)))
         cx, cy = 160, 255
         draw.ellipse((cx-118-pulse, cy-118-pulse, cx+118+pulse, cy+118+pulse),
                      outline=(246, 190, 75, 100), width=5)
+        frame_code = str((frame_item or {}).get("code", "")).lower()
+        frame_color = accent if frame_item else (255, 220, 135)
+        if "silver" in frame_code or "chrome" in frame_code:
+            frame_color = (190, 205, 220)
+        elif "purple" in frame_code:
+            frame_color = (185, 130, 245)
+        elif "blue" in frame_code or "neon" in frame_code:
+            frame_color = (85, 185, 255)
         draw.ellipse((cx-112, cy-112, cx+112, cy+112),
-                     outline=(255, 220, 135, 255), width=5)
+                     outline=(*frame_color, 255), width=7 if frame_item else 5)
         image.paste(avatar, (cx-107, cy-107), avatar)
+
+        # Equipped pet and badge appear as compact chips beneath the avatar.
+        if pet_item:
+            draw.rounded_rectangle((45, 385, 275, 440), radius=18,
+                                   fill=(24, 30, 43, 235), outline=(*accent, 210), width=2)
+            draw.text((60, 401), f"🐾 {str(pet_item.get('name', 'Pet'))[:15]}",
+                      font=small_font, fill=(250, 242, 225, 255))
+        if badge_item:
+            draw.rounded_rectangle((45, 450, 275, 495), radius=15,
+                                   fill=(24, 30, 43, 235), outline=(238, 190, 85, 220), width=2)
+            draw.text((60, 463), f"✦ {str(badge_item.get('name', 'Badge'))[:15]}",
+                      font=small_font, fill=(255, 225, 164, 255))
+        if effect_item:
+            for i in range(12):
+                ex = int((cx - 120 + i * 21 + frame_no * 3) % WIDTH)
+                ey = int((cy - 120 + i * 17 + frame_no * 2) % HEIGHT)
+                draw.ellipse((ex, ey, ex+3, ey+3), fill=(*accent, 190))
 
         cards = [
             ("BALANCE", balance),
