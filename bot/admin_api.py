@@ -2413,8 +2413,183 @@ async def owner_ban_all_preview_handler(request):
             await bot.session.close()
 
 
+
+
+# Public-player Telegram Mini App cosmetic shop. Separate from the retired Owner Mini App.
+def _verify_shop_telegram_init_data(init_data: str):
+    from bot.config import settings
+    token = (settings.BOT_TOKEN or "").strip()
+    if not token or not init_data or len(init_data) > 8192:
+        return None
+    try:
+        pairs = dict(parse_qsl(init_data, keep_blank_values=True, strict_parsing=True))
+        supplied_hash = pairs.pop("hash", "")
+        auth_date = int(pairs.get("auth_date", "0"))
+        if not supplied_hash or auth_date <= 0 or time.time() - auth_date > 86400 or auth_date > time.time() + 60:
+            return None
+        check = "\\n".join(f"{key}={value}" for key, value in sorted(pairs.items()))
+        secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+        expected = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, supplied_hash):
+            return None
+        user = json.loads(pairs.get("user", "{}"))
+        return user if int(user.get("id", 0)) > 0 else None
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
+def _shop_user_id(request):
+    user = _verify_shop_telegram_init_data(request.headers.get("X-Telegram-Init-Data", ""))
+    return int(user["id"]) if user else None
+
+
+SHOP_CATALOG = [
+    ("neon_frame", "Neon Frame", "frames", 2000, "Electric blue animated border", "🖼️"),
+    ("royal_gold_frame", "Royal Gold Frame", "frames", 3500, "A polished royal gold profile frame", "👑"),
+    ("frost_frame", "Frost Frame", "frames", 2800, "Icy crystal profile frame", "❄️"),
+    ("shadow_frame", "Shadow Frame", "frames", 4200, "Dark premium shadow frame", "🌑"),
+    ("golden_lion", "Golden Lion", "pets", 3500, "A loyal lion companion with a proud idle animation", "🦁"),
+    ("snow_cat", "Snow Cat", "pets", 1800, "A curious white cat that wanders and curls up", "🐈"),
+    ("tiger_companion", "Tiger Companion", "pets", 4000, "A striped tiger companion with a slow prowl", "🐅"),
+    ("royal_wolf", "Royal Wolf", "pets", 3200, "A loyal wolf companion with alert animations", "🐺"),
+    ("phoenix_pet", "Phoenix", "pets", 5500, "A glowing firebird with a gentle wing animation", "🔥"),
+    ("astral_avatar", "Astral Avatar", "avatars", 2500, "A celestial player avatar for your game profile", "🌌"),
+    ("cyber_avatar", "Cyber Avatar", "avatars", 3000, "A futuristic neon game avatar", "🤖"),
+    ("royal_avatar", "Royal Avatar", "avatars", 3800, "A regal gold-accented game avatar", "🛡️"),
+    ("royal_gold_bg", "Royal Gold Background", "backgrounds", 2500, "A warm royal gold profile scene", "🏰"),
+    ("galaxy_bg", "Galaxy Background", "backgrounds", 3000, "A deep-space profile scene", "🌌"),
+    ("emerald_bg", "Emerald Palace", "backgrounds", 2800, "An emerald-lit palace scene", "💚"),
+    ("gold_aura", "Golden Aura", "effects", 3000, "A soft animated gold aura", "✨"),
+    ("neon_sparks", "Neon Sparks", "effects", 2200, "Moving electric sparks around your profile", "⚡"),
+    ("stardust", "Stardust", "effects", 2600, "A drifting star-particle effect", "🌟"),
+    ("star_badge", "Star Badge", "badges", 500, "A shining profile badge", "⭐"),
+    ("veteran_title", "Veteran Title", "titles", 1000, "A title displayed on your player card", "🎖️"),
+]
+
+
+def _shop_auth_error():
+    return web.json_response({"error": "Open this shop inside Telegram to verify your account."}, status=401,
+                             headers={"Cache-Control": "no-store"})
+
+
+async def shop_app_handler(request):
+    app_file = Path(__file__).resolve().parent.parent / "web" / "shop" / "index.html"
+    if not app_file.is_file():
+        return web.Response(text="ALEXA Shop is being prepared.", status=503)
+    return web.FileResponse(app_file, headers={"Cache-Control": "no-store"})
+
+
+async def shop_catalog_handler(request):
+    telegram_user_id = _shop_user_id(request)
+    if not telegram_user_id:
+        return _shop_auth_error()
+    from bot.database.connection import async_session_maker
+    from bot.database.models import ShopItem, UserShopItem, Wallet, User
+    async with async_session_maker() as session:
+        user = await session.scalar(select(User).where(or_(User.telegram_id == telegram_user_id, User.id == telegram_user_id)))
+        if not user or user.is_banned:
+            return web.json_response({"error": "Player account not found or unavailable."}, status=403)
+        for code, name, category, price, description, icon in SHOP_CATALOG:
+            existing = await session.scalar(select(ShopItem).where(ShopItem.code == code))
+            if existing is None:
+                session.add(ShopItem(code=code, name_key=name, description_key=description, category=category,
+                                     price=price, icon=icon, is_active=True))
+        await session.flush()
+        rows = (await session.scalars(select(ShopItem).where(ShopItem.is_active.is_(True)).order_by(ShopItem.category, ShopItem.price))).all()
+        owned_rows = (await session.scalars(select(UserShopItem).where(UserShopItem.user_id == user.id))).all()
+        owned_ids = {row.item_id for row in owned_rows}
+        equipped_ids = {row.item_id for row in owned_rows if row.is_equipped}
+        wallet = await session.scalar(select(Wallet).where(Wallet.user_id == user.id))
+        await session.commit()
+        return web.json_response({
+            "player": {"name": user.first_name, "balance": int(wallet.balance or 0) if wallet else 0},
+            "items": [{"id": item.id, "code": item.code, "name": item.name_key, "description": item.description_key or "",
+                       "category": item.category, "price": int(item.price), "icon": item.icon or "🎁",
+                       "owned": item.id in owned_ids, "equipped": item.id in equipped_ids} for item in rows]
+        }, headers={"Cache-Control": "no-store"})
+
+
+async def shop_purchase_handler(request):
+    telegram_user_id = _shop_user_id(request)
+    if not telegram_user_id:
+        return _shop_auth_error()
+    from bot.database.connection import async_session_maker
+    from bot.database.models import ShopItem, UserShopItem, Wallet, User, Transaction
+    try:
+        body = await request.json()
+        item_id = int(body.get("itemId", 0))
+    except (ValueError, TypeError):
+        return web.json_response({"error": "Invalid item."}, status=400)
+    async with async_session_maker() as session:
+        user = await session.scalar(select(User).where(or_(User.telegram_id == telegram_user_id, User.id == telegram_user_id)))
+        item = await session.get(ShopItem, item_id)
+        if not user or user.is_banned or not item or not item.is_active:
+            return web.json_response({"error": "This item is unavailable."}, status=404)
+        wallet = await session.scalar(select(Wallet).where(Wallet.user_id == user.id))
+        if not wallet:
+            return web.json_response({"error": "Wallet not found. Start ALEXA in Telegram first."}, status=404)
+        already = await session.scalar(select(UserShopItem).where(UserShopItem.user_id == user.id, UserShopItem.item_id == item.id))
+        if already:
+            return web.json_response({"error": "You already own this item."}, status=409)
+        from sqlalchemy import update, func
+        from sqlalchemy.exc import IntegrityError
+        try:
+            async with session.begin_nested():
+                purchase = UserShopItem(user_id=user.id, item_id=item.id, quantity=1, is_equipped=False)
+                session.add(purchase)
+                await session.flush()
+                result = await session.execute(update(Wallet).where(
+                    Wallet.id == wallet.id, func.coalesce(Wallet.balance, 0) >= item.price
+                ).values(balance=func.coalesce(Wallet.balance, 0) - item.price,
+                         total_spent=func.coalesce(Wallet.total_spent, 0) + item.price))
+                if not result.rowcount:
+                    raise ValueError("INSUFFICIENT_FUNDS")
+                session.add(Transaction(wallet_id=wallet.id, amount=-item.price, type="shop_purchase",
+                                         description=f"Purchased {item.name_key}"))
+                await session.flush()
+        except ValueError as exc:
+            if str(exc) == "INSUFFICIENT_FUNDS":
+                await session.rollback()
+                return web.json_response({"error": "Not enough £ in your wallet."}, status=402)
+            raise
+        except IntegrityError:
+            await session.rollback()
+            return web.json_response({"error": "You already own this item."}, status=409)
+        await session.commit()
+        fresh_wallet = await session.get(Wallet, wallet.id)
+        return web.json_response({"success": True, "message": f"{item.name_key} purchased.",
+                                  "balance": int(fresh_wallet.balance or 0)}, headers={"Cache-Control": "no-store"})
+
+
+async def shop_equip_handler(request):
+    telegram_user_id = _shop_user_id(request)
+    if not telegram_user_id:
+        return _shop_auth_error()
+    from bot.database.connection import async_session_maker
+    from bot.database.models import ShopItem, UserShopItem, User
+    try:
+        item_id = int((await request.json()).get("itemId", 0))
+    except (ValueError, TypeError):
+        return web.json_response({"error": "Invalid item."}, status=400)
+    async with async_session_maker() as session:
+        user = await session.scalar(select(User).where(or_(User.telegram_id == telegram_user_id, User.id == telegram_user_id)))
+        item = await session.get(ShopItem, item_id)
+        owned = await session.scalar(select(UserShopItem).where(UserShopItem.user_id == (user.id if user else -1),
+                                                                 UserShopItem.item_id == item_id))
+        if not user or not item or not owned:
+            return web.json_response({"error": "Purchase this item before equipping it."}, status=403)
+        await session.execute(update(UserShopItem).where(
+            UserShopItem.user_id == user.id,
+            UserShopItem.item_id.in_(select(ShopItem.id).where(ShopItem.category == item.category))
+        ).values(is_equipped=False))
+        owned.is_equipped = True
+        await session.commit()
+        return web.json_response({"success": True, "equippedItemId": item.id}, headers={"Cache-Control": "no-store"})
+
+
+
 def setup_admin_routes(app):
-    # Owner Mini App UI is retired; native Telegram /owner is the sole control panel.
+    # Cosmetic Shop Mini App is independent of the retired Owner Mini App.\n    app.router.add_get("/shop", shop_app_handler)\n    app.router.add_get("/shop/api/catalog", shop_catalog_handler)\n    app.router.add_post("/shop/api/purchase", shop_purchase_handler)\n    app.router.add_post("/shop/api/equip", shop_equip_handler)\n    # Owner Mini App UI is retired; native Telegram /owner is the sole control panel.
     # Reuse existing admin handlers behind Telegram owner-session verification.
     app.router.add_get("/admin/stats", stats_handler)
     app.router.add_get("/admin/users", users_handler)
