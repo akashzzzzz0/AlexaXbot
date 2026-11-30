@@ -50,6 +50,37 @@ def _cover_avatar(raw: bytes | None, size: int = 214) -> Image.Image:
     return avatar
 
 
+def _render_cosmetic_avatar(code: str, size: int = 214) -> Image.Image:
+    """Draw a game avatar without changing the player's Telegram profile photo."""
+    image = Image.new("RGBA", (size, size), (18, 24, 38, 255))
+    draw = ImageDraw.Draw(image)
+    palette = {
+        "astral_avatar": ((56, 48, 112), (174, 151, 255), (238, 224, 255)),
+        "cyber_avatar": ((18, 66, 91), (62, 220, 245), (220, 250, 255)),
+        "royal_avatar": ((92, 61, 24), (235, 190, 86), (255, 238, 184)),
+    }
+    bg, accent, skin = palette.get(code, ((42, 49, 67), (215, 174, 92), (224, 194, 158)))
+    draw.ellipse((4, 4, size-4, size-4), fill=bg, outline=accent, width=8)
+    draw.ellipse((size*.29, size*.17, size*.71, size*.62), fill=skin, outline=accent, width=4)
+    draw.rounded_rectangle((size*.18, size*.55, size*.82, size*.99), radius=int(size*.24), fill=accent)
+    draw.ellipse((size*.40, size*.43, size*.44, size*.47), fill=bg)
+    draw.ellipse((size*.56, size*.43, size*.60, size*.47), fill=bg)
+    if code == "cyber_avatar":
+        draw.rounded_rectangle((size*.24, size*.34, size*.76, size*.51), radius=12, outline=(210,255,255), width=5)
+    elif code == "royal_avatar":
+        draw.polygon([(size*.27,size*.31),(size*.34,size*.13),(size*.46,size*.25),(size*.56,size*.12),(size*.72,size*.31)], fill=accent)
+    else:
+        import math
+        for angle in range(0, 360, 45):
+            px = size/2 + math.cos(math.radians(angle))*size*.43
+            py = size/2 + math.sin(math.radians(angle))*size*.43
+            draw.ellipse((px-4, py-4, px+4, py+4), fill=(240,225,255))
+    mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, size-1, size-1), fill=255)
+    image.putalpha(mask)
+    return image
+
+
 def render_animated_profile_card(*, name: str, tier: str, balance: str,
                                  level: int, kills: int, deaths: int,
                                  rank: int, avatar_bytes: bytes | None = None,
@@ -60,6 +91,7 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
     by_category = {str(item.get("category", "")).lower(): item for item in equipped_items}
     frame_item = by_category.get("frames")
     pet_item = by_category.get("pets")
+    avatar_item = by_category.get("avatars")
     badge_item = by_category.get("badges")
     title_item = by_category.get("titles")
     background_item = by_category.get("backgrounds")
@@ -134,6 +166,8 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
             frame_color = (85, 185, 255)
         draw.ellipse((cx-112, cy-112, cx+112, cy+112),
                      outline=(*frame_color, 255), width=7 if frame_item else 5)
+        if avatar_item:
+            avatar = _render_cosmetic_avatar(str(avatar_item.get("code", "")), 214)
         image.paste(avatar, (cx-107, cy-107), avatar)
 
         # Equipped pet and badge appear as compact chips beneath the avatar.
