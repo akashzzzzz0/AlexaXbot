@@ -353,20 +353,20 @@ def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: 
     if state == "muted":
         warning_emoji = '<tg-emoji emoji-id="6267144651153609853">⚠️</tg-emoji>'
         return (
-            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\\n\\n"
-            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\\n"
-            f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\\n"
-            "⚠️ <b>Warning:</b> 3/3\\n\\n"
+            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\n\n"
+            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
+            f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\n"
+            "⚠️ <b>Warning:</b> 3/3\n\n"
             "<b>Action:</b> Member muted for 1 hour. Their group messages are now restricted.",
             _bio_admin_action_keyboard(group_id, user_id),
         )
     if state == "mute_failed":
         warning_emoji = '<tg-emoji emoji-id="6267144651153609853">⚠️</tg-emoji>'
         return (
-            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\\n\\n"
-            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\\n"
-            f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\\n"
-            "⚠️ <b>Warning:</b> 3/3\\n\\n"
+            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\n\n"
+            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
+            f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\n"
+            "⚠️ <b>Warning:</b> 3/3\n\n"
             "<b>Action:</b> 1-hour mute failed. Check ALEXA's Restrict Members permission.",
             None,
         )
