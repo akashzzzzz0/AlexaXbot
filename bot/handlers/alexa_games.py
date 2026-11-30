@@ -1,15 +1,16 @@
 """ALEXA legacy £-game commands; all actions affect virtual bot £ only."""
 import random
+from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from html import escape
 from aiogram import Router
-from aiogram.types import Message
+from aiogram.types import BufferedInputFile, Message
 from aiogram.filters import Command
 from sqlalchemy import select, desc, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot.config import settings
-from bot.database.models import User, Wallet, Transaction, Economy, GameProfile, UserShopItem, ShopItem
+from bot.database.models import User, Wallet, Transaction, Economy, GameProfile, UserShopItem, ShopItem, EliteProfile
 from bot.services.user_service import get_or_create_wallet, get_or_create_economy, add_xp
 from bot.services.economy_service import add_coins, deduct_coins
 from bot.utils.helpers import parse_duration, format_number, format_money, format_duration, calculate_level, xp_for_level
@@ -90,6 +91,64 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
         f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> {status}',
         parse_mode="HTML",
     )
+
+@router.message(Command("profile"))
+async def animated_game_profile(message: Message, db_session: AsyncSession, db_user=None, **kwargs):
+    """Show the player's existing game stats in an animated profile card."""
+    target = await target_from_reply(message, db_session) if message.reply_to_message else None
+    if message.reply_to_message and target is None:
+        await message.reply("I couldn't identify that player. Reply to a human user's message with /profile.")
+        return
+    account = target or db_user
+    if account is None:
+        await message.reply("Open Alexa in private chat and press /start first, then use /profile.")
+        return
+
+    wallet = await get_or_create_wallet(db_session, account.id)
+    economy = await get_or_create_economy(db_session, account.id)
+    game_profile = await profile(db_session, account.id)
+    higher_kill_scores = await db_session.scalar(
+        select(func.count()).select_from(GameProfile).where(
+            GameProfile.kills > (game_profile.kills or 0)
+        )
+    )
+    rank_position = int(higher_kill_scores or 0) + 1
+    elite = await db_session.get(EliteProfile, account.id)
+    from bot.services.ultra_vip import vip_tier
+    tier, _tier_icon = vip_tier(int(elite.xp or 0) if elite else 0)
+
+    avatar_bytes = None
+    telegram_user_id = int(account.telegram_id or account.id)
+    try:
+        photos = await message.bot.get_user_profile_photos(telegram_user_id, limit=1)
+        if photos.total_count and photos.photos:
+            telegram_file = await message.bot.get_file(photos.photos[0][-1].file_id)
+            if telegram_file.file_path:
+                avatar_buffer = BytesIO()
+                await message.bot.download_file(telegram_file.file_path, destination=avatar_buffer)
+                avatar_bytes = avatar_buffer.getvalue()
+    except Exception:
+        # A missing/private profile photo must not prevent the profile card.
+        avatar_bytes = None
+
+    from bot.services.profile_card import render_animated_profile_card
+    gif_bytes = render_animated_profile_card(
+        name=account.first_name or "Player",
+        tier=tier,
+        balance=format_money(wallet.balance or 0),
+        level=int(economy.level or 1),
+        kills=int(game_profile.kills or 0),
+        deaths=int(game_profile.deaths or 0),
+        rank=rank_position,
+        avatar_bytes=avatar_bytes,
+    )
+    await message.answer_animation(
+        BufferedInputFile(gif_bytes, filename="alexa-profile.gif"),
+        caption=f"👑 <b>{escape(account.first_name or 'Player')} — {tier} Tier</b>\n"
+                f"Use /bal for the detailed text stats.",
+        parse_mode="HTML",
+    )
+
 
 @router.message(Command("protect"))
 async def protect(message: Message, _: callable, db_session: AsyncSession, db_user, **kwargs):
