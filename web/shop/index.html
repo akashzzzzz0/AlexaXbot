@@ -165,7 +165,7 @@ async function buildAnimal(T,code){
  const maxDim=Math.max(size.x,size.y,size.z)||1;
  model.scale.setScalar(1.7/maxDim);
  model.position.set(-center.x*model.scale.x,-bounds.min.y*model.scale.y,-center.z*model.scale.z);
- model.rotation.y=Math.PI;
+ model.rotation.y=0;
  model.userData.modelKey=key;
  return model;
 }
@@ -211,7 +211,7 @@ function mountPetPreviews(animatedHero=false){
  document.querySelectorAll('.pet3d').forEach(el=>{const isHero=!!el.closest('#heroPet');mountPet3D(el,isHero)});
 }
 
-function setHero(x){selected=x;$('heroPet').innerHTML=iconFor(x);$('heroPet').className='pet '+(x.category==='pets'?petMotion(x.code):'');if(x.category==='pets')mountPetPreviews(true);$('heroName').textContent=x.name;$('heroCategory').textContent=x.category.toUpperCase()+' PREVIEW';$('heroPrice').textContent=money(x.price);$('heroDesc').textContent=x.description;$('heroBuy').textContent=x.owned?(x.equipped?'✓ EQUIPPED':'EQUIP ITEM'):'BUY FOR '+money(x.price);$('heroBuy').disabled=false}
+function setHero(x){selected=x;document.querySelectorAll('#heroPet .pet3d').forEach(el=>el._stopPet3D?.());$('heroPet').innerHTML=iconFor(x);$('heroPet').className='pet '+(x.category==='pets'?petMotion(x.code):'');if(x.category==='pets')mountPetPreviews(true);$('heroName').textContent=x.name;$('heroCategory').textContent=x.category.toUpperCase()+' PREVIEW';$('heroPrice').textContent=money(x.price);$('heroDesc').textContent=x.description;$('heroBuy').textContent=x.owned?(x.equipped?'✓ EQUIPPED':'EQUIP ITEM'):'BUY FOR '+money(x.price);$('heroBuy').disabled=false}
 function renderTabs(){$('tabs').innerHTML=cats.map(([id,label])=>'<button class="tab '+(id===category?'active':'')+'" data-cat="'+id+'">'+label+'</button>').join('');document.querySelectorAll('[data-cat]').forEach(b=>b.onclick=()=>{category=b.dataset.cat;render()})}
 const categoryOrder=['avatars','pets','frames','backgrounds','effects','badges','titles'];
 const categoryNames={avatars:'AVATARS',pets:'PETS',frames:'FRAMES',backgrounds:'BACKGROUNDS',effects:'PROFILE EFFECTS',badges:'BADGES',titles:'TITLES'};
