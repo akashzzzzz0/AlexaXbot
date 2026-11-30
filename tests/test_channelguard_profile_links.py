@@ -360,7 +360,7 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         text, markup = _channelguard_notice(-100123, 107, "Test Member", "warned", 1, 77)
         self.assertIn("Warning Issued", text)
         self.assertIn("[107]", text)
-        self.assertIn("URL found in bio/profile", text)
+        self.assertIn("A URL was found in the bio or connected channel.", text)
         labels = [button.text for row in markup.inline_keyboard for button in row]
         self.assertEqual(labels, ["❌ Cancel Warning", "✅ Whitelist", "🗑 Close"])
 
