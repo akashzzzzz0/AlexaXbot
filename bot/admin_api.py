@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl
 from datetime import datetime, timedelta, timezone
 from aiohttp import web
-from sqlalchemy import select, func, and_, or_, desc, cast, String
+from sqlalchemy import select, func, and_, or_, desc, cast, String, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.database.models import User, Group, GroupMember, Wallet, Economy, ActionLog, SecuritySettings, Referral, AffiliateRequest, InboxMessage, GroupInboxMessage, GroupPromotionRequest, GlobalSetting, GroupSettings, WelcomeSettings, GoodbyeSettings
