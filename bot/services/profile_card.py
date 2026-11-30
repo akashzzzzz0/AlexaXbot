@@ -135,12 +135,12 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
         if pet_item:
             draw.rounded_rectangle((45, 385, 275, 440), radius=18,
                                    fill=(24, 30, 43, 235), outline=(*accent, 210), width=2)
-            draw.text((60, 401), f"🐾 {str(pet_item.get('name', 'Pet'))[:15]}",
+            draw.text((60, 401), f"PET: {str(pet_item.get('name', 'Pet'))[:15]}",
                       font=small_font, fill=(250, 242, 225, 255))
         if badge_item:
             draw.rounded_rectangle((45, 450, 275, 495), radius=15,
                                    fill=(24, 30, 43, 235), outline=(238, 190, 85, 220), width=2)
-            draw.text((60, 463), f"✦ {str(badge_item.get('name', 'Badge'))[:15]}",
+            draw.text((60, 463), f"BADGE: {str(badge_item.get('name', 'Badge'))[:15]}",
                       font=small_font, fill=(255, 225, 164, 255))
         if effect_item:
             for i in range(12):
