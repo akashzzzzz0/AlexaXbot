@@ -310,7 +310,7 @@ async def cmd_duel(message: Message, _: callable, db_session: AsyncSession, db_u
     text = _("duel_challenge").format(
         challenger=challenger_name,
         opponent=opponent_name,
-        wager=format_number(wager),
+        wager=format_money(wager),
         game="Dice",
     )
     await message.reply(text, reply_markup=duel_kb(duel.id, _), parse_mode="HTML")
