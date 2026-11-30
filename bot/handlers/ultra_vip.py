@@ -5,6 +5,7 @@ from aiogram.filters import Command
 from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot.database.models import EmpireGuild
+from bot.utils.helpers import format_gbp
 from bot.services.ultra_vip import BADGES, contribute_to_empire, create_empire, empire_ranking, get_elite_profile, list_badges, open_legendary_vault, vip_tier
 
 router = Router()
