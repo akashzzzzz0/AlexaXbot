@@ -351,22 +351,30 @@ def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: 
             _bio_warning_card_keyboard(group_id, user_id, warning_id) if warning_id else None,
         )
     if state == "muted":
+        warning_emoji = '<tg-emoji emoji-id="6267144651153609853">⚠️</tg-emoji>'
         return (
-            f"🔇 {user_link} has been muted for 1 hour after reaching 3/3 warnings.\n"
-            "Remove the link from your bio or connected channel, then tap Unmute.",
+            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\\n\\n"
+            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\\n"
+            f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\\n"
+            "⚠️ <b>Warning:</b> 3/3\\n\\n"
+            "<b>Action:</b> Member muted for 1 hour. Their group messages are now restricted.",
             _bio_admin_action_keyboard(group_id, user_id),
         )
     if state == "mute_failed":
+        warning_emoji = '<tg-emoji emoji-id="6267144651153609853">⚠️</tg-emoji>'
         return (
-            f"⚠️ {user_link} reached 3/3 ChannelGuard warnings, but the 1-hour mute failed. "
-            "Check ALEXA's Restrict Members permission.",
+            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\\n\\n"
+            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\\n"
+            f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\\n"
+            "⚠️ <b>Warning:</b> 3/3\\n\\n"
+            "<b>Action:</b> 1-hour mute failed. Check ALEXA's Restrict Members permission.",
             None,
         )
     return None, None
 
 
 async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: Message, group_id: int, user, display_name: str) -> bool:
-    """Delete every flagged member message, while rate-limiting warning cards."""
+    """Delete every flagged member message and count each one toward the 3-strike mute."""
     evidence, profile_available = await _channelguard_profile_links(bot, user.id)
     if not evidence:
         if not profile_available:
