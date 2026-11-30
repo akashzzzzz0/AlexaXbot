@@ -107,7 +107,7 @@ captcha_source = (ROOT / "bot" / "handlers" / "security.py").read_text(encoding=
 captcha_keyboard = (ROOT / "bot" / "keyboards" / "security.py").read_text(encoding="utf-8")
 if (
     "captcha_type not in {'math', 'button'}" not in captcha_source
-    or 'for typ in ("math", "button")' not in captcha_keyboard
+    or not re.search(r'for\\s+typ\\s+in\\s+\\("math"\\s*,\\s*"button"\\)', captcha_keyboard)
 ):
     errors.append("Captcha menu exposes an unsupported challenge type")
 content_lock_source = (ROOT / "bot" / "middlewares" / "content_locks.py").read_text(encoding="utf-8")
