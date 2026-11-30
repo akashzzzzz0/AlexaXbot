@@ -384,10 +384,10 @@ async def card_game(message: Message, db_session: AsyncSession, db_user, **kwarg
     if player_card > bot_card:
         reward = wager * 2
         await add_coins(db_session, db_user.id, reward, "card_win", "Virtual card game win")
-        result = f"🏆 You win! Reward: £{reward}."
+        result = f"🏆 You win! Reward: {format_gbp(reward)}."
     elif player_card == bot_card:
         await add_coins(db_session, db_user.id, wager, "card_draw", "Virtual card game refund")
-        result = f"🤝 Draw — £{wager} returned."
+        result = f"🤝 Draw — {format_gbp(wager)} returned."
     else:
         result = f"❌ Bot wins. You lost £{wager} (virtual currency)."
     ranks = {1: "A", 11: "J", 12: "Q", 13: "K"}
