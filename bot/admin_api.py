@@ -2589,7 +2589,12 @@ async def shop_equip_handler(request):
 
 
 def setup_admin_routes(app):
-    # Cosmetic Shop Mini App is independent of the retired Owner Mini App.\n    app.router.add_get("/shop", shop_app_handler)\n    app.router.add_get("/shop/api/catalog", shop_catalog_handler)\n    app.router.add_post("/shop/api/purchase", shop_purchase_handler)\n    app.router.add_post("/shop/api/equip", shop_equip_handler)\n    # Owner Mini App UI is retired; native Telegram /owner is the sole control panel.
+    # Cosmetic Shop Mini App is independent of the retired Owner Mini App.
+    app.router.add_get("/shop", shop_app_handler)
+    app.router.add_get("/shop/api/catalog", shop_catalog_handler)
+    app.router.add_post("/shop/api/purchase", shop_purchase_handler)
+    app.router.add_post("/shop/api/equip", shop_equip_handler)
+    # Owner Mini App UI is retired; native Telegram /owner is the sole control panel.
     # Reuse existing admin handlers behind Telegram owner-session verification.
     app.router.add_get("/admin/stats", stats_handler)
     app.router.add_get("/admin/users", users_handler)
