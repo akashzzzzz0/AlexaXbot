@@ -293,19 +293,6 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
             Warning.reason.like("ChannelGuard:%"),
         )
     ) or 0
-    recent_cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
-    recent_warning_count = await db_session.scalar(
-        select(func.count()).select_from(Warning).where(
-            Warning.group_id == group_id,
-            Warning.user_id == user_id,
-            Warning.reason.like("ChannelGuard:%"),
-            Warning.created_at >= recent_cutoff,
-        )
-    ) or 0
-    if recent_warning_count:
-        # One persistent bio URL must not create a new warning on every message.
-        return "duplicate", int(channelguard_count), None
-
     count = int(channelguard_count) + 1
     warning = Warning(
         group_id=group_id,
