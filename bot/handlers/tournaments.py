@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from bot.keyboards.main_menu import nav_kb
-from bot.utils.helpers import format_number, format_money, safe_username
+from bot.utils.helpers import format_money, safe_username
 import structlog
 
 logger = structlog.get_logger()
@@ -86,7 +86,7 @@ async def tournament_history(callback: CallbackQuery, _: callable, db_session: A
                 for t in rows:
                     text += (
                         f"🏆 <b>{t.name}</b>\n"
-                        f"  {_('tournament_prize')}: £{format_number(t.prize_pool or 0)}\n\n"
+                        f"  {_('tournament_prize')}: {format_money(t.prize_pool or 0)}\n\n"
                     )
         except Exception as e:
             logger.warning("tournament_history error", error=str(e))
