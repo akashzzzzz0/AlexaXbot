@@ -52,7 +52,8 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "https://ollama.com"
     OLLAMA_MODEL: str = "gemma4:31b"
 
-    WEBHOOK_URL: str = ""\n    SHOP_WEBAPP_URL: str = "https://alexa-bot.fadehost.app/shop"
+    WEBHOOK_URL: str = ""
+    SHOP_WEBAPP_URL: str = "https://alexa-bot.fadehost.app/shop"
     WEBHOOK_SECRET: str = "guardian_x_secret"
     WEBHOOK_PORT: int = 8080
     WEBHOOK_PATH: str = "/webhook"
