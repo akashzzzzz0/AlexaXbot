@@ -25,6 +25,18 @@ class AnimatedProfileCardTests(unittest.TestCase):
             self.assertEqual(image.size, (900, 520))
             self.assertEqual(image.info.get("loop"), 0)
 
+    def test_renderer_accepts_species_specific_companions(self):
+        for code in ("golden_lion", "snow_cat", "tiger_companion", "arctic_fox",
+                     "moon_owl", "crystal_dragon", "royal_rabbit", "royal_panda"):
+            payload = render_animated_profile_card(
+                name="Companion Player", tier="GOLD", balance="£10.00",
+                level=4, kills=5, deaths=1, rank=3,
+                equipped_items=[{"category": "pets", "code": code, "name": code}],
+            )
+            with Image.open(BytesIO(payload)) as image:
+                self.assertEqual(image.format, "GIF")
+                self.assertEqual(image.n_frames, FRAME_COUNT)
+
     def test_renderer_accepts_avatar_bytes(self):
         avatar = Image.new("RGB", (64, 64), (180, 40, 40))
         buffer = BytesIO()
