@@ -204,7 +204,7 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
 
     target_balance = max(0, victim_wallet.balance or 0)
     if target_balance <= 50:
-        await message.reply("That player needs to keep at least {format_gbp(50)}, so there is nothing to rob.")
+        await message.reply(f"That player needs to keep at least {format_gbp(50)}, so there is nothing to rob.")
         return
 
     # Leave exactly £50 in the victim's wallet, regardless of their balance.
@@ -274,7 +274,7 @@ async def leaders(message: Message, db_session: AsyncSession, **kwargs):
         if i in medal_ids:
             fallback = {1: "🥇", 2: "🥈", 3: "🥉"}[i]
             position = f'<tg-emoji emoji-id="{medal_ids[i]}">{fallback}</tg-emoji>'
-            entries.append(f'{position} ㅤ{name}' + (' <tg-emoji emoji-id="6093786598422353987">👑</tg-emoji>' if i == 1 else '') + f' _ £{amount} {coin}')
+            entries.append(f'{position} ㅤ{name}' + (' <tg-emoji emoji-id="6093786598422353987">👑</tg-emoji>' if i == 1 else '') + f' _ {format_gbp(amount)} {coin}')
         else:
             entries.append(f'{i:02d}. ㅤ{name} _ £{amount} {coin}')
 
@@ -325,7 +325,7 @@ async def bluff(message: Message, db_session: AsyncSession, db_user, **kwargs):
     wallet = await get_or_create_wallet(db_session, db_user.id)
     wager = 50
     if (wallet.balance or 0) < wager:
-        await message.reply("Bluff game costs £50 to play.")
+        await message.reply(f"Bluff game costs {format_gbp(50)} to play.")
         return
     await deduct_coins(db_session, db_user.id, wager, "bluff_bet", "Bluff game wager")
     if random.random() < 0.45:
@@ -333,22 +333,22 @@ async def bluff(message: Message, db_session: AsyncSession, db_user, **kwargs):
         await add_coins(db_session, db_user.id, reward, "bluff_win", "Bluff game win")
         await message.reply(f"🃏 Bluff successful! You won {format_gbp(reward)}.")
     else:
-        await message.reply("🃏 Your bluff was called. You lost £50.")
+        await message.reply(f"🃏 Your bluff was called. You lost {format_gbp(50)}.")
 
 @router.message(Command("hack"))
 async def hack(message: Message, db_session: AsyncSession, db_user, **kwargs):
     wallet = await get_or_create_wallet(db_session, db_user.id)
     wager = 25
     if (wallet.balance or 0) < wager:
-        await message.reply("Hack mini-game costs £25 to play.")
+        await message.reply(f"Hack mini-game costs {format_gbp(25)} to play.")
         return
     await deduct_coins(db_session, db_user.id, wager, "hack_bet", "Hack mini-game wager")
     if random.random() < 0.35:
         reward = 100
         await add_coins(db_session, db_user.id, reward, "hack_win", "Hack mini-game win")
-        await message.reply(f"💻 Simulation solved! You won £{reward} (virtual currency).")
+        await message.reply(f"💻 Simulation solved! You won {format_gbp(reward)} (virtual currency).")
     else:
-        await message.reply("💻 Simulation failed. You lost £25 (virtual currency).")
+        await message.reply(f"💻 Simulation failed. You lost {format_gbp(25)} (virtual currency).")
 
 
 @router.message(Command("bomb"))
@@ -366,7 +366,7 @@ async def bomb_game(message: Message, db_session: AsyncSession, db_user, **kwarg
         await add_coins(db_session, db_user.id, reward, "bomb_win", "Virtual bomb game win")
         await message.reply(f"💣 You found the safe path! Reward: £{reward}.")
     else:
-        await message.reply(f"💥 Boom! You lost £{wager} (virtual currency). Try again later.")
+        await message.reply(f"💥 Boom! You lost {format_gbp(wager)} (virtual currency). Try again later.")
 
 
 @router.message(Command("card"))
@@ -377,7 +377,7 @@ async def card_game(message: Message, db_session: AsyncSession, db_user, **kwarg
         db_session, db_user.id, wager, "card_bet", "Virtual card game entry"
     )
     if not ok:
-        await message.reply(f"🃏 Card game costs £{wager}. Your balance: £{balance}.")
+        await message.reply(f"🃏 Card game costs £{wager}. Your balance: {format_gbp(balance)}.")
         return
     player_card = random.randint(1, 13)
     bot_card = random.randint(1, 13)
