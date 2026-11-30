@@ -36,14 +36,17 @@ jobs:
           assert len(codes) >= 50, f"Expected at least 50 shop items, got {len(codes)}"
           assert len(codes) == len(set(codes)), "Shop item codes must be unique"
           assert {item[2] for item in catalog} >= {
-              "pets", "avatars", "frames", "backgrounds", "effects", "badges", "titles"
+              "pets", "avatars", "frames", "backgrounds", "effects", "emotes", "badges", "titles"
           }
+          assert any(item[0] == "event_royal_emote" for item in catalog), "Event rewards must be catalog-backed"
+          assert "emotes" in Path("bot/handlers/alexa_games.py").read_text(encoding="utf-8"), "Profile commands must support emotes"
           functions = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
           assert {"shop_catalog_handler", "shop_purchase_handler", "shop_equip_handler", "shop_unequip_handler"} <= functions
           for route in ("/shop", "/shop/api/catalog", "/shop/api/purchase", "/shop/api/equip", "/shop/api/unequip"):
               assert route in api, f"Missing route: {route}"
           assert "inventory" in page and "category==='inventory'" in page, "Inventory tab must be wired to its category view"
-          assert "categoryOrder=['avatars','pets','frames','backgrounds','effects','badges','titles']" in page, "Shop must render each category as its own section in the requested order"
+          assert "categoryOrder=['avatars','pets','frames','backgrounds','effects','badges','titles']" in page, "Shop must preserve the existing category order"
+          assert "extraCategoryOrder=['emotes']" in page, "Emotes must be rendered as an additional inventory category"
           assert "function cardMarkup(x)" in page and "class=" + '"shop-category"' in page, "Shop category sections and individual cards must render"
           assert "SHOP COULD NOT LOAD" in page and "Loading shop inventory…" in page, "Loading failures must show a clear state instead of leaving a stuck loader"
           assert "api('unequip'" in page and "api('equip'" in page

@@ -2494,6 +2494,17 @@ SHOP_CATALOG = [
     ("elite_title", "Elite Title", "titles", 1800, "An Elite title displayed on your player card", "⚜️"),
     ("royalty_title", "Royalty Title", "titles", 2500, "A Royalty title displayed on your player card", "👑"),
     ("legend_title", "Legend Title", "titles", 3500, "A Legend title displayed on your player card", "🏆"),
+    ("wave_emote", "Friendly Wave", "emotes", 800, "A cheerful wave emote for your player showcase", "👋"),
+    ("victory_emote", "Victory Pose", "emotes", 1200, "A bold victory emote with a celebratory pose", "🏆"),
+    ("laugh_emote", "Laugh It Off", "emotes", 900, "A playful laughing emote for your profile", "😂"),
+    ("heart_emote", "Heart Spark", "emotes", 1000, "A warm heart emote with floating sparkles", "💖"),
+    ("dance_emote", "Royal Dance", "emotes", 1600, "A lively dance emote for your character showcase", "💃"),
+    ("event_royal_avatar", "Ascendant Guard", "avatars", 4500, "Royal Ascension event avatar with a gilded guardian theme", "🛡️"),
+    ("event_royal_frame", "Ascension Frame", "frames", 4200, "Royal Ascension event frame with a crown-lit gold border", "👑"),
+    ("event_royal_emote", "Royal Salute", "emotes", 1500, "Royal Ascension event emote: a ceremonial salute", "🫡"),
+    ("event_crown_emote", "Crown Toss", "emotes", 1800, "Royal Ascension event emote with a floating crown flourish", "👑"),
+    ("event_royal_aura", "Ascension Aura", "effects", 3800, "Royal Ascension event effect with orbiting gold particles", "✨"),
+    ("event_royal_title", "Royal Ascendant", "titles", 2500, "Royal Ascension event title for your player profile", "⚜️"),
 ]
 
 
@@ -2525,7 +2536,7 @@ async def shop_catalog_handler(request):
                 session.add(ShopItem(code=code, name_key=name, description_key=description, category=category,
                                      price=price, icon=icon, is_active=True))
         await session.flush()
-        rows = (await session.scalars(select(ShopItem).where(ShopItem.is_active.is_(True), ShopItem.category.in_(["frames", "pets", "avatars", "backgrounds", "effects", "badges", "titles"])).order_by(ShopItem.category, ShopItem.price))).all()
+        rows = (await session.scalars(select(ShopItem).where(ShopItem.is_active.is_(True), ShopItem.category.in_(["frames", "pets", "avatars", "backgrounds", "effects", "emotes", "badges", "titles"])).order_by(ShopItem.category, ShopItem.price))).all()
         owned_rows = (await session.scalars(select(UserShopItem).where(UserShopItem.user_id == user.id))).all()
         owned_ids = {row.item_id for row in owned_rows}
         equipped_ids = {row.item_id for row in owned_rows if row.is_equipped}

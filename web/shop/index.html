@@ -64,20 +64,79 @@ footer{position:fixed;bottom:0;left:0;right:0;padding:12px 16px calc(12px + env(
 .pet3d-loading{font-size:10px;color:#d9bd83;z-index:0}.frame-art{filter:drop-shadow(0 0 10px #e9bd6866)}.effect-art{filter:drop-shadow(0 0 13px #ff782a88)}
 .stage .pet3d{width:min(100%,330px);height:220px;background:transparent}
 .stage .pet3d canvas{height:100%!important}
+
+/* ALEXA battle-pass inspired inventory presentation */
+:root{--gold:#f4d58b;--ice:#9bdcff;--panel:#111b2b;--line:#34465f}
+body{background:radial-gradient(ellipse at 50% -12%,#465875 0,#172438 35%,#080d17 78%);overflow-x:hidden}
+body:before,body:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;background-image:radial-gradient(2px 2px at 12% 22%,#fff8 45%,transparent 70%),radial-gradient(1px 1px at 76% 17%,#f6d99b99 45%,transparent 70%),radial-gradient(2px 2px at 89% 62%,#a9dfff88 45%,transparent 70%),radial-gradient(1px 1px at 32% 78%,#fff8 45%,transparent 70%);background-size:330px 290px;animation:inventoryDust 22s linear infinite}
+body:after{opacity:.35;transform:translateY(40px);animation-duration:32s}
+@keyframes inventoryDust{to{background-position:0 580px,0 480px,0 620px,0 540px}}
+header{background:linear-gradient(180deg,#080e1bed,#101b2be8);border-bottom:1px solid #d7b66b55;box-shadow:0 8px 28px #0007}
+header .top{max-width:1120px;margin:auto}
+.brand{font-size:20px;letter-spacing:3px;text-shadow:0 0 18px #e9bd6855}
+.wallet{position:relative;padding:10px 16px 10px 38px;border:1px solid #e7c47799;background:linear-gradient(135deg,#3a2c17,#171d28);box-shadow:inset 0 0 18px #f4d58b16,0 5px 18px #0006}
+.wallet:before{content:"£";position:absolute;left:13px;top:50%;transform:translateY(-50%);font-size:17px;color:#ffdf9b}
+main{position:relative;z-index:1;max-width:1120px;padding:20px 18px 110px}
+.hero{display:block;border:1px solid #c9a45e88;border-radius:9px;padding:18px 22px;background:linear-gradient(115deg,#18283bdc 0%,#101a2adf 55%,#202b3bdf 100%);box-shadow:0 18px 55px #0009,inset 0 0 45px #9ac8f00b;min-height:365px}
+.hero:before{content:"";position:absolute;inset:8px;border:1px solid #ffffff12;pointer-events:none;border-radius:5px}
+.hero:after{content:"";position:absolute;right:-65px;top:-100px;width:330px;height:330px;border:1px solid #f0cf8050;border-radius:50%;box-shadow:0 0 0 25px #f0cf8008,0 0 0 55px #f0cf8006;pointer-events:none}
+.eyebrow{letter-spacing:2.5px;color:#f3d28a}
+.stage{height:255px;margin:4px 0 10px;background:radial-gradient(ellipse at 50% 80%,#c5a15d26,transparent 50%),linear-gradient(180deg,#17263b33,transparent);border-bottom:1px solid #e6c77b2c}
+.stage:before{bottom:14px;width:260px;height:34px;background:#02050bcc;filter:blur(18px)}
+.halo{width:250px;height:250px;background:radial-gradient(circle,#e9c7774d,transparent 68%);filter:blur(12px)}
+#heroPet{font-size:130px;filter:drop-shadow(0 22px 18px #000b);z-index:2}
+#heroPet svg{width:min(290px,70vw)!important;height:230px!important;overflow:visible;filter:drop-shadow(0 12px 12px #0009)}
+.preview-meta{border-top:1px solid #ffffff17;padding-top:14px}
+.preview-meta h2{font-size:27px;letter-spacing:.4px;text-transform:uppercase}
+.price{font-size:22px;text-shadow:0 0 14px #f4d58b55}
+.desc{max-width:680px}
+.primary{max-width:280px;border-radius:5px;letter-spacing:1px;text-transform:uppercase;background:linear-gradient(105deg,#f5d995,#c18b3d);box-shadow:0 0 0 1px #ffe9b7aa inset,0 8px 22px #d3a44a30}
+.tabs{position:sticky;top:62px;z-index:4;margin:16px -2px 10px;padding:12px 2px;background:linear-gradient(180deg,#0c1422f2,#0c1422d9);border-top:1px solid #d4b46b33;border-bottom:1px solid #d4b46b33;backdrop-filter:blur(12px)}
+.tab{border-radius:4px;padding:11px 17px;background:linear-gradient(180deg,#1b2a3e,#111b2a);border:1px solid #52627a;color:#dce4ef;text-transform:uppercase;letter-spacing:.8px;font-size:11px}
+.tab.active{color:#fff0c6;border-color:#e7c477;background:linear-gradient(180deg,#68502a,#302719);box-shadow:0 0 16px #d6ae5c2b,inset 0 0 12px #f8d99020}
+#items{padding-top:5px}
+.shop-category{margin:20px 0 32px}
+.shop-category .section-title{border-bottom:1px solid #c6a15a55;padding:0 4px 10px;margin-bottom:15px}
+.shop-category .section-title h3{font-size:15px;letter-spacing:2px;color:#f6d993}
+.shop-category .section-title span{letter-spacing:1.5px;color:#9eacc0}
+.grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
+.item{position:relative;overflow:hidden;border-radius:7px;padding:10px;background:linear-gradient(155deg,#24344a,#101a29 70%);border:1px solid #71819a4a;box-shadow:0 8px 22px #0005;transition:transform .2s,border-color .2s,box-shadow .2s}
+.item:before{content:"";position:absolute;inset:5px;border:1px solid #ffffff0d;pointer-events:none}
+.item:after{content:"";position:absolute;top:-70%;left:-55%;width:45%;height:240%;background:linear-gradient(90deg,transparent,#ffffff0c,transparent);transform:rotate(24deg);animation:inventorySheen 8s ease-in-out infinite;pointer-events:none}
+@keyframes inventorySheen{0%,72%{left:-60%}100%{left:140%}}
+.item:active{transform:scale(.985)}
+.art{height:150px;border-radius:4px;background:radial-gradient(circle at 50% 48%,#e4bd7040,transparent 60%),linear-gradient(145deg,#3b4c63,#131e2e);border:1px solid #a9b8cb26}
+.art:after{inset:6px;border-radius:2px;border:1px solid #e5c77b35}
+.art .emoji svg{width:132px;height:132px;filter:drop-shadow(0 12px 9px #000b)}
+.item h4{text-transform:uppercase;letter-spacing:.6px;font-size:12px;margin:11px 2px 4px;color:#f4e6c8}
+.item p{font-size:11px;color:#9fadc0;height:29px;margin:0 2px 9px}
+.item-bottom{border-top:1px solid #ffffff16;padding-top:9px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.item-price{color:#f3d18a;font-weight:900;font-size:13px}
+.small{border-radius:3px;padding:8px 11px;background:linear-gradient(110deg,#e8c77f,#b17c35);color:#1c170e;font-weight:900;font-size:10px;text-transform:uppercase;letter-spacing:.5px}
+.small.owned{background:linear-gradient(110deg,#253e50,#172737);color:#bfe7ff;border:1px solid #72b9dc66}
+.notice{border-radius:4px}
+footer{position:relative;z-index:1;border-top:1px solid #d4b46b2b;background:#0b1320;color:#8292a8}
+.asset-credit{font-size:9px;opacity:.65}
+@media(max-width:760px){main{padding:12px 11px 90px}.hero{padding:14px 13px;min-height:0}.stage{height:225px}.preview-meta h2{font-size:21px}.tabs{top:57px;gap:6px}.tab{padding:10px 12px;font-size:10px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.art{height:132px}.art .emoji svg{width:118px;height:118px}.item{padding:8px}.wallet{font-size:13px}}
+@media(prefers-reduced-motion:reduce){body:before,body:after,.item:after{animation:none}}
+.event-hub{position:relative;overflow:hidden;margin:14px 0 16px;padding:18px;border:1px solid #d7b66b77;border-radius:8px;background:linear-gradient(110deg,#302a20ed,#17283bed 58%,#182b40ed);box-shadow:0 14px 35px #0008,inset 0 0 35px #eac77b0b}
+.event-hub[hidden]{display:none!important}.event-kicker{font-size:10px;letter-spacing:2.5px;color:#ffdc91;font-weight:900}.event-hub h2{margin:8px 0 5px;font-size:25px;letter-spacing:1px;text-transform:uppercase}.event-hub p{margin:0;color:#bdc9d9;font-size:12px;max-width:570px;line-height:1.6}.event-orbit{position:absolute;right:18px;top:12px;width:132px;height:110px;pointer-events:none}.event-orbit span{position:absolute;font-size:28px;filter:drop-shadow(0 5px 8px #0009);animation:eventFloat 4s ease-in-out infinite}.event-orbit span:nth-child(1){right:44px;top:26px;font-size:38px}.event-orbit span:nth-child(2){right:4px;top:6px;animation-delay:-1.2s}.event-orbit span:nth-child(3){right:7px;bottom:2px;animation-delay:-2.1s}.event-orbit span:nth-child(4){left:0;top:4px;font-size:18px;animation-delay:-.7s}@keyframes eventFloat{0%,100%{transform:translateY(3px) rotate(-8deg)}50%{transform:translateY(-11px) rotate(9deg)}}.event-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}.event-chip{border:1px solid #e4c47a66;background:#0b1727a8;color:#f3d99d;border-radius:3px;padding:6px 9px;font-size:9px;font-weight:900;letter-spacing:1px;text-transform:uppercase}.item[data-event="true"]{border-color:#d6b56d99;box-shadow:0 0 0 1px #d6b56d18 inset,0 8px 22px #0006}.emote-art{animation:emoteBob 2.8s ease-in-out infinite;filter:drop-shadow(0 12px 9px #0009)}@keyframes emoteBob{0%,100%{transform:translateY(3px) rotate(-4deg)}50%{transform:translateY(-8px) rotate(4deg)}}.emote-art text{font-size:66px;text-anchor:middle;dominant-baseline:middle}
+@media(max-width:760px){.event-hub{padding:15px 13px;min-height:142px}.event-hub h2{font-size:20px}.event-orbit{right:4px;top:18px;transform:scale(.82);transform-origin:top right}.event-hub p{max-width:68%}}
+@media(prefers-reduced-motion:reduce){.event-orbit span,.emote-art{animation:none}}
 </style></head>
 <body>
-<header><div class="top"><div><div class="brand">✦ ALEXA COSMETICS</div><div style="font-size:10px;color:#8794aa;margin-top:3px">Build your legendary profile</div></div><div class="wallet" id="wallet">£—</div></div></header>
+<header><div class="top"><div><div class="brand">✦ ALEXA INVENTORY</div><div style="font-size:10px;color:#aebbd0;margin-top:3px;letter-spacing:1.5px">CHARACTER • COMPANIONS • COSMETICS</div></div><div class="wallet" id="wallet">£—</div></div></header>
 <main>
-<section class="hero"><div class="eyebrow">LIVE COMPANION PREVIEW</div><div class="stage"><div class="halo"></div><div class="pet" id="heroPet"><span style="font-size:13px;color:#d9bd83">Loading companion…</span></div></div><div class="preview-meta"><div><div class="eyebrow" id="heroCategory">FEATURED PET</div><h2 id="heroName">Golden Lion</h2></div><div class="price" id="heroPrice">£35.00</div></div><p class="desc" id="heroDesc">Your loyal royal companion, ready to appear on your player profile.</p><button class="primary" id="heroBuy">BUY COMPANION</button></section>
-<div class="tabs" id="tabs"></div><div class="notice" id="notice"></div>
+<section class="hero"><div class="eyebrow">✦ FEATURED ITEM • 3D SHOWCASE</div><div class="stage"><div class="halo"></div><div class="pet" id="heroPet"><span style="font-size:13px;color:#d9bd83">Loading companion…</span></div></div><div class="preview-meta"><div><div class="eyebrow" id="heroCategory">FEATURED PET</div><h2 id="heroName">Golden Lion</h2></div><div class="price" id="heroPrice">£35.00</div></div><p class="desc" id="heroDesc">Your loyal royal companion, ready to appear on your player profile.</p><button class="primary" id="heroBuy">BUY COMPANION</button></section>
+<section class="event-hub" id="eventHub" hidden><div class="event-kicker">✦ ALEXA FEATURED EVENT COLLECTION</div><h2>Royal Ascension</h2><p>Enter the royal collection. Unlock themed avatars, profile frames, effects, titles and expressive emotes using your ALEXA wallet. Every reward shown below is a real shop item.</p><div class="event-meta"><span class="event-chip">REWARD COLLECTION</span><span class="event-chip" id="eventRewardCount">0 REWARDS</span><span class="event-chip">BUY • OWN • EQUIP</span></div><div class="event-orbit"><span>👑</span><span>✨</span><span>💫</span><span>⚜️</span></div></section><div class="tabs" id="tabs"></div><div class="notice" id="notice"></div>
 <div class="section-title"><h3 id="listTitle">Featured cosmetics</h3><span id="count"></span></div><div id="items"><div class="empty">Loading shop inventory…</div></div>
 <p class="asset-credit">Animated lion, fox and cat models: Vinish.dev, CC BY 4.0. Modified for Alexa Shop.</p>
 </main><footer>Purchases use your ALEXA virtual wallet • Items equip to your game profile</footer>
 <script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
 const money=p=>'£'+(Number(p||0)/100).toFixed(2);
-const cats=[['all','✦ All'],['inventory','🎒 Inventory'],['pets','🐾 Pets'],['avatars','🎭 Avatars'],['frames','🖼 Frames'],['backgrounds','🌌 Backgrounds'],['effects','✨ Effects'],['badges','🏅 Badges'],['titles','🎖 Titles']];
-let items=[],selected=null,category='all',balance=0;
+const cats=[['events','⚔ Events'],['all','✦ All'],['inventory','🎒 Inventory'],['pets','🐾 Pets'],['avatars','🎭 Avatars'],['frames','🖼 Frames'],['backgrounds','🌌 Backgrounds'],['effects','✨ Effects'],['emotes','🎉 Emotes'],['badges','🏅 Badges'],['titles','🎖 Titles']];
+let items=[],selected=null,category='events',balance=0;
 const $=id=>document.getElementById(id);
 function say(t){$('notice').textContent=t;$('notice').classList.add('show');setTimeout(()=>$('notice').classList.remove('show'),3500)}
 function iconFor(x){
@@ -87,6 +146,7 @@ function iconFor(x){
  const defs='<defs><linearGradient id="'+uid+'-fur" x1="0" y1="0" x2="1" y2="1"><stop stop-color="'+gold+'"/><stop offset="1" stop-color="'+deep+'"/></linearGradient><radialGradient id="'+uid+'-glow"><stop stop-color="'+gold+'" stop-opacity=".5"/><stop offset="1" stop-color="'+gold+'" stop-opacity="0"/></radialGradient></defs>';
  const eye='<g class="eyes"><ellipse cx="104" cy="82" rx="6" ry="9" fill="#171923"/><ellipse cx="136" cy="82" rx="6" ry="9" fill="#171923"/><circle cx="106" cy="79" r="2" fill="#fff"/><circle cx="138" cy="79" r="2" fill="#fff"/></g>';
  const muzzle='<ellipse cx="120" cy="103" rx="27" ry="18" fill="#f3dfc5"/><path d="M114 96 L126 96 L120 103Z" fill="#553b3b"/><path d="M120 103 Q112 114 105 108 M120 103 Q128 114 135 108" fill="none" stroke="#553b3b" stroke-width="2.5" stroke-linecap="round"/>';
+ if(cat==='emotes')return '<svg class="pet-art emote-art" viewBox="0 0 180 150" role="img" aria-label="'+esc(x.name)+' emote"><defs><linearGradient id="'+uid+'-bubble" x1="0" y1="0" x2="1" y2="1"><stop stop-color="'+gold+'"/><stop offset="1" stop-color="'+deep+'"/></linearGradient></defs><circle cx="90" cy="72" r="61" fill="url(#'+uid+'-bubble)" opacity=".2"/><path d="M35 26 Q35 14 48 14 H132 Q145 14 145 27 V96 Q145 109 132 109 H87 L62 132 V109 H48 Q35 109 35 96Z" fill="url(#'+uid+'-bubble)" stroke="#fff0c8" stroke-width="3"/><text x="90" y="66">'+esc(x.icon||'✨')+'</text><path d="M18 35 L25 25 M155 115 L165 105 M153 24 L161 15" stroke="#fff0c8" stroke-width="3" stroke-linecap="round"/></svg>';
  if(cat==='pets'){
   const lion=code.includes('lion'),catpet=code.includes('cat'),tiger=code.includes('tiger'),wolf=code.includes('wolf')||code.includes('husky'),owl=code.includes('owl'),dragon=code.includes('dragon'),rabbit=code.includes('rabbit'),panda=code.includes('panda'),fox=code.includes('fox'),phoenix=code.includes('phoenix'),leopard=code.includes('leopard'),redpanda=code.includes('red_panda');
   const species=lion?'lion':catpet?'cat':tiger?'tiger':owl?'owl':dragon?'dragon':rabbit?'rabbit':panda?'panda':fox?'fox':phoenix?'phoenix':leopard?'leopard':redpanda?'red-panda':wolf?'wolf':'companion';
@@ -242,13 +302,19 @@ async function mountPetPreviews(){
 function setHero(x){selected=x;document.querySelectorAll('#heroPet .pet3d').forEach(el=>el._stopPet3D?.());$('heroPet').innerHTML=iconFor(x);$('heroPet').className='pet '+(x.category==='pets'?petMotion(x.code):'');if(x.category==='pets')mountPetPreviews(true);$('heroName').textContent=x.name;$('heroCategory').textContent=x.category.toUpperCase()+' PREVIEW';$('heroPrice').textContent=money(x.price);$('heroDesc').textContent=x.description;$('heroBuy').textContent=x.owned?(x.equipped?'✓ EQUIPPED':'EQUIP ITEM'):'BUY FOR '+money(x.price);$('heroBuy').disabled=false}
 function renderTabs(){$('tabs').innerHTML=cats.map(([id,label])=>'<button class="tab '+(id===category?'active':'')+'" data-cat="'+id+'">'+label+'</button>').join('');document.querySelectorAll('[data-cat]').forEach(b=>b.onclick=()=>{category=b.dataset.cat;render()})}
 const categoryOrder=['avatars','pets','frames','backgrounds','effects','badges','titles'];
-const categoryNames={avatars:'AVATARS',pets:'PETS',frames:'FRAMES',backgrounds:'BACKGROUNDS',effects:'PROFILE EFFECTS',badges:'BADGES',titles:'TITLES'};
-function cardMarkup(x){return '<article class="item"><div class="art"><span class="emoji">'+iconFor(x)+'</span></div><h4>'+esc(x.name)+'</h4><p>'+esc(x.description)+'</p><div class="item-bottom"><span class="item-price">'+money(x.price)+'</span><button class="small '+(x.owned?'owned':'')+'" data-item="'+x.id+'">'+(x.equipped?'Unequip':x.owned?'Equip':'Buy')+'</button></div></article>'}
+const extraCategoryOrder=['emotes'];
+const categoryNames={avatars:'AVATARS',pets:'PETS',frames:'FRAMES',backgrounds:'BACKGROUNDS',effects:'PROFILE EFFECTS',emotes:'EMOTES',badges:'BADGES',titles:'TITLES'};
+function cardMarkup(x){return '<article class="item" data-event="'+String(x.code||'').startsWith('event_')+'"><div class="art"><span class="emoji">'+iconFor(x)+'</span></div><h4>'+esc(x.name)+'</h4><p>'+esc(x.description)+'</p><div class="item-bottom"><span class="item-price">'+money(x.price)+'</span><button class="small '+(x.owned?'owned':'')+'" data-item="'+x.id+'">'+(x.equipped?'Unequip':x.owned?'Equip':'Buy')+'</button></div></article>'}
 function render(){
  renderTabs();
+ const eventItems=items.filter(x=>String(x.code||'').startsWith('event_'));
+ $('eventHub').hidden=category!=='events';
+ $('eventRewardCount').textContent=eventItems.length+' REWARDS';
  let groups=[];
  if(category==='all'||category==='inventory'){
-  groups=categoryOrder.map(id=>({id,label:category==='inventory'?'MY '+categoryNames[id]:categoryNames[id],items:items.filter(x=>x.category===id&&(category!=='inventory'||x.owned))})).filter(g=>g.items.length);
+  groups=categoryOrder.concat(extraCategoryOrder).map(id=>({id,label:category==='inventory'?'MY '+categoryNames[id]:categoryNames[id],items:items.filter(x=>x.category===id&&(category!=='inventory'||x.owned))})).filter(g=>g.items.length);
+ }else if(category==='events'){
+  groups=[{id:'events',label:'ROYAL ASCENSION • EVENT REWARDS',items:eventItems}].filter(g=>g.items.length);
  }else{
   groups=[{id:category,label:categoryNames[category]||category.toUpperCase(),items:items.filter(x=>x.category===category)}].filter(g=>g.items.length);
  }
