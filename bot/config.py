@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     MAX_CONNECTIONS: int = 10
     POOL_SIZE: int = 5
 
+    # All economy amounts are stored as integer pence (100 pence = £1.00).
     STARTING_BALANCE: int = 100
     DAILY_REWARD: int = 100
     WEEKLY_REWARD: int = 500
