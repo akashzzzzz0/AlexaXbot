@@ -17,7 +17,7 @@ from bot.keyboards.main_menu import back_button_kb
 from bot.config import settings
 from bot.services.ai_chat_switch import set_chat_enabled
 from bot.services.economy_service import add_coins
-from bot.utils.helpers import format_number
+from bot.utils.helpers import format_number, format_gbp, parse_gbp_amount
 import structlog
 from html import escape
 
@@ -313,7 +313,7 @@ async def owner_add_coins_start(callback: CallbackQuery, state: FSMContext, **kw
         await callback.answer("Not available.", show_alert=True)
         return
     await state.set_state(OwnerStates.waiting_owner_coin_amount)
-    await callback.message.answer("Send the number of £ to add to your own account.")
+    await callback.message.answer("Send the £ amount to add (for example 2.50).")
     await callback.answer()
 
 
@@ -323,7 +323,7 @@ async def owner_add_coins_apply(message: Message, db_session: AsyncSession, stat
         await state.clear()
         return
     try:
-        amount = int((message.text or "").strip())
+        amount = parse_gbp_amount((message.text or "").strip())
         if amount <= 0:
             raise ValueError
     except (TypeError, ValueError):
@@ -336,7 +336,7 @@ async def owner_add_coins_apply(message: Message, db_session: AsyncSession, stat
     balance = await add_coins(db_session, owner_user.id, amount, "owner_credit", "Owner-added £")
     await db_session.commit()
     await state.clear()
-    await message.reply(f"✅ Added £{format_number(amount)} to your account. Balance: £{format_number(balance)}.")
+    await message.reply(f"✅ Added {format_gbp(amount)} to your account. Balance: {format_gbp(balance)}.")
 
 
 @router.callback_query(F.data == "owner:chat")
