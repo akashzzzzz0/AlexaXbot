@@ -110,7 +110,7 @@ async def vault_command(message: Message, db_session: AsyncSession = None, db_us
     if result["reward_type"] == "badge":
         icon, name = BADGES[result["badge_code"]]
         detail = f"{icon} <b>{escape(name)} badge unlocked!</b>"
-    else: detail = f"🪙 <b>+£{result['amount']}</b> added to your wallet. Balance: {format_gbp(result['balance'])}."
+    else: detail = f"🪙 <b>+{format_gbp(result['amount'])}</b> added to your wallet. Balance: {format_gbp(result['balance'])}."
     await message.reply("🎁 <b>LEGENDARY MYSTERY VAULT</b>\n\n" + detail +
         "\n✨ +10 Elite XP\n\nCheck your status with /vip and collection with /badges.", parse_mode="HTML")
 
