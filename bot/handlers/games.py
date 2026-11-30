@@ -41,7 +41,7 @@ async def play_dice(callback: CallbackQuery, _: callable, db_session=None, db_us
         return
 
     if mode == 'classic':
-        await callback.message.answer(_('game_bet_prompt').format(min=0, max=1000), parse_mode='HTML')
+        await callback.message.answer(_('game_bet_prompt').format(min=format_gbp(0), max=format_gbp(1000)), parse_mode='HTML')
         if state:
             await state.set_state(GameStates.waiting_dice_bet)
             await state.update_data(mode='classic')
