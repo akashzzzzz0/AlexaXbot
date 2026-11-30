@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot.keyboards.games import dice_menu_kb, games_menu_kb, rps_choice_kb, wheel_spin_kb
 from bot.services.game_service import play_classic_dice, spin_wheel, play_rps
 from bot.services.user_service import get_or_create_game_stats
-from bot.utils.helpers import format_number
+from bot.utils.helpers import format_number, format_gbp, parse_gbp_amount
 import structlog
 
 logger = structlog.get_logger()
@@ -63,9 +63,9 @@ async def play_dice(callback: CallbackQuery, _: callable, db_session=None, db_us
         f"{_('btn_game_dice')}: {p} <b>{result['player_roll']}</b>  vs  🤖: {b} <b>{result['opponent_roll']}</b>\n\n"
     )
     if result['result'] == 'win':
-        text += _('game_won').format(amount=format_number(result['winnings']))
+        text += _('game_won').format(amount=format_gbp(result['winnings']))
     elif result['result'] == 'lose':
-        text += _('game_lost').format(amount=format_number(wager))
+        text += _('game_lost').format(amount=format_gbp(wager))
     else:
         text += _('game_draw')
     await callback.message.answer(text, parse_mode='HTML')
@@ -75,7 +75,7 @@ async def play_dice(callback: CallbackQuery, _: callable, db_session=None, db_us
 @router.message(GameStates.waiting_dice_bet, F.text & ~F.text.startswith('/'))
 async def process_dice_bet(message: Message, _: callable, db_session=None, db_user=None, state: FSMContext = None, **kwargs):
     try:
-        wager = int(message.text.strip())
+        wager = parse_gbp_amount(message.text.strip())
         if wager < 0:
             raise ValueError
     except ValueError:
@@ -121,7 +121,7 @@ async def cmd_wheel(message: Message, _: callable, db_session=None, db_user=None
     from bot.services.economy_service import deduct_coins
     ok, balance = await deduct_coins(db_session, db_user.id, wager, 'wheel_bet', 'Wheel spin wager')
     if not ok:
-        await message.reply(f"🎡 Wheel spin costs £{wager}. Your balance: £{format_number(balance)}.")
+        await message.reply(f"🎡 Wheel spin costs {format_gbp(wager)}. Your balance: {format_gbp(balance)}.")
         return
     segments = [('💀', 0), ('🟡 0.5×', 0.5), ('🟢 1.5×', 1.5), ('🔵 2×', 2), ('🟣 3×', 3), ('🌟 5×', 5), ('💎 10×', 10)]
     probs = [0.30, 0.05, 0.20, 0.25, 0.15, 0.03, 0.02]
@@ -143,9 +143,9 @@ async def cmd_wheel(message: Message, _: callable, db_session=None, db_user=None
             await add_coins(db_session, db_user.id, payout, 'wheel_payout', f'Wheel payout at {chosen_mult}x')
         net = payout - wager
         if net > 0:
-            outcome = _('game_won').format(amount=format_number(net))
+            outcome = _('game_won').format(amount=format_gbp(net))
         elif net < 0:
-            outcome = _('game_lost').format(amount=format_number(abs(net)))
+            outcome = _('game_lost').format(amount=format_gbp(abs(net)))
         else:
             outcome = _('game_draw')
     text = (
@@ -256,12 +256,12 @@ async def cmd_numwar(message: Message, _: callable, db_session=None, db_user=Non
     player_num = random.randint(1, 100)
     bot_num = random.randint(1, 100)
     if player_num > bot_num:
-        result_text = _('game_won').format(amount=50)
+        result_text = _('game_won').format(amount=format_gbp(50))
         icon = '🏆'
         from bot.services.economy_service import add_coins
         await add_coins(db_session, db_user.id, 50, 'game_win', 'Number War win')
     elif player_num < bot_num:
-        result_text = _('game_lost').format(amount=0)
+        result_text = _('game_lost').format(amount=format_gbp(0))
         icon = '💀'
     else:
         result_text = _('game_draw')
@@ -335,7 +335,7 @@ async def cmd_treasure(message: Message, _: callable, db_session=None, db_user=N
     chosen = random.choice(spots)
     if chosen == '💎':
         reward = random.randint(30, 150)
-        result_text = _('treasure_found').format(amount=reward)
+        result_text = _('treasure_found').format(amount=format_gbp(reward))
         from bot.services.economy_service import add_coins
         await add_coins(db_session, db_user.id, reward, 'game_win', 'Treasure hunt win')
     else:
@@ -447,7 +447,7 @@ async def cmd_stats(message: Message, _: callable, db_session=None, db_user=None
         f"🏆 {_('wins_label')}: <b>{wins}</b>\n"
         f"💀 {_('losses_label')}: <b>{losses}</b>\n"
         f"🤝 {_('draws_label')}: <b>{max(0, draws)}</b>\n"
-        f"💰 {_('total_coins_label')}: <b>{format_number(stats.total_coins_won or 0)}</b>"
+        f"💰 {_('total_coins_label')}: <b>{format_gbp(stats.total_coins_won or 0)}</b>"
     )
     await message.answer(text, parse_mode='HTML')
 
