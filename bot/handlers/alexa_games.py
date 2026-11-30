@@ -1,5 +1,6 @@
 """ALEXA legacy £-game commands; all actions affect virtual bot £ only."""
 import random
+from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from html import escape
 from aiogram import Router
