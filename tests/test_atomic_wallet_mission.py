@@ -43,6 +43,16 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(wallet.total_earned, settings.STARTING_BALANCE)
             await session.commit()
 
+    async def test_existing_wallet_balance_is_preserved(self):
+        async with self.sessions() as session:
+            session.add(Wallet(user_id=987650001, balance=725, bank_balance=40, total_earned=900))
+            await session.commit()
+        async with self.sessions() as session:
+            wallet = await get_or_create_wallet(session, 987650001)
+            self.assertEqual(wallet.balance, 725)
+            self.assertEqual(wallet.bank_balance, 40)
+            self.assertEqual(wallet.total_earned, 900)
+
     async def test_wallet_rewards_and_deductions_accumulate(self):
         async with self.sessions() as session:
             await add_coins(session, 987650001, 100, "test_reward")
