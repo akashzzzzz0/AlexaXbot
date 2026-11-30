@@ -85,7 +85,7 @@ async def cmd_weekly(message: Message, _: callable, db_session: AsyncSession, db
 async def cmd_monthly(message: Message, _: callable, db_session: AsyncSession, db_user, **kwargs):
     success, amount, next_claim = await claim_monthly_reward(db_session, db_user.id)
     if success:
-        await message.reply(_('monthly_reward').format(amount=amount))
+        await message.reply(_('monthly_reward').format(amount=format_gbp(amount)))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         await message.reply(_('reward_cooldown').format(type='monthly', time=time_str))
@@ -163,7 +163,7 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
         success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target.id, amount)
         if success:
             await message.reply(
-                f"✅ £{format_number(amount)} sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
+                f"✅ {format_gbp(amount)} sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
                 parse_mode="HTML",
             )
         else:
@@ -209,7 +209,7 @@ async def process_transfer_amount(message: Message, _: callable, db_session: Asy
     success, sender_bal, _ = await transfer_coins(db_session, db_user.id, target_id, amount)
     if success:
         await message.reply(
-            _('transfer_success').format(amount=format_number(amount), name=target_name, balance=format_gbp(sender_bal)),
+            _('transfer_success').format(amount=format_gbp(amount), name=target_name, balance=format_gbp(sender_bal)),
             parse_mode='HTML',
         )
     else:
@@ -393,7 +393,7 @@ async def eco_transactions(callback: CallbackQuery, _: callable, db_session: Asy
         text = _('transactions_title') + '\n\n'
         for tx in txs:
             sign = '+' if tx.amount > 0 else ''
-            text += f'{sign}£{format_number(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
+            text += f'{sign}{format_gbp(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=nav_kb(_, "menu:economy", "eco:transactions"))
     await callback.answer()
 
@@ -578,7 +578,7 @@ async def shop_buy(callback: CallbackQuery, _: callable, db_session: AsyncSessio
         await db_session.flush()
         await callback.answer(f"Not enough £. Balance: {format_gbp(balance)}", show_alert=True)
         return
-    await callback.answer(f"Purchased {item.name_key} for £{item.price}!", show_alert=True)
+    await callback.answer(f"Purchased {item.name_key} for {format_gbp(item.price)}!", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
 
 
