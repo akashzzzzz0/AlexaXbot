@@ -2495,7 +2495,7 @@ async def shop_catalog_handler(request):
                 session.add(ShopItem(code=code, name_key=name, description_key=description, category=category,
                                      price=price, icon=icon, is_active=True))
         await session.flush()
-        rows = (await session.scalars(select(ShopItem).where(ShopItem.is_active.is_(True)).order_by(ShopItem.category, ShopItem.price))).all()
+        rows = (await session.scalars(select(ShopItem).where(ShopItem.is_active.is_(True), ShopItem.category.in_(["frames", "pets", "avatars", "backgrounds", "effects", "badges", "titles"])).order_by(ShopItem.category, ShopItem.price))).all()
         owned_rows = (await session.scalars(select(UserShopItem).where(UserShopItem.user_id == user.id))).all()
         owned_ids = {row.item_id for row in owned_rows}
         equipped_ids = {row.item_id for row in owned_rows if row.is_equipped}
