@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot.keyboards.games import dice_menu_kb, games_menu_kb, rps_choice_kb, wheel_spin_kb
 from bot.services.game_service import play_classic_dice, spin_wheel, play_rps
 from bot.services.user_service import get_or_create_game_stats
-from bot.utils.helpers import format_number, format_money, parse_money
+from bot.utils.helpers import format_money, parse_money
 import structlog
 
 logger = structlog.get_logger()
