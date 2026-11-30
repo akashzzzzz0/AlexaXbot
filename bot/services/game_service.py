@@ -4,7 +4,8 @@ from datetime import datetime, timezone
 from typing import Optional, Tuple, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, update, func, case
-from bot.database.models import GameMatch, GameStats, DuelStats, Duel
+from sqlalchemy.exc import IntegrityError
+from bot.database.models import GameMatch, GameStats, DuelStats, Duel, GlobalSetting
 from bot.services.economy_service import add_coins, deduct_coins
 from bot.services.user_service import add_xp, get_or_create_game_stats, get_or_create_duel_stats
 import structlog
@@ -13,6 +14,42 @@ logger = structlog.get_logger()
 
 XP_PER_WIN = 25
 XP_PER_GAME = 5
+
+
+async def claim_daily_free_wheel_spin(session: AsyncSession, user_id: int) -> bool:
+    """Atomically grant one free wheel spin per user per UTC calendar day."""
+    key = f"wheel_free:{user_id}"
+    today = datetime.now(timezone.utc).date().isoformat()
+
+    # The existing global_settings primary key gives us a migration-free,
+    # cross-process claim guard. Conditional UPDATE prevents duplicate claims.
+    result = await session.execute(
+        update(GlobalSetting)
+        .where(GlobalSetting.key == key, GlobalSetting.value != today)
+        .values(value=today, updated_at=func.now())
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount:
+        return True
+
+    existing = await session.get(GlobalSetting, key)
+    if existing is not None:
+        return False
+
+    try:
+        async with session.begin_nested():
+            session.add(GlobalSetting(key=key, value=today))
+            await session.flush()
+        return True
+    except IntegrityError:
+        # Another concurrent request created today's claim first.
+        result = await session.execute(
+            update(GlobalSetting)
+            .where(GlobalSetting.key == key, GlobalSetting.value != today)
+            .values(value=today, updated_at=func.now())
+            .execution_options(synchronize_session=False)
+        )
+        return bool(result.rowcount)
 
 async def _increment_game_stats(session: AsyncSession, user_id: int, **deltas: int) -> None:
     """Apply game counters in SQL so concurrent games cannot lose increments."""
