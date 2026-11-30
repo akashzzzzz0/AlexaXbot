@@ -119,6 +119,29 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(evidence, [])
 
 
+
+    async def test_connected_channel_description_is_found_from_personal_post_chat_id(self):
+        post = SimpleNamespace(
+            text="A regular update",
+            caption=None,
+            entities=[],
+            caption_entities=[],
+            reply_markup=None,
+            chat=SimpleNamespace(id=-112),
+        )
+        bot = FakeBot(
+            {
+                112: SimpleNamespace(bio="", personal_chat=None),
+                -112: SimpleNamespace(description="Visit https://example.com from my channel."),
+            },
+            personal_messages={112: [post]},
+        )
+
+        evidence, available = await _channelguard_profile_links(bot, 112, force_refresh=True)
+
+        self.assertTrue(available)
+        self.assertEqual([item[0] for item in evidence], ["connected_channel_description"])
+
     async def test_connected_channel_post_link_is_detected(self):
         post = SimpleNamespace(
             text="Read more at https://example.com/promo",
