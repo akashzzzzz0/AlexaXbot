@@ -163,7 +163,7 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
         success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target.id, amount)
         if success:
             await message.reply(
-                f"✅ {format_number(amount)} £ sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
+                f"✅ £{format_number(amount)} sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
                 parse_mode="HTML",
             )
         else:
@@ -533,9 +533,9 @@ async def shop_category(callback: CallbackQuery, _: callable, db_session: AsyncS
     builder = InlineKeyboardBuilder()
     lines = [f"🛍️ <b>{category.title()} Shop</b>"]
     for item in items:
-        label = f"{item.icon or '🎁'} {item.name_key} — {item.price} £"
+        label = f"{item.icon or '🎁'} {item.name_key} — £{item.price}"
         builder.button(text=f"Buy · {item.price} 🪙", callback_data=f"shop:buy:{item.id}")
-        lines.append(f"• <b>{item.name_key}</b> — {item.price} £\n  {item.description_key or ''}")
+        lines.append(f"• <b>{item.name_key}</b> — £{item.price}\n  {item.description_key or ''}")
     builder.button(text="◀️ Shop", callback_data="eco:shop")
     builder.adjust(*([1] * (len(items) + 1)))
     await callback.message.edit_text("\n\n".join(lines), parse_mode="HTML", reply_markup=builder.as_markup())
@@ -578,7 +578,7 @@ async def shop_buy(callback: CallbackQuery, _: callable, db_session: AsyncSessio
         await db_session.flush()
         await callback.answer(f"Not enough £. Balance: {balance}", show_alert=True)
         return
-    await callback.answer(f"Purchased {item.name_key} for {item.price} £!", show_alert=True)
+    await callback.answer(f"Purchased {item.name_key} for £{item.price}!", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
 
 
@@ -610,7 +610,7 @@ async def missions_category(callback: CallbackQuery, _: callable, db_session: As
                 )
             progress = min(row.progress or 0, mission.requirement_value or 1)
             status = "✅ Claimed" if row.completed_at else ("🎁 Ready to claim" if row.completed else "⏳ In progress")
-            lines.append(f"\n{mission.icon or '🎯'} <b>{mission.name_key}</b> — {progress}/{mission.requirement_value}\nReward: {mission.reward_coins} £ + {mission.reward_xp} XP\n{mission.description_key} · {status}")
+            lines.append(f"\n{mission.icon or '🎯'} <b>{mission.name_key}</b> — {progress}/{mission.requirement_value}\nReward: £{mission.reward_coins} + {mission.reward_xp} XP\n{mission.description_key} · {status}")
             if row.completed and not row.completed_at:
                 builder.button(text=f"Claim: {mission.name_key[:25]}", callback_data=f"mission:claim:{row.id}")
     builder.button(text="◀️ Missions", callback_data="eco:missions")
@@ -657,5 +657,5 @@ async def claim_mission(callback: CallbackQuery, _: callable, db_session: AsyncS
     if mission.reward_xp:
         await add_xp(db_session, db_user.id, mission.reward_xp)
     await db_session.flush()
-    await callback.answer(f"Reward claimed: {mission.reward_coins} £ + {mission.reward_xp} XP", show_alert=True)
+    await callback.answer(f"Reward claimed: £{mission.reward_coins} + {mission.reward_xp} XP", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
