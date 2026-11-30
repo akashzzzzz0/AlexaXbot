@@ -12,7 +12,7 @@ from bot.config import settings
 from bot.database.models import User, Wallet, Transaction, Economy, GameProfile, UserShopItem, ShopItem
 from bot.services.user_service import get_or_create_wallet, get_or_create_economy, add_xp
 from bot.services.economy_service import add_coins, deduct_coins
-from bot.utils.helpers import parse_duration, format_number, format_duration, calculate_level, xp_for_level
+from bot.utils.helpers import parse_duration, format_number, format_gbp, format_duration, calculate_level, xp_for_level
 
 router = Router()
 
@@ -83,7 +83,7 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
     name = escape(account.first_name or "User")
     await message.reply(
         f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Name:</b> {name}\n'
-        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Balance:</b> £{format_number(wallet.balance or 0)}\n'
+        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Balance:</b> {format_gbp(wallet.balance or 0)}\n'
         f'<tg-emoji emoji-id="5280769763398671636">🏆</tg-emoji> <b>Rank:</b> {rank_position}\n'
         f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>Level {level}:</b> {format_number(level_progress)}/{format_number(level_required)} XP\n'
         f'<tg-emoji emoji-id="5260636713356660994">⚔️</tg-emoji> <b>Kills:</b> {game_profile.kills or 0}\n'
@@ -103,11 +103,11 @@ async def protect(message: Message, _: callable, db_session: AsyncSession, db_us
     cost = settings.PROTECT_COST_PER_DAY * days
     ok, balance = await deduct_coins(db_session, db_user.id, cost, "protection", f"Protection for {days} day(s)")
     if not ok:
-        await message.reply(f"Not enough £. Need £{cost}; your balance is £{balance}.")
+        await message.reply(f"Not enough £. Need {format_gbp(cost)}; your balance is {format_gbp(balance)}.")
         return
     row = await profile(db_session, db_user.id)
     row.protection_until = datetime.now(timezone.utc) + duration
-    await message.reply(f'<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> Protection enabled for {format_duration(duration_seconds)}. Cost: £{cost} (per started day).', parse_mode="HTML")
+    await message.reply(f'<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> Protection enabled for {format_duration(duration_seconds)}. Cost: {format_gbp(cost)} (per started day).', parse_mode="HTML")
 
 @router.message(Command("unprotect"))
 async def unprotect(message: Message, db_session: AsyncSession, db_user, **kwargs):
@@ -154,7 +154,7 @@ async def kill(message: Message, db_session: AsyncSession, db_user, **kwargs):
         f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> '
         f'<b>{killer_name}</b> killed <b>{victim_name}</b> 🤭!\n'
         f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> '
-        f'<b>Earned:</b> £125, '
+        f'<b>Earned:</b> {format_gbp(125)}, '
         f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>+7 XP</b>',
         parse_mode="HTML",
     )
@@ -204,7 +204,7 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
 
     target_balance = max(0, victim_wallet.balance or 0)
     if target_balance <= 50:
-        await message.reply("That player needs to keep at least £50, so there is nothing to rob.")
+        await message.reply("That player needs to keep at least {format_gbp(50)}, so there is nothing to rob.")
         return
 
     # Leave exactly £50 in the victim's wallet, regardless of their balance.
@@ -224,13 +224,13 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
     gained = amount - tax
     await add_coins(
         db_session, db_user.id, gained, "rob_success",
-        f"Robbed user {target.id}; £{tax} game fee",
+        f"Robbed user {target.id}; {format_gbp(tax)} game fee",
     )
     robber.last_rob_at = now
     robber.successful_robs = (robber.successful_robs or 0) + 1
     await message.reply(
-        f"👤 <b>{escape(db_user.first_name or 'Player')} robbed £{amount} from {escape(target.first_name or 'Player')}.</b>\n"
-        f"💰 Gained £{gained} after the 10% game fee.",
+        f"👤 <b>{escape(db_user.first_name or 'Player')} robbed {format_gbp(amount)} from {escape(target.first_name or 'Player')}.</b>\n"
+        f"💰 Gained {format_gbp(gained)} after the 10% game fee.",
         parse_mode="HTML",
     )
 
@@ -242,18 +242,18 @@ async def revive(message: Message, db_session: AsyncSession, db_user, **kwargs):
         return
     ok, balance = await deduct_coins(db_session, db_user.id, settings.REVIVE_COST, "revive", "Revive game profile")
     if not ok:
-        await message.reply(f"Revive costs £{settings.REVIVE_COST}. Balance: £{balance}.")
+        await message.reply(f"Revive costs {format_gbp(settings.REVIVE_COST)}. Balance: {format_gbp(balance)}.")
         return
     row.deaths = 0
     row.revives = (row.revives or 0) + 1
-    await message.reply("✨ You revived yourself successfully for £1,000. You are alive again!")
+    await message.reply("✨ You revived yourself successfully for £10.00. You are alive again!")
 
 @router.message(Command("rank"))
 async def rank(message: Message, db_session: AsyncSession, db_user, **kwargs):
     eco = await get_or_create_economy(db_session, db_user.id)
     wallet = await get_or_create_wallet(db_session, db_user.id)
     gp = await profile(db_session, db_user.id)
-    await message.reply(f"🏅 <b>Your Rank</b>\nLevel: {eco.level or 1}\nXP: {eco.total_xp or 0}\nBalance: £{wallet.balance or 0}\nVirtual kills: {gp.kills or 0}\nSuccessful robs: {gp.successful_robs or 0}\nDefeats: {gp.deaths or 0}", parse_mode="HTML")
+    await message.reply(f"🏅 <b>Your Rank</b>\nLevel: {eco.level or 1}\nXP: {eco.total_xp or 0}\nBalance: {format_gbp(wallet.balance or 0)}\nVirtual kills: {gp.kills or 0}\nSuccessful robs: {gp.successful_robs or 0}\nDefeats: {gp.deaths or 0}", parse_mode="HTML")
 
 @router.message(Command("leaders"))
 async def leaders(message: Message, db_session: AsyncSession, **kwargs):
@@ -269,7 +269,7 @@ async def leaders(message: Message, db_session: AsyncSession, **kwargs):
 
     for i, (u, w) in enumerate(rows, 1):
         name = escape(u.first_name or "Player")
-        amount = format_number(w.balance or 0)
+        amount = format_gbp(w.balance or 0)
 
         if i in medal_ids:
             fallback = {1: "🥇", 2: "🥈", 3: "🥉"}[i]
@@ -331,7 +331,7 @@ async def bluff(message: Message, db_session: AsyncSession, db_user, **kwargs):
     if random.random() < 0.45:
         reward = wager * 2
         await add_coins(db_session, db_user.id, reward, "bluff_win", "Bluff game win")
-        await message.reply(f"🃏 Bluff successful! You won £{reward}.")
+        await message.reply(f"🃏 Bluff successful! You won {format_gbp(reward)}.")
     else:
         await message.reply("🃏 Your bluff was called. You lost £50.")
 
@@ -359,7 +359,7 @@ async def bomb_game(message: Message, db_session: AsyncSession, db_user, **kwarg
         db_session, db_user.id, wager, "bomb_bet", "Virtual bomb game entry"
     )
     if not ok:
-        await message.reply(f"💣 Bomb game costs £{wager}. Your balance: £{balance}.")
+        await message.reply(f"💣 Bomb game costs {format_gbp(wager)}. Your balance: {format_gbp(balance)}.")
         return
     if random.random() < 0.55:
         reward = wager * 2
