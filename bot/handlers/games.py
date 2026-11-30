@@ -121,7 +121,7 @@ async def cmd_wheel(message: Message, _: callable, db_session=None, db_user=None
     from bot.services.economy_service import deduct_coins
     ok, balance = await deduct_coins(db_session, db_user.id, wager, 'wheel_bet', 'Wheel spin wager')
     if not ok:
-        await message.reply(f"🎡 Wheel spin costs {wager} coins. Your balance: {format_number(balance)}.")
+        await message.reply(f"🎡 Wheel spin costs {wager} £. Your balance: {format_number(balance)}.")
         return
     segments = [('💀', 0), ('🟡 0.5×', 0.5), ('🟢 1.5×', 1.5), ('🔵 2×', 2), ('🟣 3×', 3), ('🌟 5×', 5), ('💎 10×', 10)]
     probs = [0.30, 0.05, 0.20, 0.25, 0.15, 0.03, 0.02]
