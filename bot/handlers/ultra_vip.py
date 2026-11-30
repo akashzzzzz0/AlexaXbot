@@ -5,6 +5,7 @@ from aiogram.filters import Command
 from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot.database.models import EmpireGuild
+from bot.utils.helpers import format_money
 from bot.services.ultra_vip import BADGES, contribute_to_empire, create_empire, empire_ranking, get_elite_profile, list_badges, open_legendary_vault, vip_tier
 
 router = Router()
@@ -110,7 +111,7 @@ async def vault_command(message: Message, db_session: AsyncSession = None, db_us
     if result["reward_type"] == "badge":
         icon, name = BADGES[result["badge_code"]]
         detail = f"{icon} <b>{escape(name)} badge unlocked!</b>"
-    else: detail = f"🪙 <b>+£{result['amount']}</b> added to your wallet. Balance: {format_money(result['balance'])}."
+    else: detail = f"🪙 <b>+{format_money(result['amount'])}</b> added to your wallet. Balance: {format_money(result['balance'])}."
     await message.reply("🎁 <b>LEGENDARY MYSTERY VAULT</b>\n\n" + detail +
         "\n✨ +10 Elite XP\n\nCheck your status with /vip and collection with /badges.", parse_mode="HTML")
 
