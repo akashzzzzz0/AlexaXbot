@@ -14,8 +14,8 @@ def rewards_menu_kb(_):
     b.adjust(2,2); return b.as_markup()
 def shop_categories_kb(_):
     b=InlineKeyboardBuilder()
-    for text,cb in [("🏅 Badges","shop:badges"),("🎭 Titles","shop:titles"),("🖼️ Frames","shop:frames"),("📦 Loot boxes","shop:lootboxes"),("✨ Cosmetics","shop:cosmetics"),("◀️ Rewards","menu:rewards")]: b.button(text=text,callback_data=cb)
-    b.adjust(2,2,2); return b.as_markup()
+    for text,cb in [("🏅 Badges","shop:badges"),("🎭 Titles","shop:titles"),("🖼️ Frames","shop:frames"),("🐾 Pets","shop:pets"),("🌌 Backgrounds","shop:backgrounds"),("✨ Effects","shop:effects"),("📦 Loot boxes","shop:lootboxes"),("◀️ Rewards","menu:rewards")]: b.button(text=text,callback_data=cb)
+    b.adjust(2,2,2,2); return b.as_markup()
 def missions_kb(_):
     b=InlineKeyboardBuilder()
     for text,cb in [("📅 Daily","missions:daily"),("🗓️ Weekly","missions:weekly"),("📆 Monthly","missions:monthly"),("◀️ Rewards","menu:rewards")]: b.button(text=text,callback_data=cb)
