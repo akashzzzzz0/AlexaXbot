@@ -14,7 +14,7 @@ from bot.services.user_service import get_or_create_wallet, add_xp
 from bot.database.models import User
 from bot.keyboards.economy import economy_menu_kb, wallet_kb, rewards_menu_kb, shop_categories_kb, missions_kb
 from bot.keyboards.main_menu import back_button_kb, nav_kb
-from bot.utils.helpers import format_number, get_time_until, calculate_coin_level
+from bot.utils.helpers import format_money, parse_money, get_time_until, calculate_coin_level
 import structlog
 
 logger = structlog.get_logger()
@@ -49,12 +49,12 @@ async def cmd_wallet(message: Message, _: callable, db_session: AsyncSession, db
     wallet = await get_or_create_wallet(db_session, db_user.id)
     text = (
         _('wallet_title') + '\n\n'
-        + _('balance').format(amount=format_number(balance)) + '\n'
-        + _('bank').format(amount=format_number(bank)) + '\n'
-        + _('total_earned').format(amount=format_number(wallet.total_earned or 0))
+        + _('balance').format(amount=format_money(balance)) + '\n'
+        + _('bank').format(amount=format_money(bank)) + '\n'
+        + _('total_earned').format(amount=format_money(wallet.total_earned or 0))
     )
     coin_level, level_progress, level_target = calculate_coin_level(wallet.total_earned or 0)
-    text += f'\n🏅 Wealth Level: <b>{coin_level}</b> · {format_number(level_progress)}/{format_number(level_target)}'
+    text += f'\n🏅 Wealth Level: <b>{coin_level}</b> · {format_money(level_progress)}/{format_money(level_target)}'
     await message.reply(text, parse_mode='HTML')
 
 
@@ -63,7 +63,7 @@ async def cmd_wallet(message: Message, _: callable, db_session: AsyncSession, db
 async def cmd_daily(message: Message, _: callable, db_session: AsyncSession, db_user, **kwargs):
     success, amount, next_claim = await claim_daily_reward(db_session, db_user.id)
     if success:
-        await message.reply(_('daily_reward').format(amount=amount))
+        await message.reply(_('daily_reward').format(amount=format_money(amount)))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         await message.reply(_('reward_cooldown').format(type='daily', time=time_str))
@@ -74,7 +74,7 @@ async def cmd_daily(message: Message, _: callable, db_session: AsyncSession, db_
 async def cmd_weekly(message: Message, _: callable, db_session: AsyncSession, db_user, **kwargs):
     success, amount, next_claim = await claim_weekly_reward(db_session, db_user.id)
     if success:
-        await message.reply(_('weekly_reward').format(amount=amount))
+        await message.reply(_('weekly_reward').format(amount=format_money(amount)))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         await message.reply(_('reward_cooldown').format(type='weekly', time=time_str))
@@ -95,24 +95,24 @@ async def cmd_monthly(message: Message, _: callable, db_session: AsyncSession, d
 @router.message(Command('deposit'))
 async def cmd_deposit(message: Message, _: callable, state: FSMContext, **kwargs):
     await state.set_state(EconomyStates.waiting_deposit)
-    await message.reply(_('enter_amount'))
+    await message.reply('Enter GBP amount (e.g. 1.25).')
 
 
 @router.message(EconomyStates.waiting_deposit, F.text & ~F.text.startswith('/'))
 async def process_deposit(message: Message, _: callable, db_session: AsyncSession, db_user, state: FSMContext, **kwargs):
     try:
-        amount = int(message.text.strip())
-        if amount <= 0:
+        amount = parse_money(message.text)
+        if amount is None:
             raise ValueError
     except ValueError:
         await message.reply(_('invalid_amount'))
         return
     success, bal, bank = await deposit_to_bank(db_session, db_user.id, amount)
     if success:
-        await message.reply(_('deposit_success').format(amount=format_number(amount)))
+        await message.reply(_('deposit_success').format(amount=format_money(amount)))
     else:
         wallet = await get_or_create_wallet(db_session, db_user.id)
-        await message.reply(_('insufficient_funds').format(balance=format_number(wallet.balance or 0)))
+        await message.reply(_('insufficient_funds').format(balance=format_money(wallet.balance or 0)))
     await state.clear()
 
 
@@ -126,18 +126,18 @@ async def cmd_withdraw(message: Message, _: callable, state: FSMContext, **kwarg
 @router.message(EconomyStates.waiting_withdraw, F.text & ~F.text.startswith('/'))
 async def process_withdraw(message: Message, _: callable, db_session: AsyncSession, db_user, state: FSMContext, **kwargs):
     try:
-        amount = int(message.text.strip())
-        if amount <= 0:
+        amount = parse_money(message.text)
+        if amount is None:
             raise ValueError
     except ValueError:
         await message.reply(_('invalid_amount'))
         return
     success, bal, bank = await withdraw_from_bank(db_session, db_user.id, amount)
     if success:
-        await message.reply(_('withdraw_success').format(amount=format_number(amount)))
+        await message.reply(_('withdraw_success').format(amount=format_money(amount)))
     else:
         wallet = await get_or_create_wallet(db_session, db_user.id)
-        await message.reply(_('insufficient_funds').format(balance=format_number(wallet.bank_balance or 0)))
+        await message.reply(_('insufficient_funds').format(balance=format_money(wallet.bank_balance or 0)))
     await state.clear()
 
 
@@ -152,10 +152,10 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
         if len(parts) < 2:
             return
         try:
-            amount = int(parts[1])
+            amount = parse_money(parts[1])
         except (TypeError, ValueError):
             return
-        if amount <= 0 or replied.from_user.id == message.from_user.id:
+        if amount is None or replied.from_user.id == message.from_user.id:
             return
         target = await db_session.scalar(select(User).where((User.telegram_id == replied.from_user.id) | (User.id == replied.from_user.id)))
         if target is None:
@@ -163,7 +163,7 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
         success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target.id, amount)
         if success:
             await message.reply(
-                f"✅ £{format_number(amount)} sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
+                f"✅ {format_money(amount)} sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
                 parse_mode="HTML",
             )
         else:
@@ -191,14 +191,14 @@ async def process_transfer_user(message: Message, _: callable, db_session: Async
         return
     await state.update_data(transfer_target_id=target.id, transfer_target_name=target.first_name)
     await state.set_state(EconomyStates.waiting_transfer_amount)
-    await message.reply(_('transfer_enter_amount').format(name=target.first_name), parse_mode='HTML')
+    await message.reply(_('transfer_enter_amount').format(name=target.first_name) + '\nEnter GBP amount (e.g. 1.25).', parse_mode='HTML')
 
 
 @router.message(EconomyStates.waiting_transfer_amount, F.text & ~F.text.startswith('/'))
 async def process_transfer_amount(message: Message, _: callable, db_session: AsyncSession, db_user, state: FSMContext, **kwargs):
     try:
-        amount = int(message.text.strip())
-        if amount <= 0:
+        amount = parse_money(message.text)
+        if amount is None:
             raise ValueError
     except ValueError:
         await state.clear()
@@ -209,12 +209,12 @@ async def process_transfer_amount(message: Message, _: callable, db_session: Asy
     success, sender_bal, _ = await transfer_coins(db_session, db_user.id, target_id, amount)
     if success:
         await message.reply(
-            _('transfer_success').format(amount=format_number(amount), name=target_name, balance=format_number(sender_bal)),
+            _('transfer_success').format(amount=format_money(amount), name=target_name, balance=format_money(sender_bal)),
             parse_mode='HTML',
         )
     else:
         wallet = await get_or_create_wallet(db_session, db_user.id)
-        await message.reply(_('insufficient_funds').format(balance=format_number(wallet.balance or 0)))
+        await message.reply(_('insufficient_funds').format(balance=format_money(wallet.balance or 0)))
     await state.clear()
 
 
@@ -226,7 +226,7 @@ async def cmd_referral(message: Message, _: callable, db_session: AsyncSession, 
     ref_link = f'https://t.me/{bot_info.username}?start=ref_{db_user.id}'
     text = (
         _('referral_title') + '\n\n'
-        + _('referral_desc').format(reward=settings.REFERRAL_REWARD) + '\n\n'
+        + _('referral_desc').format(reward=format_money(settings.REFERRAL_REWARD)) + '\n\n'
         + _('referral_link') + ':\n'
         + f'<code>{ref_link}</code>'
     )
@@ -258,7 +258,7 @@ async def cmd_transactions(message: Message, _: callable, db_session: AsyncSessi
     text = _('transactions_title') + '\n\n'
     for tx in txs:
         sign = '+' if tx.amount > 0 else ''
-        text += f'{sign}£{format_number(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
+        text += f'{sign}{format_money(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
     await message.reply(text, parse_mode='HTML')
 
 #
@@ -273,9 +273,9 @@ async def eco_wallet(callback: CallbackQuery, _: callable, db_session: AsyncSess
     wallet = await get_or_create_wallet(db_session, db_user.id)
     text = (
         _('wallet_title') + '\n\n'
-        + _('balance').format(amount=format_number(balance)) + '\n'
-        + _('bank').format(amount=format_number(bank)) + '\n'
-        + _('total_earned').format(amount=format_number(wallet.total_earned or 0))
+        + _('balance').format(amount=format_money(balance)) + '\n'
+        + _('bank').format(amount=format_money(bank)) + '\n'
+        + _('total_earned').format(amount=format_money(wallet.total_earned or 0))
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=wallet_kb(_))
     await callback.answer()
@@ -289,8 +289,8 @@ async def eco_bank(callback: CallbackQuery, _: callable, db_session: AsyncSessio
     balance, bank = await get_balance(db_session, db_user.id)
     text = (
         _('bank_title') + '\n\n'
-        + _('balance').format(amount=format_number(balance)) + '\n'
-        + _('bank').format(amount=format_number(bank)) + '\n\n'
+        + _('balance').format(amount=format_money(balance)) + '\n'
+        + _('bank').format(amount=format_money(bank)) + '\n\n'
         + _('bank_hint')
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=wallet_kb(_))
@@ -304,7 +304,7 @@ async def eco_daily(callback: CallbackQuery, _: callable, db_session: AsyncSessi
         return
     success, amount, next_claim = await claim_daily_reward(db_session, db_user.id)
     if success:
-        text = _('daily_reward').format(amount=amount)
+        text = _('daily_reward').format(amount=format_money(amount))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         text = _('reward_cooldown').format(type='daily', time=time_str)
@@ -319,7 +319,7 @@ async def eco_weekly(callback: CallbackQuery, _: callable, db_session: AsyncSess
         return
     success, amount, next_claim = await claim_weekly_reward(db_session, db_user.id)
     if success:
-        text = _('weekly_reward').format(amount=amount)
+        text = _('weekly_reward').format(amount=format_money(amount))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         text = _('reward_cooldown').format(type='weekly', time=time_str)
@@ -334,7 +334,7 @@ async def eco_monthly(callback: CallbackQuery, _: callable, db_session: AsyncSes
         return
     success, amount, next_claim = await claim_monthly_reward(db_session, db_user.id)
     if success:
-        text = _('monthly_reward').format(amount=amount)
+        text = _('monthly_reward').format(amount=format_money(amount))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         text = _('reward_cooldown').format(type='monthly', time=time_str)
@@ -370,7 +370,7 @@ async def transfer_confirm_callback(callback: CallbackQuery, db_session: AsyncSe
     if not db_user or amount <= 0 or target_id == db_user.id:
         await callback.answer("Invalid transfer.", show_alert=True); return
     success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target_id, amount)
-    await callback.answer("Transfer completed." if success else f"Not enough £. Balance: £{sender_balance}", show_alert=True)
+    await callback.answer("Transfer completed." if success else f"Not enough £. Balance: {format_money(sender_balance)}", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
 
 
@@ -393,7 +393,7 @@ async def eco_transactions(callback: CallbackQuery, _: callable, db_session: Asy
         text = _('transactions_title') + '\n\n'
         for tx in txs:
             sign = '+' if tx.amount > 0 else ''
-            text += f'{sign}£{format_number(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
+            text += f'{sign}{format_money(tx.amount)} — {tx.type} — {tx.created_at.strftime("%m/%d %H:%M")}\n'
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=nav_kb(_, "menu:economy", "eco:transactions"))
     await callback.answer()
 
@@ -401,7 +401,7 @@ async def eco_transactions(callback: CallbackQuery, _: callable, db_session: Asy
 @router.callback_query(F.data == "eco:deposit")
 async def eco_deposit(callback: CallbackQuery, _: callable, state: FSMContext, **kwargs):
     await state.set_state(EconomyStates.waiting_deposit)
-    await callback.message.answer(_('enter_amount'))
+    await callback.message.answer('Enter GBP amount (e.g. 1.25).')
     await callback.answer()
 
 
@@ -533,9 +533,9 @@ async def shop_category(callback: CallbackQuery, _: callable, db_session: AsyncS
     builder = InlineKeyboardBuilder()
     lines = [f"🛍️ <b>{category.title()} Shop</b>"]
     for item in items:
-        label = f"{item.icon or '🎁'} {item.name_key} — £{item.price}"
-        builder.button(text=f"Buy · £{item.price}", callback_data=f"shop:buy:{item.id}")
-        lines.append(f"• <b>{item.name_key}</b> — £{item.price}\n  {item.description_key or ''}")
+        label = f"{item.icon or '🎁'} {item.name_key} — {format_money(item.price)}"
+        builder.button(text=f"Buy · {format_money(item.price)}", callback_data=f"shop:buy:{item.id}")
+        lines.append(f"• <b>{item.name_key}</b> — {format_money(item.price)}\n  {item.description_key or ''}")
     builder.button(text="◀️ Shop", callback_data="eco:shop")
     builder.adjust(*([1] * (len(items) + 1)))
     await callback.message.edit_text("\n\n".join(lines), parse_mode="HTML", reply_markup=builder.as_markup())
@@ -576,9 +576,9 @@ async def shop_buy(callback: CallbackQuery, _: callable, db_session: AsyncSessio
     if not ok:
         await db_session.delete(owned)
         await db_session.flush()
-        await callback.answer(f"Not enough £. Balance: £{balance}", show_alert=True)
+        await callback.answer(f"Not enough £. Balance: {format_money(balance)}", show_alert=True)
         return
-    await callback.answer(f"Purchased {item.name_key} for £{item.price}!", show_alert=True)
+    await callback.answer(f"Purchased {item.name_key} for {format_money(item.price)}!", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
 
 
@@ -610,7 +610,7 @@ async def missions_category(callback: CallbackQuery, _: callable, db_session: As
                 )
             progress = min(row.progress or 0, mission.requirement_value or 1)
             status = "✅ Claimed" if row.completed_at else ("🎁 Ready to claim" if row.completed else "⏳ In progress")
-            lines.append(f"\n{mission.icon or '🎯'} <b>{mission.name_key}</b> — {progress}/{mission.requirement_value}\nReward: £{mission.reward_coins} + {mission.reward_xp} XP\n{mission.description_key} · {status}")
+            lines.append(f"\n{mission.icon or '🎯'} <b>{mission.name_key}</b> — {progress}/{mission.requirement_value}\nReward: {format_money(mission.reward_coins)} + {mission.reward_xp} XP\n{mission.description_key} · {status}")
             if row.completed and not row.completed_at:
                 builder.button(text=f"Claim: {mission.name_key[:25]}", callback_data=f"mission:claim:{row.id}")
     builder.button(text="◀️ Missions", callback_data="eco:missions")
@@ -657,5 +657,5 @@ async def claim_mission(callback: CallbackQuery, _: callable, db_session: AsyncS
     if mission.reward_xp:
         await add_xp(db_session, db_user.id, mission.reward_xp)
     await db_session.flush()
-    await callback.answer(f"Reward claimed: £{mission.reward_coins} + {mission.reward_xp} XP", show_alert=True)
+    await callback.answer(f"Reward claimed: {format_money(mission.reward_coins)} + {mission.reward_xp} XP", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)

@@ -42,6 +42,30 @@ def format_number(n: int) -> str:
     return str(n)
 
 
+def format_money(amount_pence: int) -> str:
+    """Format stored minor units as GBP; 100 pence = £1.00."""
+    value = int(amount_pence or 0)
+    sign = "-" if value < 0 else ""
+    pounds, pence = divmod(abs(value), 100)
+    return f"{sign}£{pounds:,}.{pence:02d}"
+
+
+def parse_money(value: str, *, allow_zero: bool = False) -> Optional[int]:
+    """Parse a GBP amount (e.g. '1.25') into integer pence."""
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        amount = Decimal(value.strip().replace(",", "").replace("£", ""))
+        if not amount.is_finite() or amount < 0 or (amount == 0 and not allow_zero) or amount.as_tuple().exponent < -2:
+            return None
+        pence = amount * 100
+        if pence != pence.to_integral_value():
+            return None
+        return int(pence)
+    except (InvalidOperation, ValueError, AttributeError):
+        return None
+
+
 def xp_for_level(level: int) -> int:
     """Total lifetime XP required to reach a level.
 
