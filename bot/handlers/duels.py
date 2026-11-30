@@ -75,9 +75,9 @@ async def new_duel(callback: CallbackQuery, _: callable, state: FSMContext, **kw
 @router.message(DuelStates.waiting_wager)
 async def process_duel_wager(message: Message, _: callable, state: FSMContext, **kwargs):
     try:
-        wager = parse_money(message.text)
+        wager = parse_money(message.text, allow_zero=True)
         if wager is None:
-            wager = 0
+            raise ValueError
     except ValueError:
         await message.reply(_("invalid_amount"))
         return
@@ -281,7 +281,9 @@ async def cmd_duel(message: Message, _: callable, db_session: AsyncSession, db_u
     wager = 0
     if len(parts) > 1:
         try:
-            wager = parse_money(parts[1]) or 0
+            wager = parse_money(parts[1], allow_zero=True)
+            if wager is None:
+                wager = 0
         except ValueError:
             wager = 0
 
