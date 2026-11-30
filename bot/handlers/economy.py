@@ -1,5 +1,5 @@
 from aiogram import Router, F
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -444,20 +444,28 @@ async def eco_rewards(callback: CallbackQuery, _: callable, **kwargs):
     await callback.answer()
 
 
+def _visual_shop_markup():
+    from bot.config import settings
+    rows = [[InlineKeyboardButton(text="✨ Open Visual Shop", web_app=WebAppInfo(url=settings.SHOP_WEBAPP_URL))]]
+    rows.append([InlineKeyboardButton(text="📋 Browse text categories", callback_data="shop:frames")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 @router.message(Command("shop"))
 async def open_shop_command(message: Message, _: callable, **kwargs):
-    """Open the same cosmetic shop shown by the Economy menu."""
-    await message.answer(
-        _('btn_shop'),
-        parse_mode='HTML',
-        reply_markup=shop_categories_kb(_),
-    )
+    """Open the visual Telegram Mini App in private chat; retain text shop in groups."""
+    if message.chat.type == "private":
+        await message.answer("🛍️ <b>ALEXA Cosmetic Shop</b>\\nChoose an item, preview it, and buy it with your £ wallet.", parse_mode="HTML", reply_markup=_visual_shop_markup())
+    else:
+        await message.answer(_('btn_shop'), parse_mode='HTML', reply_markup=shop_categories_kb(_))
 
 
 @router.callback_query(F.data == "eco:shop")
 async def eco_shop(callback: CallbackQuery, _: callable, **kwargs):
-    text = _('btn_shop')
-    await callback.message.edit_text(text, parse_mode='HTML', reply_markup=shop_categories_kb(_))
+    if callback.message.chat.type == "private":
+        await callback.message.answer("🛍️ <b>ALEXA Cosmetic Shop</b>\\nChoose an item, preview it, and buy it with your £ wallet.", parse_mode="HTML", reply_markup=_visual_shop_markup())
+    else:
+        await callback.message.edit_text(_('btn_shop'), parse_mode='HTML', reply_markup=shop_categories_kb(_))
     await callback.answer()
 
 

@@ -54,6 +54,7 @@ class AnimatedProfileCardTests(unittest.TestCase):
             equipped_items=[
                 {"category": "frames", "code": "neon_frame", "name": "Neon Frame"},
                 {"category": "pets", "code": "golden_lion", "name": "Golden Lion"},
+                {"category": "avatars", "code": "astral_avatar", "name": "Astral Avatar"},
                 {"category": "badges", "code": "star_badge", "name": "Star Badge"},
                 {"category": "titles", "code": "veteran_title", "name": "Veteran"},
                 {"category": "backgrounds", "code": "royal_gold", "name": "Royal Gold"},
