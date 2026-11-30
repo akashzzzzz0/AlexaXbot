@@ -71,6 +71,7 @@ class AnimatedProfileCardTests(unittest.TestCase):
                 {"category": "titles", "code": "veteran_title", "name": "Veteran"},
                 {"category": "backgrounds", "code": "royal_gold", "name": "Royal Gold"},
                 {"category": "effects", "code": "gold_aura", "name": "Gold Aura"},
+                {"category": "emotes", "code": "event_royal_emote", "name": "Royal Salute", "icon": "🫡"},
             ],
         )
         with Image.open(BytesIO(payload)) as image:
