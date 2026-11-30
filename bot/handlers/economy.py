@@ -444,6 +444,16 @@ async def eco_rewards(callback: CallbackQuery, _: callable, **kwargs):
     await callback.answer()
 
 
+@router.message(Command("shop"))
+async def open_shop_command(message: Message, _: callable, **kwargs):
+    """Open the same cosmetic shop shown by the Economy menu."""
+    await message.answer(
+        _('btn_shop'),
+        parse_mode='HTML',
+        reply_markup=shop_categories_kb(_),
+    )
+
+
 @router.callback_query(F.data == "eco:shop")
 async def eco_shop(callback: CallbackQuery, _: callable, **kwargs):
     text = _('btn_shop')
