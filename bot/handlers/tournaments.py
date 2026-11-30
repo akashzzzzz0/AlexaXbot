@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from bot.keyboards.main_menu import nav_kb
-from bot.utils.helpers import format_number, safe_username
+from bot.utils.helpers import format_number, format_money, safe_username
 import structlog
 
 logger = structlog.get_logger()
@@ -53,7 +53,7 @@ async def active_tournaments(callback: CallbackQuery, _: callable, db_session: A
                     icon = "🟢" if t.status == "open" else "🔵"
                     text += (
                         f"{icon} <b>{t.name}</b>\n"
-                        f"  {_('tournament_prize')}: £{format_number(t.prize_pool or 0)}\n"
+                        f"  {_('tournament_prize')}: {format_money(t.prize_pool or 0)}\n"
                         f"  {count}/{t.max_players} {_('participants_unit')}\n\n"
                     )
         except Exception as e:
