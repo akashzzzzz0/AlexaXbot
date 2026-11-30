@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
 from bot.database.models import GroupMember, User, Economy, Wallet, DuelStats, Reputation, ActionLog, Group
 from bot.services.user_service import get_top_users_by_level, get_top_users_by_coins, get_top_reputation
-from bot.utils.helpers import format_number, safe_username, progress_bar
+from bot.utils.helpers import format_number, format_gbp, safe_username, progress_bar
 import structlog
 from datetime import datetime, timezone, timedelta
 
@@ -38,7 +38,7 @@ async def lb_richest(callback: CallbackQuery, _: callable, db_session: AsyncSess
     for i, (user, wallet) in enumerate(top, 1):
         total = (wallet.balance or 0) + (wallet.bank_balance or 0)
         medal = medals[i-1] if i <= 3 else f"{i}."
-        lines_out.append(f'{medal} {safe_username(user)} — £{format_number(total)}')
+        lines_out.append(f'{medal} {safe_username(user)} — {format_gbp(total)}')
     text = _("lb_richest_title") + "\n\n" + ("\n".join(lines_out) if lines_out else _("no_data"))
     await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer()
@@ -125,8 +125,8 @@ async def my_stats(callback: CallbackQuery, _: callable, db_session: AsyncSessio
     name = db_user.first_name or safe_username(db_user)
     text = _("my_stats_text").format(
         name=name, level=level, xp=format_number(xp), xp_needed=format_number(xp_needed),
-        bar=bar, total_xp=format_number(total_xp), balance=format_number(balance),
-        bank=format_number(bank), pos_rep=pos_rep, neg_rep=neg_rep, wins=wins, losses=losses, winrate=wr,
+        bar=bar, total_xp=format_number(total_xp), balance=format_gbp(balance),
+        bank=format_gbp(bank), pos_rep=pos_rep, neg_rep=neg_rep, wins=wins, losses=losses, winrate=wr,
     )
     await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer()
