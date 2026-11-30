@@ -1,4 +1,4 @@
-"""ALEXA legacy coin-game commands; all actions affect virtual bot coins only."""
+"""ALEXA legacy £-game commands; all actions affect virtual bot £ only."""
 import random
 from datetime import datetime, timedelta, timezone
 from html import escape
@@ -52,7 +52,7 @@ async def target_from_reply(message: Message, session: AsyncSession):
         )
         # A newly discovered reply target receives the one-time starter wallet.
         await _insert_or_get(
-            session, Wallet(user_id=tg.id, balance=200, bank_balance=0),
+            session, Wallet(user_id=tg.id, balance=100, bank_balance=0, total_earned=100),
             Wallet, Wallet.user_id == tg.id,
         )
     return row
@@ -253,7 +253,7 @@ async def rank(message: Message, db_session: AsyncSession, db_user, **kwargs):
     eco = await get_or_create_economy(db_session, db_user.id)
     wallet = await get_or_create_wallet(db_session, db_user.id)
     gp = await profile(db_session, db_user.id)
-    await message.reply(f"🏅 <b>Your Rank</b>\nLevel: {eco.level or 1}\nXP: {eco.total_xp or 0}\nCoins: {wallet.balance or 0}\nVirtual kills: {gp.kills or 0}\nSuccessful robs: {gp.successful_robs or 0}\nDefeats: {gp.deaths or 0}", parse_mode="HTML")
+    await message.reply(f"🏅 <b>Your Rank</b>\nLevel: {eco.level or 1}\nXP: {eco.total_xp or 0}\n£: {wallet.balance or 0}\nVirtual kills: {gp.kills or 0}\nSuccessful robs: {gp.successful_robs or 0}\nDefeats: {gp.deaths or 0}", parse_mode="HTML")
 
 @router.message(Command("leaders"))
 async def leaders(message: Message, db_session: AsyncSession, **kwargs):
