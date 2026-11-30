@@ -2464,6 +2464,36 @@ SHOP_CATALOG = [
     ("stardust", "Stardust", "effects", 2600, "A drifting star-particle effect", "🌟"),
     ("star_badge", "Star Badge", "badges", 500, "A shining profile badge", "⭐"),
     ("veteran_title", "Veteran Title", "titles", 1000, "A title displayed on your player card", "🎖️"),
+    ("arctic_fox", "Arctic Fox", "pets", 2400, "A quiet arctic fox companion with alert ear and tail movements", "🦊"),
+    ("royal_panda", "Royal Panda", "pets", 2600, "A playful panda companion with a gentle rocking idle", "🐼"),
+    ("snow_leopard", "Snow Leopard", "pets", 4600, "A rare snow leopard with a calm prowling idle", "🐆"),
+    ("husky_guardian", "Husky Guardian", "pets", 3400, "An alert husky companion with a lively tail animation", "🐺"),
+    ("red_panda", "Red Panda", "pets", 2900, "A curious red panda with a climbing-inspired idle", "🐾"),
+    ("moon_owl", "Moon Owl", "pets", 3100, "A moonlit owl with slow wing and head movements", "🦉"),
+    ("crystal_dragon", "Crystal Dragon", "pets", 6500, "A fantasy dragon with a slow wingbeat and glowing aura", "🐉"),
+    ("royal_rabbit", "Royal Rabbit", "pets", 1600, "A small rabbit with gentle hops and ear movements", "🐇"),
+    ("shadow_assassin", "Shadow Assassin", "avatars", 4200, "A dark masked hero avatar with a stealth theme", "🥷"),
+    ("celestial_queen", "Celestial Queen", "avatars", 4800, "A celestial royal avatar with a star crown", "👸"),
+    ("storm_knight", "Storm Knight", "avatars", 4400, "A storm-forged knight avatar with electric accents", "⚔️"),
+    ("arcane_mage", "Arcane Mage", "avatars", 3900, "An arcane mage avatar surrounded by mystical light", "🧙"),
+    ("diamond_frame", "Diamond Frame", "frames", 5200, "A premium diamond-cut profile frame", "💎"),
+    ("crimson_frame", "Crimson Frame", "frames", 3300, "A deep crimson profile frame with glowing edges", "🔴"),
+    ("aurora_frame", "Aurora Frame", "frames", 3900, "A shifting aurora-inspired profile frame", "🌈"),
+    ("obsidian_frame", "Obsidian Frame", "frames", 5800, "A rare dark obsidian frame with polished highlights", "🖤"),
+    ("aurora_sky", "Aurora Sky", "backgrounds", 3200, "A vivid northern-lights profile landscape", "🌌"),
+    ("dragon_keep", "Dragon Keep", "backgrounds", 4500, "A dramatic fantasy castle profile scene", "🏯"),
+    ("moonlit_garden", "Moonlit Garden", "backgrounds", 2700, "A peaceful garden under a glowing moon", "🌙"),
+    ("crystal_cavern", "Crystal Cavern", "backgrounds", 3600, "A luminous crystal cavern profile scene", "🔮"),
+    ("ember_trail", "Ember Trail", "effects", 3400, "A warm ember trail around your profile card", "🔥"),
+    ("frost_mist", "Frost Mist", "effects", 2900, "A cool drifting frost mist effect", "❄️"),
+    ("royal_radiance", "Royal Radiance", "effects", 4200, "A radiant gold shimmer for your profile", "✨"),
+    ("void_particles", "Void Particles", "effects", 3800, "A subtle cosmic particle effect", "🌑"),
+    ("diamond_badge", "Diamond Badge", "badges", 1800, "A rare diamond badge for your player card", "💎"),
+    ("champion_badge", "Champion Badge", "badges", 2200, "A champion emblem for your player card", "🏆"),
+    ("legend_badge", "Legend Badge", "badges", 3000, "A legendary badge for your player card", "👑"),
+    ("elite_title", "Elite Title", "titles", 1800, "An Elite title displayed on your player card", "⚜️"),
+    ("royalty_title", "Royalty Title", "titles", 2500, "A Royalty title displayed on your player card", "👑"),
+    ("legend_title", "Legend Title", "titles", 3500, "A Legend title displayed on your player card", "🏆"),
 ]
 
 
@@ -2587,6 +2617,29 @@ async def shop_equip_handler(request):
         return web.json_response({"success": True, "equippedItemId": item.id}, headers={"Cache-Control": "no-store"})
 
 
+async def shop_unequip_handler(request):
+    telegram_user_id = _shop_user_id(request)
+    if not telegram_user_id:
+        return _shop_auth_error()
+    from bot.database.connection import async_session_maker
+    from bot.database.models import ShopItem, UserShopItem, User
+    try:
+        item_id = int((await request.json()).get("itemId", 0))
+    except (ValueError, TypeError):
+        return web.json_response({"error": "Invalid item."}, status=400)
+    async with async_session_maker() as session:
+        user = await session.scalar(select(User).where(or_(User.telegram_id == telegram_user_id, User.id == telegram_user_id)))
+        item = await session.get(ShopItem, item_id)
+        owned = await session.scalar(select(UserShopItem).where(
+            UserShopItem.user_id == (user.id if user else -1), UserShopItem.item_id == item_id
+        ))
+        if not user or not item or not owned:
+            return web.json_response({"error": "You do not own this item."}, status=403)
+        owned.is_equipped = False
+        await session.commit()
+        return web.json_response({"success": True, "unequippedItemId": item.id}, headers={"Cache-Control": "no-store"})
+
+
 
 def setup_admin_routes(app):
     # Cosmetic Shop Mini App is independent of the retired Owner Mini App.
@@ -2594,6 +2647,7 @@ def setup_admin_routes(app):
     app.router.add_get("/shop/api/catalog", shop_catalog_handler)
     app.router.add_post("/shop/api/purchase", shop_purchase_handler)
     app.router.add_post("/shop/api/equip", shop_equip_handler)
+    app.router.add_post("/shop/api/unequip", shop_unequip_handler)
     # Owner Mini App UI is retired; native Telegram /owner is the sole control panel.
     # Reuse existing admin handlers behind Telegram owner-session verification.
     app.router.add_get("/admin/stats", stats_handler)

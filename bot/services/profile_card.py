@@ -58,6 +58,10 @@ def _render_cosmetic_avatar(code: str, size: int = 214) -> Image.Image:
         "astral_avatar": ((56, 48, 112), (174, 151, 255), (238, 224, 255)),
         "cyber_avatar": ((18, 66, 91), (62, 220, 245), (220, 250, 255)),
         "royal_avatar": ((92, 61, 24), (235, 190, 86), (255, 238, 184)),
+        "shadow_assassin": ((30, 28, 48), (132, 112, 190), (222, 216, 240)),
+        "celestial_queen": ((72, 48, 105), (239, 190, 255), (255, 230, 242)),
+        "storm_knight": ((25, 50, 76), (94, 190, 255), (215, 239, 255)),
+        "arcane_mage": ((58, 38, 91), (184, 132, 255), (242, 222, 255)),
     }
     bg, accent, skin = palette.get(code, ((42, 49, 67), (215, 174, 92), (224, 194, 158)))
     draw.ellipse((4, 4, size-4, size-4), fill=bg, outline=accent, width=8)
@@ -138,6 +142,12 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
             accent = (75, 190, 135)
         elif "crimson" in background_code or "red" in background_code:
             accent = (220, 85, 85)
+        elif "aurora" in background_code:
+            accent = (80, 205, 190)
+        elif "dragon" in background_code or "crystal" in background_code:
+            accent = (115, 160, 235)
+        elif "moonlit" in background_code:
+            accent = (150, 165, 230)
         draw.rounded_rectangle((18, 18, WIDTH-18, HEIGHT-18), radius=34,
                                outline=(*accent, 225), width=4)
         draw.rounded_rectangle((34, 34, WIDTH-34, HEIGHT-34), radius=27,
@@ -162,8 +172,14 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
             frame_color = (190, 205, 220)
         elif "purple" in frame_code:
             frame_color = (185, 130, 245)
-        elif "blue" in frame_code or "neon" in frame_code:
+        elif "blue" in frame_code or "neon" in frame_code or "diamond" in frame_code:
             frame_color = (85, 185, 255)
+        elif "crimson" in frame_code:
+            frame_color = (220, 85, 105)
+        elif "aurora" in frame_code:
+            frame_color = (90, 210, 180)
+        elif "obsidian" in frame_code:
+            frame_color = (155, 160, 185)
         draw.ellipse((cx-112, cy-112, cx+112, cy+112),
                      outline=(*frame_color, 255), width=7 if frame_item else 5)
         if avatar_item:
@@ -174,12 +190,69 @@ def render_animated_profile_card(*, name: str, tier: str, balance: str,
         if pet_item:
             draw.rounded_rectangle((45, 385, 275, 440), radius=18,
                                    fill=(24, 30, 43, 235), outline=(*accent, 210), width=2)
-            # Small illustrated companion face, independent of font emoji support.
-            draw.polygon([(57, 404), (59, 391), (72, 400)], fill=(*accent, 255))
-            draw.polygon([(77, 400), (90, 391), (91, 405)], fill=(*accent, 255))
-            draw.ellipse((58, 398, 90, 427), fill=(*accent, 255))
-            draw.ellipse((67, 408, 70, 412), fill=(18, 22, 30, 255))
-            draw.ellipse((79, 408, 82, 412), fill=(18, 22, 30, 255))
+            # Species-specific companion emblem; independent of font emoji support.
+            pet_code = str((pet_item or {}).get("code", "")).lower()
+            bob = int(2 * math.sin(phase * 2))
+            px, py = 74, 412 + bob
+            fur = (225, 164, 75, 255)
+            if "cat" in pet_code:
+                fur = (218, 222, 232, 255)
+                draw.polygon([(px-16,py-5),(px-14,py-24),(px-1,py-13)], fill=fur)
+                draw.polygon([(px+1,py-13),(px+15,py-25),(px+16,py-4)], fill=fur)
+                draw.ellipse((px-17,py-15,px+17,py+16), fill=fur)
+                draw.ellipse((px-8,py-4,px-5,py-1), fill=(20,25,34,255))
+                draw.ellipse((px+5,py-4,px+8,py-1), fill=(20,25,34,255))
+            elif "lion" in pet_code:
+                draw.ellipse((px-20,py-23,px+20,py+19), fill=(171,103,37,255))
+                draw.ellipse((px-13,py-16,px+13,py+13), fill=(235,183,104,255))
+                draw.ellipse((px-7,py-5,px-4,py-2), fill=(30,24,20,255))
+                draw.ellipse((px+4,py-5,px+7,py-2), fill=(30,24,20,255))
+            elif "tiger" in pet_code or "leopard" in pet_code:
+                fur = (221,151,61,255)
+                draw.ellipse((px-17,py-18,px+17,py+17), fill=fur)
+                for stripe_x in (px-10,px,px+10):
+                    draw.line((stripe_x-3,py-14,stripe_x+2,py-4), fill=(48,35,27,255), width=3)
+                draw.ellipse((px-7,py-3,px-4,py), fill=(25,22,20,255))
+                draw.ellipse((px+4,py-3,px+7,py), fill=(25,22,20,255))
+            elif "owl" in pet_code:
+                draw.ellipse((px-18,py-19,px+18,py+17), fill=(135,104,77,255))
+                draw.ellipse((px-13,py-9,px-1,py+4), fill=(245,231,194,255))
+                draw.ellipse((px+1,py-9,px+13,py+4), fill=(245,231,194,255))
+                draw.ellipse((px-8,py-5,px-4,py-1), fill=(20,22,28,255))
+                draw.ellipse((px+4,py-5,px+8,py-1), fill=(20,22,28,255))
+                draw.polygon([(px-3,py+3),(px+3,py+3),(px,py+9)], fill=(229,164,58,255))
+            elif "dragon" in pet_code:
+                fur = (93,157,150,255)
+                draw.polygon([(px-13,py-8),(px-20,py-25),(px-3,py-15)], fill=fur)
+                draw.polygon([(px+4,py-15),(px+20,py-25),(px+13,py-7)], fill=fur)
+                draw.ellipse((px-16,py-17,px+16,py+17), fill=fur)
+                draw.polygon([(px-3,py+3),(px+3,py+3),(px,py+9)], fill=(238,180,90,255))
+            elif "rabbit" in pet_code:
+                fur = (229,222,215,255)
+                draw.ellipse((px-13,py-31,px-2,py+1), fill=fur)
+                draw.ellipse((px+2,py-31,px+13,py+1), fill=fur)
+                draw.ellipse((px-16,py-13,px+16,py+18), fill=fur)
+                draw.ellipse((px-7,py-2,px-4,py+1), fill=(30,24,24,255))
+                draw.ellipse((px+4,py-2,px+7,py+1), fill=(30,24,24,255))
+            elif "panda" in pet_code:
+                fur = (238,238,232,255)
+                draw.ellipse((px-17,py-18,px+17,py+17), fill=fur)
+                draw.ellipse((px-16,py-19,px-6,py-9), fill=(35,35,39,255))
+                draw.ellipse((px+6,py-19,px+16,py-9), fill=(35,35,39,255))
+                draw.ellipse((px-10,py-6,px-2,py+3), fill=(35,35,39,255))
+                draw.ellipse((px+2,py-6,px+10,py+3), fill=(35,35,39,255))
+            elif "fox" in pet_code:
+                fur = (220,126,56,255)
+                draw.polygon([(px-17,py-2),(px-16,py-24),(px-2,py-12)], fill=fur)
+                draw.polygon([(px+2,py-12),(px+16,py-24),(px+17,py-2)], fill=fur)
+                draw.ellipse((px-16,py-14,px+16,py+17), fill=fur)
+                draw.polygon([(px-8,py+5),(px+8,py+5),(px,py+14)], fill=(247,226,194,255))
+            else:
+                fur = (143,157,177,255) if "wolf" in pet_code or "husky" in pet_code else (*accent,255)
+                draw.polygon([(px-17,py-5),(px-14,py-25),(px-1,py-13)], fill=fur)
+                draw.polygon([(px+1,py-13),(px+14,py-25),(px+17,py-5)], fill=fur)
+                draw.ellipse((px-17,py-17,px+17,py+17), fill=fur)
+                draw.polygon([(px-8,py+3),(px+8,py+3),(px,py+13)], fill=(238,225,207,255))
             draw.text((103, 401), f"PET: {safe_item_name(pet_item, 'Pet')}",
                       font=small_font, fill=(250, 242, 225, 255))
         if badge_item:
