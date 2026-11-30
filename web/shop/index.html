@@ -37,6 +37,24 @@ button{font:inherit;cursor:pointer;border:0}.primary{width:100%;padding:14px;bor
 footer{position:fixed;bottom:0;left:0;right:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:#0b1120ed;border-top:1px solid #ffffff12;text-align:center;color:#7f8ba1;font-size:10px}
 @media(min-width:600px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.stage{height:260px}.pet{font-size:140px}}
 .pet-art{transform-origin:50% 78%}.pet-art .body{transform-box:fill-box;transform-origin:50% 85%;animation:bodyBreath 3.1s ease-in-out infinite}.pet-art .head{transform-box:fill-box;transform-origin:50% 88%;animation:headScan 4.2s ease-in-out infinite}.pet-art .tail{transform-box:fill-box;transform-origin:8% 50%;animation:tailSwish 1.7s ease-in-out infinite}.pet-art .leg{transform-box:fill-box;transform-origin:50% 0%;animation:legStep 1.8s ease-in-out infinite}.pet-art .ear{transform-box:fill-box;transform-origin:50% 100%;animation:earFlick 3s ease-in-out infinite}.pet-art.lion .jaw{transform-box:fill-box;transform-origin:50% 0%;animation:lionRoar 5s ease-in-out infinite}.pet-art.lion .mane{animation:manePulse 3s ease-in-out infinite}.pet-art.cat .body,.pet-art.red-panda .body{animation:catPounce 3.7s ease-in-out infinite}.pet-art.tiger .body,.pet-art.wolf .body,.pet-art.fox .body,.pet-art.leopard .body{animation:stalkBody 2.5s ease-in-out infinite}.pet-art.owl .head{animation:owlLook 3.5s ease-in-out infinite}.pet-art.owl .wing,.pet-art.dragon .wing,.pet-art.phoenix .wing{transform-box:fill-box;transform-origin:50% 15%;animation:dragonWing 2s ease-in-out infinite}.pet-art.dragon .tail{animation:dragonTail 2.1s ease-in-out infinite}.pet-art.rabbit .body{animation:bunnyBounce 2s ease-in-out infinite}.pet-art.rabbit .ear{animation:bunnyEar 2s ease-in-out infinite}.pet-art.panda .head{animation:pandaLook 3.5s ease-in-out infinite}@keyframes bodyBreath{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.035)}}@keyframes headScan{0%,35%,100%{transform:rotate(0)}45%{transform:rotate(5deg)}60%{transform:rotate(-3deg)}}@keyframes legStep{0%,100%{transform:rotate(5deg)}50%{transform:rotate(-6deg)}}
+
+/* Premium volumetric companion finish: layered light, depth and perspective motion */
+.stage{perspective:900px}
+.stage .pet{transform-style:preserve-3d}
+.art{perspective:700px}
+.art .emoji{transform-style:preserve-3d}
+.pet-art{overflow:visible;transform-style:preserve-3d;filter:drop-shadow(0 17px 9px #0009) drop-shadow(0 2px 1px #ffffff20);animation:petVolumeTurn 7s ease-in-out infinite}
+.pet-art .body{filter:drop-shadow(0 5px 3px #0008) drop-shadow(-2px -2px 2px #fff2)}
+.pet-art .head{filter:drop-shadow(0 4px 3px #0008) drop-shadow(1px -2px 2px #fff3)}
+.pet-art .tail,.pet-art .wing{filter:drop-shadow(0 3px 2px #0008)}
+.pet-art .eyes{filter:drop-shadow(0 0 3px #fff8)}
+.pet-art .face{filter:drop-shadow(0 2px 2px #0006)}
+.pet-art .markings{filter:drop-shadow(0 1px 1px #0008)}
+@keyframes petVolumeTurn{0%,100%{transform:perspective(900px) rotateY(-4deg) rotateX(1deg) translateZ(0)}50%{transform:perspective(900px) rotateY(4deg) rotateX(-1deg) translateZ(8px)}}
+.item .pet-art{animation-duration:8s}
+.pet-art.lion{filter:drop-shadow(0 17px 9px #0009) drop-shadow(0 0 9px #d58b3b44)}
+.pet-art.dragon,.pet-art.phoenix{filter:drop-shadow(0 17px 9px #0009) drop-shadow(0 0 12px #e7a45b55)}
+@media(prefers-reduced-motion:reduce){.pet-art{animation:none!important}}
 </style></head>
 <body>
 <header><div class="top"><div><div class="brand">✦ ALEXA COSMETICS</div><div style="font-size:10px;color:#8794aa;margin-top:3px">Build your legendary profile</div></div><div class="wallet" id="wallet">£—</div></div></header>
