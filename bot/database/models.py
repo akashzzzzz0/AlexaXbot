@@ -1217,11 +1217,11 @@ class IntroProfile(Base):
 class ProtectionReminder(Base):
     """Persistent DM reminders for a player's 24-hour coin-game protection."""
     __tablename__ = "protection_reminders"
-    __table_args__ = (UniqueConstraint("user_id", "protection_until", "hours_before", name="uq_protection_reminder_window"),)
+    __table_args__ = (UniqueConstraint("user_id", "protection_until", "minutes_before", name="uq_protection_reminder_window"),)
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     protection_until = Column(DateTime(timezone=True), nullable=False, index=True)
-    hours_before = Column(Integer, nullable=False)
+    minutes_before = Column(Integer, nullable=False)
     remind_at = Column(DateTime(timezone=True), nullable=False, index=True)
     sent_at = Column(DateTime(timezone=True), nullable=True)
