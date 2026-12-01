@@ -1835,6 +1835,19 @@ def _choose_context_reply(choices, history=None) -> str:
     return choices[0]
 
 
+def _choose_context_reply(choices, history=None) -> str:
+    """Choose a context-specific line not used in the latest assistant turns."""
+    recent = {
+        _normalized_reply_text(str(body))
+        for role, body in list(history or [])[-8:]
+        if role == "model"
+    }
+    for choice in choices:
+        if _normalized_reply_text(choice) not in recent:
+            return choice
+    return choices[0]
+
+
 def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     """Answer exact facts and repair clear references to Alexa's immediately previous wording."""
     value = re.sub(r"\s+", " ", (user_text or "").casefold()).strip()
@@ -1871,9 +1884,11 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
         previous_reply,
         re.IGNORECASE,
     ):
-        if re.search(r"\b(?:dekha|dekh)\b", previous_user, re.IGNORECASE):
-            return "Tumne poocha tha main kya kar rahi hoon—wahi tumhara sawaal dekha tha. Ab seedha jawab mil gaya? 😄"
-        return "Tumne abhi poocha tha main kya kar rahi hoon—wahi message dekha tha. 😄"
+        return _choose_context_reply((
+            "Tumne poocha tha main kya kar rahi hoon—wahi tumhara sawaal dekha tha. 😄",
+            "Message mein tumhara yahi sawaal tha ke main kya kar rahi hoon. 😄",
+            "Bas tumhara sawaal dekha tha; koi aur secret message nahi tha 😂",
+        ), recent)
     if re.search(r"\b(?:bakchodi|bakwas|faltu|same\s+baat|baar\s+baar|bar\s+bar)\b", value):
         return "Achha, meri galti—repeat nahi karti. Tumse seedhi baat kar rahi hoon."
 
