@@ -388,6 +388,8 @@ async def main() -> None:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = Dispatcher(storage=storage)
+    from bot.services.protection_reminders import protection_reminder_loop
+    asyncio.create_task(protection_reminder_loop(bot), name="coin-game-protection-reminders")
     dp.include_router(get_main_router())
     # DatabaseMiddleware already captures private and group inbox messages in
     # the same transaction as user/group activity. Do not register the legacy
