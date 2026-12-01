@@ -1822,6 +1822,19 @@ def _reply_repeats_recent_answer(answer: str, history=None) -> bool:
     return False
 
 
+def _choose_context_reply(choices, history=None) -> str:
+    """Choose a context-specific line not used in the latest assistant turns."""
+    recent = {
+        _normalized_reply_text(str(body))
+        for role, body in list(history or [])[-8:]
+        if role == "model"
+    }
+    for choice in choices:
+        if _normalized_reply_text(choice) not in recent:
+            return choice
+    return choices[0]
+
+
 def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     """Answer exact facts and repair clear references to Alexa's immediately previous wording."""
     value = re.sub(r"\s+", " ", (user_text or "").casefold()).strip()
@@ -1842,7 +1855,11 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
         value,
     ))
     if doing_question:
-        return "Bas yahin chat mein hoon, tumse baat kar rahi hoon."
+        return _choose_context_reply((
+            "Bas yahin chat mein hoon, tumse baat kar rahi hoon.",
+            "Abhi tumhare message ka jawab de rahi hoon—aur kya! 😄",
+            "Koi khaas kaam nahi, yahin tumse guftagu kar rahi hoon.",
+        ), recent)
     message_follow_up = bool(re.search(
         r"\b(?:kya|kia)\s+(?:dekha|dekh[a]?|read)\b.*\b(?:message|msg)\b|"
         r"\b(?:message|msg)\s+mein\s+kya\s+dekha\b|"
