@@ -1797,7 +1797,7 @@ def _time_target_in_text(text: str):
 
 def _normalized_reply_text(value: str) -> str:
     """Normalize a reply for conservative duplicate detection."""
-    return re.sub(r"[^\\w]+", " ", (value or "").casefold()).strip()
+    return re.sub(r"[^\w]+", " ", (value or "").casefold()).strip()
 
 
 def _reply_repeats_recent_answer(answer: str, history=None) -> bool:
