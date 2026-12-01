@@ -216,7 +216,7 @@ async def protect(message: Message, _: callable, db_session: AsyncSession, db_us
         if remaining:
             await message.reply(
                 "🛡 <b>You are already protected!</b>\n"
-                f"Remaining protection: <b>{format_duration(remaining)}</b>.\n"
+                f"Remaining protection: <b>{remaining // 3600} hours {(remaining % 3600) // 60} minutes {remaining % 60} seconds</b>.\n"
                 "You can protect yourself again after this time.",
                 parse_mode="HTML",
             )
@@ -246,7 +246,7 @@ async def protect(message: Message, _: callable, db_session: AsyncSession, db_us
         db_session.add(ProtectionReminder(
             user_id=db_user.id,
             protection_until=expires_at,
-            hours_before=minutes_before,
+            minutes_before=minutes_before,
             remind_at=expires_at - timedelta(minutes=minutes_before),
         ))
 
