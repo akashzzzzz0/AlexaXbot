@@ -2,7 +2,11 @@ import unittest
 
 from aiogram.enums import ChatType
 
-from bot.handlers.ai_chat import _local_chat_fallback, _should_use_local_reply_fallback
+from bot.handlers.ai_chat import (
+    _local_chat_fallback,
+    _provider_outage_fallback,
+    _should_use_local_reply_fallback,
+)
 
 
 class AlexaLocalChatFallbackTests(unittest.TestCase):
@@ -52,6 +56,20 @@ class AlexaOutageFallbackRoutingTests(unittest.TestCase):
     def test_unsolicited_group_message_stays_quiet(self):
         self.assertFalse(_should_use_local_reply_fallback(ChatType.GROUP, False))
         self.assertFalse(_should_use_local_reply_fallback(ChatType.SUPERGROUP, False))
+
+    def test_provider_outage_has_short_fallback_for_private_chat(self):
+        reply = _provider_outage_fallback(ChatType.PRIVATE, False, "Abe kya?", [])
+        self.assertIn("thori der baad", reply.casefold())
+
+    def test_direct_group_call_gets_outage_fallback(self):
+        reply = _provider_outage_fallback(ChatType.SUPERGROUP, True, "Alexa help", [])
+        self.assertTrue(reply)
+
+    def test_unsolicited_group_message_does_not_get_outage_fallback(self):
+        self.assertEqual(
+            _provider_outage_fallback(ChatType.SUPERGROUP, False, "Hello", []),
+            "",
+        )
 
 
 if __name__ == "__main__":
