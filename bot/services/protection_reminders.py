@@ -27,7 +27,7 @@ async def protection_reminder_loop(bot) -> None:
                 notices = []
                 for reminder in due:
                     reminder.sent_at = now
-                    notices.append((reminder.user_id, reminder.hours_before))
+                    notices.append((reminder.user_id, reminder.minutes_before))
                 if notices:
                     await session.commit()
             for user_id, minutes_before in notices:
