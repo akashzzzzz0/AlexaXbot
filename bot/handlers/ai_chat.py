@@ -1121,14 +1121,12 @@ def _is_repeated_sender_burst(message: Message, now: float | None = None) -> boo
 
 
 def _should_smart_reply(message: Message, text: str, *, history=None, allow_active_group: bool = True) -> bool:
-    """Apply the same 70/30 selection and cooldowns to all untagged group chat."""
+    """Always admit greetings; selectively pace other untagged group chat."""
     if not _looks_like_smart_reply_candidate(text, history):
         return False
     if _message_mentions_another_member(message, text):
         return False
-    # In a live member-to-member exchange, avoid jumping into ordinary
-    # statements. Allow a rare reply only to a clear group-wide question so
-    # Alexa can still contribute occasionally without dominating the chat.
+    # Greetings are eligible even in active member-to-member exchanges.
     is_greeting = bool(_GREETING_RE.fullmatch((text or "").strip()))
     active_group = _group_conversation_is_active(message.chat.id)
     # Greetings are direct social openings: do not suppress them because the
