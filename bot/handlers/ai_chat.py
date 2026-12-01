@@ -1683,6 +1683,16 @@ def _should_use_local_reply_fallback(chat_type, directly_addressed: bool) -> boo
     )
 
 
+def _provider_outage_fallback(chat_type, directly_addressed: bool, user_text: str, history=None) -> str:
+    """Give a brief honest outage reply only in private chats or on direct group calls."""
+    if not _should_use_local_reply_fallback(chat_type, directly_addressed):
+        return ""
+    local_reply = _local_chat_fallback(user_text, history)
+    if local_reply:
+        return local_reply
+    return "Abhi jawab nahi de paa rahi; thori der baad phir pooch lena."
+
+
 def _local_chat_fallback(user_text: str, history=None) -> str:
     """Use recent turns to avoid repetitive or pushy replies when providers are down."""
     value = re.sub(r"[.!?,\s]+", " ", (user_text or "").casefold()).strip()
@@ -1987,7 +1997,12 @@ async def _process_alexa_ai_chat(message: Message) -> None:
             "Alexa is staying silent; all configured AI providers are unavailable for chat_id=%s: %s",
             message.chat.id, str(exc)[:500],
         )
-        answer = ""
+        answer = _provider_outage_fallback(
+            message.chat.type,
+            directly_addressed,
+            original_text or text,
+            history,
+        )
     except (httpx.HTTPError, ValueError, TypeError, RuntimeError) as exc:
         logger.warning(
             "Alexa AI reply failed for chat_id=%s: %s (%s)",
@@ -2001,9 +2016,8 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         )
         answer = ""
 
-    # If both provider groups are unavailable, stay silent. Do not fabricate
-    # a local/canned reply that hides a complete provider outage.
-    # Keep genuinely unhandled unsolicited group messages quiet to avoid spam.
+    # Provider outages use a brief transparent fallback only for private chats
+    # and direct group calls; unsolicited group messages remain quiet.
     if not answer:
         logger.warning(
             "Alexa AI providers returned no usable reply",
