@@ -10,7 +10,7 @@ from sqlalchemy import select, desc, func, update, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot.config import settings
-from bot.database.models import User, Wallet, Transaction, Economy, GameProfile, UserShopItem, ShopItem, EliteProfile
+from bot.database.models import User, Wallet, Transaction, Economy, GameProfile, UserShopItem, ShopItem, EliteProfile, ProtectionReminder
 from bot.services.user_service import get_or_create_wallet, get_or_create_economy, add_xp
 from bot.services.economy_service import add_coins, deduct_coins
 from bot.utils.helpers import parse_duration, format_number, format_money, format_duration, calculate_level, xp_for_level
@@ -165,8 +165,9 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
 async def protect(message: Message, _: callable, db_session: AsyncSession, db_user, **kwargs):
     # Coin-game protection is fixed to 24 hours. Never charge a player who
     # already has an active protection period.
-    if len((message.text or "").split()) > 1:
-        await message.reply("Usage: /protect")
+    parts = (message.text or "").split()
+    if len(parts) > 2 or (len(parts) == 2 and parts[1].lower() not in {"1d", "24h", "24hours"}):
+        await message.reply("Usage: /protect or /protect 1d")
         return
 
     row = await profile(db_session, db_user.id)
@@ -179,7 +180,7 @@ async def protect(message: Message, _: callable, db_session: AsyncSession, db_us
             remaining = max(1, int((current_until - now).total_seconds() + 0.999))
             await message.reply(
                 "🛡 <b>You are already protected!</b>\n"
-                f"Remaining protection: <b>{format_duration(remaining)}</b>.\n"
+                f"Remaining protection: <b>{remaining // 3600} hours {(remaining % 3600) // 60} minutes {remaining % 60} seconds</b>.\n"
                 f"You can protect yourself again after this time.",
                 parse_mode="HTML",
             )
@@ -240,6 +241,14 @@ async def protect(message: Message, _: callable, db_session: AsyncSession, db_us
             f"Not enough £. Need {format_money(cost)}; your balance is {format_money(balance)}."
         )
         return
+
+    for minutes_before in (360, 120, 30):
+        db_session.add(ProtectionReminder(
+            user_id=db_user.id,
+            protection_until=expires_at,
+            hours_before=minutes_before,
+            remind_at=expires_at - timedelta(minutes=minutes_before),
+        ))
 
     await message.reply(
         f'<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> '
