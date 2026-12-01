@@ -1348,6 +1348,22 @@ async def _ask_ai_with_typing(
         user_text, history, smart_mode=smart_mode, gender_style=gender_style,
         conversation_id=f"{message.chat.id}:{message.from_user.id if message.from_user else 0}",
     )
+    if _reply_repeats_recent_answer(answer, history):
+        repair_prompt = (
+            f"{user_text}\n"
+            "[RESPONSE REPAIR: Your draft repeats a recent Alexa reply. Do not reuse that wording, "
+            "opening, or conversational move. Re-read the newest sender message and the immediately "
+            "preceding turns, answer the exact point with new useful content, and keep it natural. "
+            "If you cannot add anything new, acknowledge the repetition briefly and move forward.]"
+        )
+        repaired = await _ask_ai(
+            repair_prompt, history, smart_mode=smart_mode, gender_style=gender_style,
+            conversation_id=f"{message.chat.id}:{message.from_user.id if message.from_user else 0}:repair",
+        )
+        if repaired and not _reply_repeats_recent_answer(repaired, history):
+            answer = repaired
+        else:
+            answer = "Meri pichhli baat repeat ho gayi thi—ab tumhari nayi baat ka seedha jawab deti hoon."
     owner_id = int(getattr(settings, "effective_owner_id", 0) or 0)
     if owner_id:
         provider_labels = {
@@ -1779,6 +1795,33 @@ def _time_target_in_text(text: str):
     return None
 
 
+def _normalized_reply_text(value: str) -> str:
+    """Normalize a reply for conservative duplicate detection."""
+    return re.sub(r"[^\\w]+", " ", (value or "").casefold()).strip()
+
+
+def _reply_repeats_recent_answer(answer: str, history=None) -> bool:
+    """Catch exact or near-identical recent replies without blocking short acknowledgements."""
+    candidate = _normalized_reply_text(answer)
+    if len(candidate) < 24:
+        return False
+    candidate_words = set(candidate.split())
+    for role, body in list(history or [])[-10:]:
+        if role != "model":
+            continue
+        previous = _normalized_reply_text(str(body))
+        if len(previous) < 24:
+            continue
+        if candidate == previous:
+            return True
+        previous_words = set(previous.split())
+        if len(candidate_words) >= 7 and len(previous_words) >= 7:
+            overlap = len(candidate_words & previous_words) / max(1, len(candidate_words | previous_words))
+            if overlap >= 0.88:
+                return True
+    return False
+
+
 def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     """Answer exact facts and repair clear references to Alexa's immediately previous wording."""
     value = re.sub(r"\s+", " ", (user_text or "").casefold()).strip()
@@ -1791,6 +1834,32 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
         (str(body).strip() for role, body in reversed(recent) if role == "model"),
         "",
     )
+    # Handle common casual small-talk turns deterministically so they cannot
+    # collapse into the same generic "I'm listening / looking at your message" line.
+    doing_question = bool(re.fullmatch(
+        r"(?:tum\s+)?(?:kya|kia)\s+(?:kar|kr)\s+(?:rhi|rahi|rahee|ri)\s+ho(?:\s+tum)?[.!?]*|"
+        r"what\s+(?:are|r)\s+you\s+doing[.!?]*",
+        value,
+    ))
+    if doing_question:
+        return "Bas yahin chat mein hoon, tumse baat kar rahi hoon."
+    message_follow_up = bool(re.search(
+        r"\b(?:kya|kia)\s+(?:dekha|dekh[a]?|read)\b.*\b(?:message|msg)\b|"
+        r"\b(?:message|msg)\s+mein\s+kya\s+dekha\b|"
+        r"\bwhat\s+did\s+you\s+(?:see|read)\s+in\s+(?:my\s+)?message\b",
+        value,
+    ))
+    if message_follow_up and re.search(
+        r"\b(?:message|msg)\s+dekh|tumhari\s+baat\s+sun|tumhara\s+message",
+        previous_reply,
+        re.IGNORECASE,
+    ):
+        if re.search(r"\b(?:dekha|dekh)\b", previous_user, re.IGNORECASE):
+            return "Tumne poocha tha main kya kar rahi hoon—wahi tumhara sawaal dekha tha. Ab seedha jawab mil gaya? 😄"
+        return "Tumne abhi poocha tha main kya kar rahi hoon—wahi message dekha tha. 😄"
+    if re.search(r"\b(?:bakchodi|bakwas|faltu|same\s+baat|baar\s+baar|bar\s+bar)\b", value):
+        return "Achha, meri galti—repeat nahi karti. Tumse seedhi baat kar rahi hoon."
+
     # Alexa cannot literally hear a text chat. Correct the misleading phrase
     # instead of doubling down when the sender asks what she was "listening" to.
     if (
