@@ -1014,12 +1014,35 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     if not providers:
         raise AIProvidersUnavailable("no_chat_providers_configured")
 
-    # Never suppress a configured provider because of a previous failure.
-    # Every incoming message starts from the full configured chain, in order;
-    # failures only affect this request and immediately fall through.
-    ordered_available = providers
+    # Restore persisted quota/billing cooldowns once per process, then skip
+    # unavailable providers while preserving the configured priority order.
+    await _load_persisted_provider_cooldowns()
+    now = time.monotonic()
+    ordered_available = []
+    cooling_down = []
+    for name, provider in providers:
+        retry_at = max(
+            _provider_retry_after.get(name, 0.0),
+            _provider_rate_limited_until.get(name, 0.0),
+        )
+        if retry_at > now:
+            cooling_down.append((name, retry_at - now))
+            continue
+        if name in _provider_retry_after or name in _provider_rate_limited_until:
+            _provider_retry_after.pop(name, None)
+            _provider_rate_limited_until.pop(name, None)
+        ordered_available.append((name, provider))
+
+    if not ordered_available:
+        summary = ", ".join(
+            f"{name} ({max(1, int(seconds))}s)" for name, seconds in cooling_down
+        )
+        raise AIProvidersUnavailable(
+            "all_chat_providers_cooling_down: " + summary[:700]
+        )
 
     loop = asyncio.get_running_loop()
+
     def _attempt_timeout(provider_name):
         if provider_name == "openrouter":
             return 18.0
@@ -1043,13 +1066,41 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
                 timeout=min(_attempt_timeout(name), remaining),
             )
             if isinstance(answer, str) and answer.strip():
+                had_cooldown = (
+                    name in _provider_retry_after
+                    or name in _provider_rate_limited_until
+                )
+                _provider_retry_after.pop(name, None)
+                _provider_rate_limited_until.pop(name, None)
+                if had_cooldown:
+                    await _clear_persisted_provider_cooldown(name)
                 return answer.strip()
             raise RuntimeError("empty_provider_response")
         except Exception as exc:
-            # Do not set per-provider cooldowns or persist failure state.
-            # Even quota-exhausted providers are reconsidered on the next
-            # message, after the remaining providers have been tried now.
-            failures.append(_safe_provider_error(name, exc))
-            print("Alexa chat provider failed:", _safe_provider_error(name, exc))
+            cooldown = min(
+                _PROVIDER_MAX_COOLDOWN,
+                max(1.0, _provider_cooldown_seconds(name, exc)),
+            )
+            retry_at = time.monotonic() + cooldown
+
+            # Groq's daily token quota is shared across keys in the same
+            # account, so rotate none of those keys until the quota resets.
+            if name.startswith("groq_key_") and _is_groq_daily_token_quota_error(exc):
+                affected_names = [f"groq_key_{index}" for index in range(1, len(groq_keys) + 1)]
+            else:
+                affected_names = [name]
+
+            for affected_name in affected_names:
+                _provider_retry_after[affected_name] = retry_at
+                _provider_rate_limited_until[affected_name] = retry_at
+                await _persist_provider_cooldown(affected_name, cooldown)
+
+            safe_error = _safe_provider_error(name, exc)
+            failures.append(safe_error)
+            print(
+                "Alexa chat provider failed:",
+                safe_error,
+                f"(cooldown={int(cooldown)}s)",
+            )
 
     raise AIProvidersUnavailable("all_chat_providers_failed: " + "; ".join(failures)[:900])

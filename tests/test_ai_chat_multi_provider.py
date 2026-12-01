@@ -97,6 +97,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
                          "zai", "openrouter", "huggingface", "sambanova", "together"):
                 mocks[name].reset_mock()
             ai._provider_retry_after["cloudflare"] = 0
+            ai._provider_rate_limited_until["cloudflare"] = 0
             mocks["cloudflare"].side_effect = None
             mocks["cloudflare"].return_value = "Primary recovered"
             third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
@@ -108,7 +109,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
                 item.stop()
 
 
-    async def test_previous_cooldown_state_never_skips_configured_providers(self):
+    async def test_active_cooldowns_skip_unavailable_providers_without_retrying(self):
         mocks = self._mocks()
         patches = self._configure_ten(mocks)
         try:
@@ -118,13 +119,26 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             for name in configured:
                 ai._provider_retry_after[name] = future
 
-            for _ in range(2):
-                with self.assertRaises(ai.AIProvidersUnavailable):
-                    await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
+            with self.assertRaisesRegex(ai.AIProvidersUnavailable, "all_chat_providers_cooling_down"):
+                await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
 
-            for name in ("cloudflare", "gemini", "groq", "openai", "ollama",
-                         "zai", "openrouter", "huggingface", "sambanova", "together"):
-                self.assertEqual(mocks[name].await_count, 2, name)
+            for mock in mocks.values():
+                mock.assert_not_awaited()
+        finally:
+            for item in reversed(patches):
+                item.stop()
+
+    async def test_cooled_primary_is_skipped_and_next_healthy_provider_answers(self):
+        mocks = self._mocks()
+        mocks["gemini"].side_effect = None
+        mocks["gemini"].return_value = "Gemini recovered reply"
+        patches = self._configure_ten(mocks)
+        try:
+            ai._provider_retry_after["cloudflare"] = __import__("time").monotonic() + 3600
+            answer = await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
+            self.assertEqual(answer, "Gemini recovered reply")
+            mocks["cloudflare"].assert_not_awaited()
+            mocks["gemini"].assert_awaited_once()
         finally:
             for item in reversed(patches):
                 item.stop()
