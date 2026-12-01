@@ -6,7 +6,7 @@ from html import escape
 from aiogram import Router
 from aiogram.types import BufferedInputFile, Message
 from aiogram.filters import Command
-from sqlalchemy import select, desc, func
+from sqlalchemy import select, desc, func, update, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot.config import settings
@@ -163,21 +163,89 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
 
 @router.message(Command("protect"))
 async def protect(message: Message, _: callable, db_session: AsyncSession, db_user, **kwargs):
-    parts = (message.text or "").split()
-    duration_seconds = parse_duration(parts[1]) if len(parts) > 1 else 86400
-    if not duration_seconds or duration_seconds <= 0 or duration_seconds > 30 * 86400:
-        await message.reply("Usage: /protect 1d (maximum 30 days).")
+    # Coin-game protection is fixed to 24 hours. Never charge a player who
+    # already has an active protection period.
+    if len((message.text or "").split()) > 1:
+        await message.reply("Usage: /protect")
         return
-    duration = timedelta(seconds=duration_seconds)
-    days = max(1, (duration_seconds + 86399) // 86400)
-    cost = settings.PROTECT_COST_PER_DAY * days
-    ok, balance = await deduct_coins(db_session, db_user.id, cost, "protection", f"Protection for {days} day(s)")
-    if not ok:
-        await message.reply(f"Not enough £. Need {format_money(cost)}; your balance is {format_money(balance)}.")
-        return
+
     row = await profile(db_session, db_user.id)
-    row.protection_until = datetime.now(timezone.utc) + duration
-    await message.reply(f'<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> Protection enabled for {format_duration(duration_seconds)}. Cost: {format_money(cost)} (per started day).', parse_mode="HTML")
+    now = datetime.now(timezone.utc)
+    current_until = row.protection_until
+    if current_until is not None:
+        if current_until.tzinfo is None:
+            current_until = current_until.replace(tzinfo=timezone.utc)
+        if current_until > now:
+            remaining = max(1, int((current_until - now).total_seconds() + 0.999))
+            await message.reply(
+                "🛡 <b>You are already protected!</b>\n"
+                f"Remaining protection: <b>{format_duration(remaining)}</b>.\n"
+                f"You can protect yourself again after this time.",
+                parse_mode="HTML",
+            )
+            return
+
+    duration_seconds = 24 * 60 * 60
+    expires_at = now + timedelta(seconds=duration_seconds)
+    cost = settings.PROTECT_COST_PER_DAY
+    previous_until = row.protection_until
+
+    # Conditional UPDATE is the single-winner guard: two simultaneous /protect
+    # requests cannot both purchase/activate protection.
+    claim = await db_session.execute(
+        update(GameProfile)
+        .where(
+            GameProfile.user_id == db_user.id,
+            or_(
+                GameProfile.protection_until.is_(None),
+                GameProfile.protection_until <= now,
+            ),
+        )
+        .values(protection_until=expires_at)
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        latest = await db_session.scalar(
+            select(GameProfile).where(GameProfile.user_id == db_user.id)
+        )
+        latest_until = latest.protection_until if latest else None
+        if latest_until is not None and latest_until.tzinfo is None:
+            latest_until = latest_until.replace(tzinfo=timezone.utc)
+        remaining = max(1, int((latest_until - now).total_seconds() + 0.999)) if latest_until and latest_until > now else 0
+        if remaining:
+            await message.reply(
+                "🛡 <b>You are already protected!</b>\n"
+                f"Remaining protection: <b>{format_duration(remaining)}</b>.\n"
+                "You can protect yourself again after this time.",
+                parse_mode="HTML",
+            )
+        else:
+            await message.reply("Protection could not be activated. Please try again.")
+        return
+
+    row.protection_until = expires_at
+    ok, balance = await deduct_coins(
+        db_session, db_user.id, cost, "protection", "Protection for 24 hours"
+    )
+    if not ok:
+        # Restore the previous expired/empty value if the wallet check fails.
+        await db_session.execute(
+            update(GameProfile)
+            .where(GameProfile.user_id == db_user.id, GameProfile.protection_until == expires_at)
+            .values(protection_until=previous_until)
+            .execution_options(synchronize_session=False)
+        )
+        row.protection_until = previous_until
+        await message.reply(
+            f"Not enough £. Need {format_money(cost)}; your balance is {format_money(balance)}."
+        )
+        return
+
+    await message.reply(
+        f'<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> '
+        f'Protection enabled for 24 hours. Cost: {format_money(cost)}.',
+        parse_mode="HTML",
+    )
 
 @router.message(Command("unprotect"))
 async def unprotect(message: Message, db_session: AsyncSession, db_user, **kwargs):
