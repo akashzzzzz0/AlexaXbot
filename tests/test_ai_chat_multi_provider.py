@@ -97,6 +97,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
                          "zai", "openrouter", "huggingface", "sambanova", "together"):
                 mocks[name].reset_mock()
             ai._provider_retry_after["cloudflare"] = 0
+            ai._provider_rate_limited_until["cloudflare"] = 0
             mocks["cloudflare"].side_effect = None
             mocks["cloudflare"].return_value = "Primary recovered"
             third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
