@@ -1129,46 +1129,26 @@ def _should_smart_reply(message: Message, text: str, *, history=None, allow_acti
     # In a live member-to-member exchange, avoid jumping into ordinary
     # statements. Allow a rare reply only to a clear group-wide question so
     # Alexa can still contribute occasionally without dominating the chat.
+    is_greeting = bool(_GREETING_RE.fullmatch((text or "").strip()))
     active_group = _group_conversation_is_active(message.chat.id)
-    # During active member-to-member chat, Alexa may occasionally join
-    # several kinds of broadly relevant conversation, not just questions:
-    # light jokes, reactions, shared interests, recommendations and plans.
-    # Avoid treating every ordinary statement as an invitation.
-    group_invitation = re.search(
-        r"[?？]|\b(?:"
-        r"kya|kaun|kon|who|what|where|when|why|how|anyone|anybody|"
-        r"koi\s+(?:jaanta|bata|know)|does\s+anyone|"
-        r"joke| मजाक|mazaak|mazak|funny|haha|lol|lmao|"
-        r"music|song|songs|gaana|movie|movies|film|series|anime|"
-        r"game|gaming|football|cricket|sports|match|"
-        r"food|khana|pizza|chai|coffee|restaurant|"
-        r"weekend|plan|plans|trip|travel|outing|"
-        r"recommend|suggestion|suggest|idea|ideas|"
-        r"opinion|thoughts|favourite|favorite|"
-        r"congrats|congratulations|birthday|celebrate|"
-        r"mood|bored|excited|"
-        r"relatable|same here|literally|"
-        r"rate this|choose one|pick one|"
-        r"what if|imagine|"
-        r"yaar suno|suno zara|ek baat|"
-        r")\b|[😂🤣😅😄😆🙃]",
-        text,
-        re.IGNORECASE,
-    )
-    if active_group and not group_invitation:
-        return False
-
+    # Greetings are direct social openings: do not suppress them because the
+    # group is active or another member spoke recently. Other messages can
+    # occasionally join an active exchange without dominating it.
     now = time.monotonic()
     last_group_reply = _smart_reply_last_check.get(message.chat.id)
-    if last_group_reply is not None and now - last_group_reply < _SMART_REPLY_GROUP_COOLDOWN_SECONDS:
+    if (
+        not is_greeting
+        and last_group_reply is not None
+        and now - last_group_reply < _SMART_REPLY_GROUP_COOLDOWN_SECONDS
+    ):
         return False
     user_key = (message.chat.id, message.from_user.id)
     last_user_reply = _smart_reply_user_last_check.get(user_key)
     if last_user_reply is not None and now - last_user_reply < _SMART_REPLY_USER_COOLDOWN_SECONDS:
         return False
-    # Quiet groups retain the agreed 70/30 selection. In active chats,
-    # keep interruptions occasional (18%) even for broader conversation hooks.
-    chance = 0.18 if active_group else _SMART_REPLY_CHANCE
+    # Greetings always pass the selector. Random conversation retains the
+    # existing 70% quiet-group / 18% active-group participation rates.
+    chance = 1.0 if is_greeting else (0.18 if active_group else _SMART_REPLY_CHANCE)
     if random.random() >= chance:
         return False
     # Reserve the group/user pacing slot when an unsolicited AI attempt is
