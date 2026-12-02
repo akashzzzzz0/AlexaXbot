@@ -10,8 +10,6 @@ class ProviderRoutingWithoutOwnAITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ai.settings.GEMINI_MODEL, "gemini-3.8-flash")
 
     async def asyncSetUp(self):
-        ai._provider_retry_after.clear()
-        ai._provider_rate_limited_until.clear()
         ai._provider_events.clear()
         ai._provider_chain_logged = False
 
