@@ -44,7 +44,7 @@ def _cloudflare_accounts() -> list[tuple[str, str]]:
     return accounts
 
 
-async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, account_id=None, api_token=None) -> str:
+async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, account_id=None, api_token=None, timeout_seconds=10.0) -> str:
     """Call Cloudflare Workers AI using the selected account-scoped REST API."""
     account_id = str(account_id or _cloudflare_account_id()).strip()
     api_token = str(api_token or _cloudflare_api_token()).strip()
@@ -91,8 +91,9 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
         + account_id
         + "/ai/v1/chat/completions"
     )
-    # Give Cloudflare enough time to complete inference before the provider-chain timeout.
-    timeout = httpx.Timeout(10.0, connect=5.0)
+    # Account 1 gets a longer read window to tolerate occasional slow inference.
+    # Account 2 keeps the standard timeout so it remains an independent fallback.
+    timeout = httpx.Timeout(float(timeout_seconds), connect=5.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.post(
             endpoint,
@@ -720,7 +721,8 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     cloudflare_missing = not cloudflare_accounts
     for index, (account_id, api_token) in enumerate(cloudflare_accounts, start=1):
         provider_name = "cloudflare" if index == 1 else f"cloudflare_account_{index}"
-        primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, **kwargs)))
+        account_timeout = 20.0 if index == 1 else 10.0
+        primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, _timeout=account_timeout, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, timeout_seconds=_timeout, **kwargs)))
     if _gemini_api_key():
         primary.append(("gemini", _gemini_chat))
     groq_keys = _groq_api_keys()
@@ -777,7 +779,9 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     def _attempt_timeout(provider_name):
         if provider_name == "openrouter":
             return 18.0
-        if provider_name == "cloudflare" or provider_name.startswith("cloudflare_account_"):
+        if provider_name == "cloudflare":
+            return 21.0
+        if provider_name.startswith("cloudflare_account_"):
             return 11.0
         if provider_name == "ollama":
             return 10.0
