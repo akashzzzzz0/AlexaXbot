@@ -219,6 +219,29 @@ class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer, "Second account reply")
         self.assertEqual(calls, [("account-one", "token-one"), ("account-two", "token-two")])
 
+    async def test_first_cloudflare_account_gets_longer_timeout_than_second(self):
+        calls = []
+
+        async def cloudflare(*args, account_id=None, api_token=None, timeout_seconds=None, **kwargs):
+            calls.append((account_id, timeout_seconds))
+            if account_id == "account-one":
+                raise RuntimeError("first account slow")
+            return "Second account reply"
+
+        with (
+            patch.object(ai, "_cloudflare_accounts", return_value=[("account-one", "token-one"), ("account-two", "token-two")]),
+            patch.object(ai, "_cloudflare_chat", side_effect=cloudflare),
+            patch.object(ai, "_gemini_api_key", return_value=""),
+            patch.object(ai, "_groq_api_keys", return_value=[]),
+            patch.object(ai, "_openai_api_key", return_value=""),
+            patch.object(ai, "get_ollama_api_key", return_value=""),
+            patch.object(ai, "_env", return_value=""),
+        ):
+            answer = await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
+
+        self.assertEqual(answer, "Second account reply")
+        self.assertEqual(calls, [("account-one", 20.0), ("account-two", 10.0)])
+
     async def test_cloudflare_accounts_deduplicate_and_require_complete_pairs(self):
         with (
             patch.object(ai, "_cloudflare_account_id", return_value="account-one"),
