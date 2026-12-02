@@ -82,8 +82,6 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             for name in ("cloudflare", "gemini", "groq", "openai", "ollama",
                          "zai", "openrouter", "huggingface", "sambanova", "together"):
                 mocks[name].reset_mock()
-            ai._provider_retry_after["cloudflare"] = 0
-            ai._provider_rate_limited_until["cloudflare"] = 0
             mocks["cloudflare"].side_effect = None
             mocks["cloudflare"].return_value = "Primary recovered"
             third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
@@ -197,21 +195,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
 
 class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        ai._provider_retry_after.clear()
-        ai._provider_rate_limited_until.clear()
         ai._provider_chain_logged = False
-        ai._provider_state_loaded = True
-        self.patches = [
-            patch.object(ai, "_load_persisted_provider_cooldowns", new=AsyncMock()),
-            patch.object(ai, "_persist_provider_cooldown", new=AsyncMock()),
-            patch.object(ai, "_clear_persisted_provider_cooldown", new=AsyncMock()),
-        ]
-        for item in self.patches:
-            item.start()
-
-    async def asyncTearDown(self):
-        for item in reversed(self.patches):
-            item.stop()
 
     async def test_second_cloudflare_account_is_used_after_first_fails(self):
         calls = []
