@@ -6,6 +6,9 @@ from bot.services import ai_chat_provider as ai
 
 
 class ProviderRoutingWithoutOwnAITests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_gemini_model_uses_current_flash_release(self):
+        self.assertEqual(ai.settings.GEMINI_MODEL, "gemini-3.8-flash")
+
     async def asyncSetUp(self):
         ai._provider_retry_after.clear()
         ai._provider_rate_limited_until.clear()
