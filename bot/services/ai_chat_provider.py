@@ -284,7 +284,7 @@ async def _gemini_chat(messages, *, system="", temperature=0.7, max_tokens=500, 
         contents.append({"role": "user", "parts": [{"text": system.strip()}]})
     if not contents:
         raise ValueError("empty_prompt")
-    model = (getattr(settings, "GEMINI_MODEL", "") or os.getenv("GEMINI_MODEL", "") or "gemini-2.5-flash").strip()
+    model = (getattr(settings, "GEMINI_MODEL", "") or os.getenv("GEMINI_MODEL", "") or "gemini-3.8-flash").strip()
     model = model.removeprefix("models/")
     payload = {"contents": contents, "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens}}
     if system.strip():
