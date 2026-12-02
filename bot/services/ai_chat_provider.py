@@ -2,9 +2,6 @@
 import asyncio
 import os
 import re
-import time
-from datetime import timezone
-from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -12,13 +9,10 @@ from bot.config import get_gemini_api_key, settings
 from bot.services.ollama_ai import get_ollama_api_key, ollama_chat
 
 
-# Avoid hammering providers during quota/network outages. Each provider is
-# retried automatically after its short cooldown; no persistent state is used.
-_provider_retry_after: dict[str, float] = {}
-_provider_rate_limited_until: dict[str, float] = {}
+# Provider failures are isolated to the current request. Every configured
+# provider is retried on the next message; no cooldown state is kept.
 _provider_events: list[str] = []
 _provider_chain_logged = False
-_provider_state_loaded = False
 
 
 
@@ -26,122 +20,6 @@ def drain_provider_events() -> list[str]:
     events = list(_provider_events)
     _provider_events.clear()
     return events
-
-_PROVIDER_429_COOLDOWN = 15.0
-# HTTP 402 is a billing/credit condition, not a transient network error.
-# Recheck periodically without repeatedly hitting an unpaid provider.
-_PROVIDER_402_COOLDOWN = 3600.0
-# Quota exhaustion is not a short request-window 429. Recheck periodically,
-# while leaving every other provider in the chain available immediately.
-_PROVIDER_QUOTA_RECHECK = 86400.0
-_PROVIDER_BILLING_RECHECK = 3600.0
-_PROVIDER_ERROR_COOLDOWN = 30.0
-# Provider reset headers are untrusted input. Never let malformed units or a
-# stale persisted value disable a provider for years.
-_PROVIDER_MAX_COOLDOWN = 86400.0
-_OPENROUTER_DAILY_QUOTA_RECHECK = 86400.0
-
-
-def _parse_retry_delay(value) -> float | None:
-    """Parse Retry-After seconds/date or a reset duration such as 2m3.5s."""
-    if value is None:
-        return None
-    raw = str(value).strip()
-    if not raw:
-        return None
-    try:
-        numeric = float(raw)
-        # Some providers return absolute Unix reset timestamps rather than a
-        # Retry-After duration. Millisecond timestamps are ~1e12; seconds are
-        # ~1e9. Treat them as absolute times before using the duration value.
-        if numeric >= 1_000_000_000_000:
-            return max(0.0, numeric / 1000.0 - time.time())
-        if numeric >= 1_000_000_000:
-            return max(0.0, numeric - time.time())
-        return max(0.0, numeric)
-    except (TypeError, ValueError, OverflowError):
-        pass
-    try:
-        retry_at = parsedate_to_datetime(raw)
-        if retry_at.tzinfo is None:
-            retry_at = retry_at.replace(tzinfo=timezone.utc)
-        return max(0.0, retry_at.timestamp() - time.time())
-    except (TypeError, ValueError, OverflowError):
-        pass
-    match = re.fullmatch(
-        r"\s*(?:(\d+(?:\.\d+)?)d)?\s*"
-        r"(?:(\d+(?:\.\d+)?)h)?\s*"
-        r"(?:(\d+(?:\.\d+)?)m)?\s*"
-        r"(?:(\d+(?:\.\d+)?)s)?\s*",
-        raw,
-        re.IGNORECASE,
-    )
-    if not match or not any(part is not None for part in match.groups()):
-        return None
-    days, hours, minutes, seconds = (float(part or 0) for part in match.groups())
-    return days * 86400 + hours * 3600 + minutes * 60 + seconds
-
-
-def _is_groq_daily_token_quota_error(exc: Exception) -> bool:
-    """Detect organization/model daily token quota errors (shared by API keys)."""
-    response = getattr(exc, "response", None)
-    details = str(getattr(response, "text", "") or "")
-    try:
-        payload = response.json()
-        details += " " + str(payload)
-    except (AttributeError, TypeError, ValueError):
-        pass
-    normalized = details.lower()
-    return "tokens per day" in normalized or bool(re.search(r"\btpd\b", normalized))
-
-
-def _mark_groq_keys_rate_limited(key_count: int, cooldown: float) -> None:
-    """Apply an organization-level quota cooldown to every configured Groq key."""
-    retry_at = time.monotonic() + cooldown
-    for index in range(1, key_count + 1):
-        name = f"groq_key_{index}"
-        _provider_retry_after[name] = retry_at
-        _provider_rate_limited_until[name] = retry_at
-
-
-def _groq_daily_quota_cooldown(exc: Exception) -> float:
-    """Prefer the provider reset header; otherwise avoid retrying a daily quota for 24h."""
-    cooldown = _groq_rate_limit_cooldown(exc)
-    if cooldown == _PROVIDER_429_COOLDOWN:
-        return 86400.0
-    return cooldown
-
-
-def _groq_rate_limit_cooldown(exc: Exception) -> float:
-    """Use Groq's actual reset headers; fall back safely when headers are absent."""
-    response = getattr(exc, "response", None)
-    headers = getattr(response, "headers", {}) or {}
-    retry_after = _parse_retry_delay(headers.get("retry-after"))
-    if retry_after is not None:
-        return max(1.0, retry_after)
-
-    exhausted_resets = []
-    for remaining_header, reset_header in (
-        ("x-ratelimit-remaining-requests", "x-ratelimit-reset-requests"),
-        ("x-ratelimit-remaining-tokens", "x-ratelimit-reset-tokens"),
-    ):
-        if str(headers.get(remaining_header, "")).strip() == "0":
-            delay = _parse_retry_delay(headers.get(reset_header))
-            if delay is not None:
-                exhausted_resets.append(delay)
-    if exhausted_resets:
-        return max(1.0, max(exhausted_resets))
-
-    reset_delays = [
-        delay for delay in (
-            _parse_retry_delay(headers.get("x-ratelimit-reset-requests")),
-            _parse_retry_delay(headers.get("x-ratelimit-reset-tokens")),
-        ) if delay is not None
-    ]
-    if reset_delays:
-        return max(1.0, max(reset_delays))
-    return _PROVIDER_429_COOLDOWN
-
 
 def _cloudflare_account_id() -> str:
     return (getattr(settings, "CLOUDFLARE_ACCOUNT_ID", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID", "")).strip()
@@ -831,138 +709,6 @@ class AIProvidersUnavailable(RuntimeError):
     """All configured chat providers are unavailable or waiting for quota reset."""
 
 
-def _provider_cooldown_seconds(name: str, exc: Exception) -> float:
-    response = getattr(exc, "response", None)
-    status = getattr(response, "status_code", None)
-    headers = getattr(response, "headers", {}) or {}
-    details = str(getattr(response, "text", "") or str(exc)).lower()
-
-    quota_text = any(
-        word in details
-        for word in ("quota", "rate limit", "resource exhausted", "limit exceeded", "too many requests")
-    )
-    if status == 402:
-        # Billing/credit exhaustion is not a transient rate limit.
-        return _PROVIDER_402_COOLDOWN
-
-    # Some APIs report exhausted billing/quota as HTTP 429 rather than 402.
-    # Do not retry these every minute; keep the rest of the chain unaffected.
-    if any(marker in details for marker in (
-        "no credits remaining", "insufficient_quota", "insufficient quota",
-        "billing hard limit", "add credits to continue",
-    )):
-        return _PROVIDER_BILLING_RECHECK
-    daily_quota_markers = (
-        "daily free allocation", "daily quota", "exceeded your current quota",
-        "free-models-per-day", "tokens per day", "requests per day",
-    )
-    if any(marker in details for marker in daily_quota_markers):
-        # Prefer an explicit provider reset when available. Otherwise, a
-        # daily account quota should not be probed every 15 minutes: that
-        # only burns more requests without restoring the daily allocation.
-        for header in (
-            "retry-after", "x-ratelimit-reset",
-            "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens",
-        ):
-            delay = _parse_retry_delay(headers.get(header))
-            if delay is not None and delay > 0:
-                return min(_PROVIDER_MAX_COOLDOWN, delay)
-        return _PROVIDER_QUOTA_RECHECK
-
-    if status == 429 or (status in {400, 403} and quota_text):
-        if name.startswith("groq_key_") and _is_groq_daily_token_quota_error(exc):
-            return min(_PROVIDER_MAX_COOLDOWN, _groq_daily_quota_cooldown(exc))
-        # OpenRouter's free-models-per-day error is a daily account quota,
-        # not a temporary request-window limit. Recheck periodically so a
-        # malformed/missing reset header cannot create a multi-year cooldown.
-        if name == "openrouter" and "free-models-per-day" in details:
-            return _OPENROUTER_DAILY_QUOTA_RECHECK
-        for header in ("retry-after", "x-ratelimit-reset", "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
-            delay = _parse_retry_delay(headers.get(header))
-            if delay is not None and delay > 0:
-                return min(_PROVIDER_MAX_COOLDOWN, delay)
-        # Bare 429s are usually short request/token-window limits. Retry
-        # quickly; explicit provider reset headers always take precedence.
-        return _PROVIDER_429_COOLDOWN
-
-    return _PROVIDER_ERROR_COOLDOWN
-
-
-
-async def _load_persisted_provider_cooldowns():
-    """Restore provider cooldowns from the shared application database."""
-    global _provider_state_loaded
-    if _provider_state_loaded:
-        return
-    try:
-        from sqlalchemy import text
-        from bot.database.connection import engine
-        async with engine.begin() as conn:
-            await conn.execute(text("""
-                CREATE TABLE IF NOT EXISTS alexa_ai_provider_cooldowns (
-                    provider_name VARCHAR(80) PRIMARY KEY,
-                    retry_at_epoch DOUBLE PRECISION NOT NULL
-                )
-            """))
-            rows = (await conn.execute(text(
-                "SELECT provider_name, retry_at_epoch FROM alexa_ai_provider_cooldowns"
-            ))).all()
-        now_epoch = time.time()
-        now_mono = time.monotonic()
-        stale_names = []
-        for name, retry_epoch in rows:
-            remaining = float(retry_epoch) - now_epoch
-            if remaining > _PROVIDER_MAX_COOLDOWN:
-                # Remove legacy/corrupt records created when epoch milliseconds
-                # were previously mistaken for a seconds-based delay.
-                stale_names.append(str(name))
-                continue
-            if remaining > 0:
-                _provider_retry_after[str(name)] = now_mono + remaining
-                _provider_rate_limited_until[str(name)] = now_mono + remaining
-        if stale_names:
-            async with engine.begin() as conn:
-                for name in stale_names:
-                    await conn.execute(text(
-                        "DELETE FROM alexa_ai_provider_cooldowns WHERE provider_name = :name"
-                    ), {"name": name})
-            print("Alexa cleared invalid persisted provider cooldowns:", ",".join(stale_names))
-        _provider_state_loaded = True
-    except Exception as exc:
-        # Do not prevent chat from working if persistence is temporarily unavailable.
-        print("Alexa provider cooldown restore unavailable:", type(exc).__name__)
-
-
-async def _persist_provider_cooldown(name: str, cooldown: float):
-    """Persist wall-clock reset time so cooldown survives process restarts."""
-    try:
-        from sqlalchemy import text
-        from bot.database.connection import engine
-        retry_epoch = time.time() + max(1.0, float(cooldown))
-        async with engine.begin() as conn:
-            await conn.execute(text(
-                "DELETE FROM alexa_ai_provider_cooldowns WHERE provider_name = :name"
-            ), {"name": name})
-            await conn.execute(text("""
-                INSERT INTO alexa_ai_provider_cooldowns (provider_name, retry_at_epoch)
-                VALUES (:name, :retry_at)
-            """), {"name": name, "retry_at": retry_epoch})
-    except Exception as exc:
-        print("Alexa provider cooldown persistence unavailable:", type(exc).__name__)
-
-
-async def _clear_persisted_provider_cooldown(name: str):
-    try:
-        from sqlalchemy import text
-        from bot.database.connection import engine
-        async with engine.begin() as conn:
-            await conn.execute(text(
-                "DELETE FROM alexa_ai_provider_cooldowns WHERE provider_name = :name"
-            ), {"name": name})
-    except Exception as exc:
-        print("Alexa provider cooldown clear unavailable:", type(exc).__name__)
-
-
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
     """Try all available primary providers, then reserve providers in the same turn."""
     # Keep the user's two five-provider groups explicit. Groq keys are
@@ -1022,32 +768,9 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     if not providers:
         raise AIProvidersUnavailable("no_chat_providers_configured")
 
-    # Restore persisted quota/billing cooldowns once per process, then skip
-    # unavailable providers while preserving the configured priority order.
-    await _load_persisted_provider_cooldowns()
-    now = time.monotonic()
-    ordered_available = []
-    cooling_down = []
-    for name, provider in providers:
-        retry_at = max(
-            _provider_retry_after.get(name, 0.0),
-            _provider_rate_limited_until.get(name, 0.0),
-        )
-        if retry_at > now:
-            cooling_down.append((name, retry_at - now))
-            continue
-        if name in _provider_retry_after or name in _provider_rate_limited_until:
-            _provider_retry_after.pop(name, None)
-            _provider_rate_limited_until.pop(name, None)
-        ordered_available.append((name, provider))
-
-    if not ordered_available:
-        summary = ", ".join(
-            f"{name} ({max(1, int(seconds))}s)" for name, seconds in cooling_down
-        )
-        raise AIProvidersUnavailable(
-            "all_chat_providers_cooling_down: " + summary[:700]
-        )
+    # Always walk the configured chain in priority order. A failed provider
+    # is not disabled for later messages and cannot block the next provider.
+    ordered_available = providers
 
     loop = asyncio.get_running_loop()
 
@@ -1074,41 +797,11 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
                 timeout=min(_attempt_timeout(name), remaining),
             )
             if isinstance(answer, str) and answer.strip():
-                had_cooldown = (
-                    name in _provider_retry_after
-                    or name in _provider_rate_limited_until
-                )
-                _provider_retry_after.pop(name, None)
-                _provider_rate_limited_until.pop(name, None)
-                if had_cooldown:
-                    await _clear_persisted_provider_cooldown(name)
                 return answer.strip()
             raise RuntimeError("empty_provider_response")
         except Exception as exc:
-            cooldown = min(
-                _PROVIDER_MAX_COOLDOWN,
-                max(1.0, _provider_cooldown_seconds(name, exc)),
-            )
-            retry_at = time.monotonic() + cooldown
-
-            # Groq's daily token quota is shared across keys in the same
-            # account, so rotate none of those keys until the quota resets.
-            if name.startswith("groq_key_") and _is_groq_daily_token_quota_error(exc):
-                affected_names = [f"groq_key_{index}" for index in range(1, len(groq_keys) + 1)]
-            else:
-                affected_names = [name]
-
-            for affected_name in affected_names:
-                _provider_retry_after[affected_name] = retry_at
-                _provider_rate_limited_until[affected_name] = retry_at
-                await _persist_provider_cooldown(affected_name, cooldown)
-
             safe_error = _safe_provider_error(name, exc)
             failures.append(safe_error)
-            print(
-                "Alexa chat provider failed:",
-                safe_error,
-                f"(cooldown={int(cooldown)}s)",
-            )
+            print("Alexa chat provider failed:", safe_error)
 
     raise AIProvidersUnavailable("all_chat_providers_failed: " + "; ".join(failures)[:900])
