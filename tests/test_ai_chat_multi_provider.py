@@ -349,6 +349,10 @@ if __name__ == "__main__":
     unittest.main()
 
 
+if __name__ == "__main__":
+    unittest.main()
+
+
 class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         ai._provider_retry_after.clear()
