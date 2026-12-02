@@ -345,5 +345,57 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
+class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        ai._provider_retry_after.clear()
+        ai._provider_rate_limited_until.clear()
+        ai._provider_chain_logged = False
+        ai._provider_state_loaded = True
+        self.patches = [
+            patch.object(ai, "_load_persisted_provider_cooldowns", new=AsyncMock()),
+            patch.object(ai, "_persist_provider_cooldown", new=AsyncMock()),
+            patch.object(ai, "_clear_persisted_provider_cooldown", new=AsyncMock()),
+        ]
+        for item in self.patches:
+            item.start()
+
+    async def asyncTearDown(self):
+        for item in reversed(self.patches):
+            item.stop()
+
+    async def test_second_cloudflare_account_is_used_after_first_fails(self):
+        calls = []
+        async def cloudflare(*args, account_id=None, api_token=None, **kwargs):
+            calls.append((account_id, api_token))
+            if account_id == "account-one":
+                raise RuntimeError("first account unavailable")
+            return "Second account reply"
+
+        with (
+            patch.object(ai, "_cloudflare_accounts", return_value=[("account-one", "token-one"), ("account-two", "token-two")]),
+            patch.object(ai, "_cloudflare_chat", side_effect=cloudflare),
+            patch.object(ai, "_gemini_api_key", return_value=""),
+            patch.object(ai, "_groq_api_keys", return_value=[]),
+            patch.object(ai, "_openai_api_key", return_value=""),
+            patch.object(ai, "get_ollama_api_key", return_value=""),
+            patch.object(ai, "_env", return_value=""),
+        ):
+            answer = await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
+
+        self.assertEqual(answer, "Second account reply")
+        self.assertEqual(calls, [("account-one", "token-one"), ("account-two", "token-two")])
+        self.assertIn("cloudflare", ai._provider_retry_after)
+        self.assertNotIn("cloudflare_account_2", ai._provider_retry_after)
+
+    async def test_cloudflare_accounts_deduplicate_and_require_complete_pairs(self):
+        with (
+            patch.object(ai, "_cloudflare_account_id", return_value="account-one"),
+            patch.object(ai, "_cloudflare_api_token", return_value="token-one"),
+            patch.object(ai.settings, "CLOUDFLARE_ACCOUNT_ID_2", "account-two", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_API_TOKEN_2", "", create=True),
+        ):
+            self.assertEqual(ai._cloudflare_accounts(), [("account-one", "token-one")])
+
+
 if __name__ == "__main__":
     unittest.main()

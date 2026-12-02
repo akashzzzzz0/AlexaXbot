@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     # Cloudflare Workers AI is the first chat provider in the fallback chain.
     CLOUDFLARE_ACCOUNT_ID: str = ""
     CLOUDFLARE_API_TOKEN: str = ""
+    # Optional second independent Cloudflare account; configure only in host secrets.
+    CLOUDFLARE_ACCOUNT_ID_2: str = ""
+    CLOUDFLARE_API_TOKEN_2: str = ""
     CLOUDFLARE_AI_MODEL: str = "@cf/google/gemma-4-26b-a4b-it"
 
     # Groq is the third chat provider; keep its key in host environment settings.

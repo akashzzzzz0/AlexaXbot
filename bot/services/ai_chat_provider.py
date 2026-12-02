@@ -151,10 +151,25 @@ def _cloudflare_api_token() -> str:
     return (getattr(settings, "CLOUDFLARE_API_TOKEN", "") or os.getenv("CLOUDFLARE_API_TOKEN", "")).strip()
 
 
-async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False) -> str:
-    """Call Cloudflare Workers AI using the account-scoped REST API."""
-    account_id = _cloudflare_account_id()
-    api_token = _cloudflare_api_token()
+def _cloudflare_accounts() -> list[tuple[str, str]]:
+    """Return configured Cloudflare accounts in priority order, without duplicates."""
+    candidates = [(_cloudflare_account_id(), _cloudflare_api_token())]
+    second_id = (getattr(settings, "CLOUDFLARE_ACCOUNT_ID_2", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID_2", "")).strip()
+    second_token = (getattr(settings, "CLOUDFLARE_API_TOKEN_2", "") or os.getenv("CLOUDFLARE_API_TOKEN_2", "")).strip()
+    candidates.append((second_id, second_token))
+    accounts = []
+    seen = set()
+    for account_id, api_token in candidates:
+        if account_id and api_token and (account_id, api_token) not in seen:
+            seen.add((account_id, api_token))
+            accounts.append((account_id, api_token))
+    return accounts
+
+
+async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, account_id=None, api_token=None) -> str:
+    """Call Cloudflare Workers AI using the selected account-scoped REST API."""
+    account_id = str(account_id or _cloudflare_account_id()).strip()
+    api_token = str(api_token or _cloudflare_api_token()).strip()
     if not account_id or not api_token:
         raise RuntimeError("cloudflare_not_configured")
 
@@ -955,15 +970,11 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     # Primary group rather than shifting OpenAI/Ollama into Reserve.
     primary = []
     reserve = []
-    cloudflare_account_id = _cloudflare_account_id()
-    cloudflare_api_token = _cloudflare_api_token()
-    cloudflare_missing = []
-    if not cloudflare_account_id:
-        cloudflare_missing.append("CLOUDFLARE_ACCOUNT_ID")
-    if not cloudflare_api_token:
-        cloudflare_missing.append("CLOUDFLARE_API_TOKEN")
-    if not cloudflare_missing:
-        primary.append(("cloudflare", _cloudflare_chat))
+    cloudflare_accounts = _cloudflare_accounts()
+    cloudflare_missing = not cloudflare_accounts
+    for index, (account_id, api_token) in enumerate(cloudflare_accounts, start=1):
+        provider_name = "cloudflare" if index == 1 else f"cloudflare_account_{index}"
+        primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, **kwargs)))
     if _gemini_api_key():
         primary.append(("gemini", _gemini_chat))
     groq_keys = _groq_api_keys()
@@ -1005,10 +1016,7 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
             ", ".join(name for name, _provider in reserve) if reserve else "none",
         )
         if cloudflare_missing:
-            print(
-                "Alexa Cloudflare chat provider skipped: missing "
-                + ", ".join(cloudflare_missing)
-            )
+            print("Alexa Cloudflare chat provider skipped: no complete account credentials configured")
         _provider_chain_logged = True
 
     if not providers:
@@ -1046,7 +1054,7 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     def _attempt_timeout(provider_name):
         if provider_name == "openrouter":
             return 18.0
-        if provider_name == "cloudflare":
+        if provider_name == "cloudflare" or provider_name.startswith("cloudflare_account_"):
             return 11.0
         if provider_name == "ollama":
             return 10.0
