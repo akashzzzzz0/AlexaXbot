@@ -320,7 +320,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             ai._PROVIDER_429_COOLDOWN,
         )
 
-    async def test_zai_temporary_overload_keeps_short_retry(self):
+    async def test_zai_temporary_overload_retries_quickly(self):
         response = httpx.Response(
             429,
             request=httpx.Request("POST", "https://provider.example"),

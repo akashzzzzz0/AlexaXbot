@@ -27,7 +27,7 @@ def drain_provider_events() -> list[str]:
     _provider_events.clear()
     return events
 
-_PROVIDER_429_COOLDOWN = 60.0
+_PROVIDER_429_COOLDOWN = 15.0
 # HTTP 402 is a billing/credit condition, not a transient network error.
 # Recheck periodically without repeatedly hitting an unpaid provider.
 _PROVIDER_402_COOLDOWN = 3600.0
