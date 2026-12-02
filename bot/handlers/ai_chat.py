@@ -1993,16 +1993,14 @@ async def _process_alexa_ai_chat(message: Message) -> None:
                 message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
             )
     except AIProvidersUnavailable as exc:
+        # No AI provider is currently usable (quota/cooldown/outage). Stay
+        # completely silent instead of sending a canned failure reply on every
+        # message; this also prevents repeated fallback loops in private chats.
         logger.info(
             "Alexa is staying silent; all configured AI providers are unavailable for chat_id=%s: %s",
             message.chat.id, str(exc)[:500],
         )
-        answer = _provider_outage_fallback(
-            message.chat.type,
-            directly_addressed,
-            original_text or text,
-            history,
-        )
+        answer = ""
     except (httpx.HTTPError, ValueError, TypeError, RuntimeError) as exc:
         logger.warning(
             "Alexa AI reply failed for chat_id=%s: %s (%s)",
