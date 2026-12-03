@@ -1786,6 +1786,7 @@ async def owner_users(callback: CallbackQuery, _: callable, db_session: AsyncSes
         .order_by(desc(User.last_seen), desc(User.created_at))
         .offset(page * page_size).limit(page_size)    )
     users = result.scalars().all()
+    builder = InlineKeyboardBuilder()
 
     if not users:
         body = "No active DM starters have been recorded yet."
@@ -1798,7 +1799,6 @@ async def owner_users(callback: CallbackQuery, _: callable, db_session: AsyncSes
             builder.button(text=f"✉️ DM {((user.first_name or 'User')[:18])}", callback_data=f"owner:inbox_direct:{user.id}")
         body = "\n".join(lines)
 
-    builder = InlineKeyboardBuilder()
     if page > 0:
         builder.button(text="⬅️ Previous", callback_data=f"owner:users:{page - 1}")
     builder.button(text="🔄 Refresh", callback_data=f"owner:users:{page}")
