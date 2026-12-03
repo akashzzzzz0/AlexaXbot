@@ -15,6 +15,10 @@ from bot.services.ollama_ai import get_ollama_api_key, ollama_chat
 _provider_events: list[str] = []
 _provider_chain_logged = False
 
+# Rotate the first Cloudflare account per chat request so both independent
+# accounts receive normal traffic; failures still fall through to the other.
+_cloudflare_rotation_index = 0
+
 
 
 def drain_provider_events() -> list[str]:
@@ -770,9 +774,19 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     reserve = []
     cloudflare_accounts = _cloudflare_accounts()
     cloudflare_missing = not cloudflare_accounts
-    for index, (account_id, api_token) in enumerate(cloudflare_accounts, start=1):
+    # Keep stable account labels while alternating which independent account
+    # gets the first attempt on successive messages.
+    cloudflare_order = list(enumerate(cloudflare_accounts, start=1))
+    global _cloudflare_rotation_index
+    if len(cloudflare_order) > 1:
+        offset = _cloudflare_rotation_index % len(cloudflare_order)
+        _cloudflare_rotation_index += 1
+        cloudflare_order = cloudflare_order[offset:] + cloudflare_order[:offset]
+    for index, (account_id, api_token) in cloudflare_order:
         provider_name = "cloudflare" if index == 1 else f"cloudflare_account_{index}"
-        account_timeout = 20.0 if index == 1 else 10.0
+        # Give both accounts the same inference window; the account identity
+        # and quota remain independent, and a failure immediately falls through.
+        account_timeout = 15.0
         primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, _timeout=account_timeout, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, timeout_seconds=_timeout, **kwargs)))
     if _gemini_api_key():
         primary.append(("gemini", _gemini_chat))
@@ -847,6 +861,7 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
                 timeout=min(_provider_attempt_timeout(name), remaining),
             )
             if isinstance(answer, str) and answer.strip():
+                print("Alexa chat provider succeeded:", name)
                 return answer.strip()
             raise RuntimeError("empty_provider_response")
         except Exception as exc:
