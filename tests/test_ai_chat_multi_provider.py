@@ -242,7 +242,28 @@ class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer, "Second account reply")
         self.assertEqual(calls, [("account-one", 20.0), ("account-two", 10.0)])
 
-    async def test_cloudflare_accounts_deduplicate_and_require_complete_pairs(self):
+    async def test_cloudflare_accounts_deduplicate_by_account_id_even_with_different_tokens(self):
+        with (
+            patch.object(ai, "_cloudflare_account_id", return_value="account-one"),
+            patch.object(ai, "_cloudflare_api_token", return_value="token-one"),
+            patch.object(ai.settings, "CLOUDFLARE_ACCOUNT_ID_2", "account-one", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_API_TOKEN_2", "another-token-for-same-account", create=True),
+        ):
+            self.assertEqual(ai._cloudflare_accounts(), [("account-one", "token-one")])
+
+    async def test_cloudflare_accounts_keep_distinct_account_ids_separate(self):
+        with (
+            patch.object(ai, "_cloudflare_account_id", return_value="account-one"),
+            patch.object(ai, "_cloudflare_api_token", return_value="token-one"),
+            patch.object(ai.settings, "CLOUDFLARE_ACCOUNT_ID_2", "account-two", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_API_TOKEN_2", "token-two", create=True),
+        ):
+            self.assertEqual(
+                ai._cloudflare_accounts(),
+                [("account-one", "token-one"), ("account-two", "token-two")],
+            )
+
+    async def test_cloudflare_accounts_require_complete_pairs(self):
         with (
             patch.object(ai, "_cloudflare_account_id", return_value="account-one"),
             patch.object(ai, "_cloudflare_api_token", return_value="token-one"),

@@ -1,5 +1,6 @@
 """Sequential Alexa chat providers with safe response parsing and fallback."""
 import asyncio
+import hashlib
 import os
 import re
 
@@ -29,19 +30,41 @@ def _cloudflare_api_token() -> str:
     return (getattr(settings, "CLOUDFLARE_API_TOKEN", "") or os.getenv("CLOUDFLARE_API_TOKEN", "")).strip()
 
 
+_cloudflare_duplicate_account_logged = False
+
+
 def _cloudflare_accounts() -> list[tuple[str, str]]:
-    """Return configured Cloudflare accounts in priority order, without duplicates."""
+    """Return one credential pair per distinct Cloudflare account ID."""
     candidates = [(_cloudflare_account_id(), _cloudflare_api_token())]
     second_id = (getattr(settings, "CLOUDFLARE_ACCOUNT_ID_2", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID_2", "")).strip()
     second_token = (getattr(settings, "CLOUDFLARE_API_TOKEN_2", "") or os.getenv("CLOUDFLARE_API_TOKEN_2", "")).strip()
     candidates.append((second_id, second_token))
     accounts = []
-    seen = set()
+    seen_account_ids = set()
+    global _cloudflare_duplicate_account_logged
     for account_id, api_token in candidates:
-        if account_id and api_token and (account_id, api_token) not in seen:
-            seen.add((account_id, api_token))
-            accounts.append((account_id, api_token))
+        if not account_id or not api_token:
+            continue
+        # Cloudflare quotas belong to the account, not to an individual API token.
+        # Different tokens for the same account must never be counted as separate
+        # fallback providers or presented as independent daily allocations.
+        account_key = account_id.casefold()
+        if account_key in seen_account_ids:
+            if not _cloudflare_duplicate_account_logged:
+                print(
+                    "Alexa Cloudflare configuration warning: duplicate account ID "
+                    "detected; second credential skipped because both tokens share one quota."
+                )
+                _cloudflare_duplicate_account_logged = True
+            continue
+        seen_account_ids.add(account_key)
+        accounts.append((account_id, api_token))
     return accounts
+
+
+def _cloudflare_account_fingerprint(account_id: str) -> str:
+    """Return a non-reversible short label for safe account identity diagnostics."""
+    return hashlib.sha256(account_id.casefold().encode("utf-8")).hexdigest()[:8]
 
 
 async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, account_id=None, api_token=None, timeout_seconds=10.0) -> str:
@@ -765,6 +788,12 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         )
         if cloudflare_missing:
             print("Alexa Cloudflare chat provider skipped: no complete account credentials configured")
+        elif cloudflare_accounts:
+            fingerprints = [
+                f"account{index}={_cloudflare_account_fingerprint(account_id)}"
+                for index, (account_id, _token) in enumerate(cloudflare_accounts, start=1)
+            ]
+            print("Alexa Cloudflare account fingerprints:", ", ".join(fingerprints))
         _provider_chain_logged = True
 
     if not providers:
