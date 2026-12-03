@@ -112,6 +112,58 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply, "Recovered reply")
         self.assertEqual(first.await_count, 2)
 
+    async def test_provider_timeouts_allow_each_adapter_http_timeout_to_finish(self):
+        expected = {
+            "cloudflare": 27.0,
+            "cloudflare_account_2": 17.0,
+            "gemini": 19.0,
+            "groq_key_1": 21.0,
+            "openai": 18.0,
+            "ollama": 72.0,
+            "openrouter": 25.0,
+            "zai": 16.0,
+            "sambanova": 16.0,
+            "huggingface": 16.0,
+            "together": 16.0,
+        }
+        for provider, timeout in expected.items():
+            with self.subTest(provider=provider):
+                self.assertEqual(ai._provider_attempt_timeout(provider), timeout)
+
+    async def test_rate_limited_provider_falls_through_and_is_retried_next_message(self):
+        request = httpx.Request("POST", "https://provider.example/chat")
+        response = httpx.Response(429, headers={"Retry-After": "30"}, request=request)
+        limited = httpx.HTTPStatusError("rate limited", request=request, response=response)
+        cloudflare = AsyncMock(side_effect=[limited, "Cloudflare recovered"])
+        gemini = AsyncMock(return_value="Gemini fallback")
+
+        with (
+            patch.object(ai, "_cloudflare_accounts", return_value=[("account-one", "token-one")]),
+            patch.object(ai, "_cloudflare_chat", cloudflare),
+            patch.object(ai, "_gemini_api_key", return_value="gemini-key"),
+            patch.object(ai, "_gemini_chat", gemini),
+            patch.object(ai, "_groq_api_keys", return_value=[]),
+            patch.object(ai, "_openai_api_key", return_value=""),
+            patch.object(ai, "get_ollama_api_key", return_value=""),
+            patch.object(ai, "_env", return_value=""),
+        ):
+            first = await ai.ai_chat_completion([{"role": "user", "content": "first"}])
+            second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
+
+        self.assertEqual(first, "Gemini fallback")
+        self.assertEqual(second, "Cloudflare recovered")
+        self.assertEqual(cloudflare.await_count, 2)
+        gemini.assert_awaited_once()
+
+    async def test_rate_limit_diagnostics_include_retry_after_without_waiting(self):
+        request = httpx.Request("POST", "https://provider.example/chat")
+        response = httpx.Response(429, headers={"Retry-After": "45"}, request=request)
+        error = httpx.HTTPStatusError("rate limited", request=request, response=response)
+        detail = ai._safe_provider_error("gemini", error)
+        self.assertIn("HTTP_429", detail)
+        self.assertIn("retry_after=45", detail)
+
+
     async def test_compatible_parser_accepts_text_block_arrays(self):
         data = {"choices": [{"message": {"content": [{"type": "text", "text": "Alexa "}, {"type": "text", "text": "reply"}]}}]}
         self.assertEqual(ai._chat_completion_answer(data, "zai"), "Alexa reply")

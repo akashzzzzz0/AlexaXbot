@@ -724,13 +724,41 @@ def _safe_provider_error(name: str, exc: Exception) -> str:
     detail = re.sub(r"(?i)(api[_-]?key|authorization|bearer)" + chr(92) + "s*[:=]" + chr(92) + "s*[^ ,;]+", "[REDACTED]", detail)
     detail = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[REDACTED]", detail)
     detail = re.sub(r"(?i)https?://\S+", "[URL]", detail)
+    if status == 429:
+        # Fail over immediately. Do not sleep or keep a cooldown; the provider
+        # is eligible again on the next message. Log only its retry hint.
+        retry_after = ""
+        if response is not None:
+            retry_after = str(response.headers.get("Retry-After", "")).strip()
+        retry_after = re.sub(r"[^0-9A-Za-z:,+\-]", "", retry_after)[:40]
+        detail += ";rate_limit=429;retry_after=" + (retry_after or "unspecified")
     if status is not None:
         return f"{name}:HTTP_{status}:{detail}"
     return f"{name}:{type(exc).__name__}:{detail}"
 
-
 class AIProvidersUnavailable(RuntimeError):
     """All configured chat providers are unavailable or waiting for quota reset."""
+
+
+def _provider_attempt_timeout(provider_name: str) -> float:
+    """Outer timeout aligned with adapter HTTP read/connect limits plus a margin."""
+    if provider_name == "cloudflare":
+        return 27.0  # 20s read + 5s connect + margin
+    if provider_name.startswith("cloudflare_account_"):
+        return 17.0  # 10s read + 5s connect + margin
+    if provider_name == "gemini":
+        return 19.0  # 11.5s read + 5s connect + margin
+    if provider_name.startswith("groq_key_"):
+        return 21.0  # 14s read + 5s connect + margin
+    if provider_name == "openai":
+        return 18.0  # 11s read + 5s connect + margin
+    if provider_name == "ollama":
+        return 72.0  # 60s read + 10s connect + margin
+    if provider_name == "openrouter":
+        return 25.0  # 18s read + 5s connect + margin
+    # Z.ai, SambaNova, Hugging Face, Together and shared adapters:
+    # 9s read + 5s connect + margin.
+    return 16.0
 
 
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
@@ -805,18 +833,7 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
 
     loop = asyncio.get_running_loop()
 
-    def _attempt_timeout(provider_name):
-        if provider_name == "openrouter":
-            return 18.0
-        if provider_name == "cloudflare":
-            return 21.0
-        if provider_name.startswith("cloudflare_account_"):
-            return 11.0
-        if provider_name == "ollama":
-            return 10.0
-        return 8.0
-
-    chain_budget = sum(_attempt_timeout(name) for name, _provider in ordered_available)
+    chain_budget = sum(_provider_attempt_timeout(name) for name, _provider in ordered_available)
     deadline = loop.time() + max(30.0, chain_budget + 2.0)
     failures = []
     for name, provider in ordered_available:
@@ -827,7 +844,7 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         try:
             answer = await asyncio.wait_for(
                 provider(messages, system=system, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode),
-                timeout=min(_attempt_timeout(name), remaining),
+                timeout=min(_provider_attempt_timeout(name), remaining),
             )
             if isinstance(answer, str) and answer.strip():
                 return answer.strip()
