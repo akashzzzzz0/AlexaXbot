@@ -2084,6 +2084,24 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
     await message.answer(summary, parse_mode="HTML")
 
 
+async def _send_owner_dm_message(message: Message, user_id: int, reply_to_message_id: int | None = None):
+    """Send text with original Telegram entities so links remain clickable."""
+    if message.text is not None:
+        kwargs = {
+            "chat_id": user_id,
+            "text": message.text,
+            "entities": message.entities,
+            "parse_mode": None,
+            "disable_web_page_preview": False,
+        }
+        if reply_to_message_id is not None:
+            kwargs["reply_parameters"] = ReplyParameters(message_id=reply_to_message_id, allow_sending_without_reply=True)
+        return await message.bot.send_message(**kwargs)
+    kwargs = {"chat_id": user_id}
+    if reply_to_message_id is not None:
+        kwargs["reply_parameters"] = ReplyParameters(message_id=reply_to_message_id, allow_sending_without_reply=True)
+    return await message.copy_to(**kwargs)
+
 @router.message(OwnerStates.waiting_broadcast)
 async def process_broadcast(message: Message, _: callable, db_session: AsyncSession, state: FSMContext, **kwargs):
     if not is_owner(message.from_user.id):
@@ -2099,10 +2117,10 @@ async def process_broadcast(message: Message, _: callable, db_session: AsyncSess
     sent = failed = 0
     for user in users.scalars().all():
         try:
-            await message.copy_to(user.id); sent += 1
+            await _send_owner_dm_message(message, user.id); sent += 1
         except TelegramRetryAfter as exc:
             await asyncio.sleep(max(1, exc.retry_after))
-            try: await message.copy_to(user.id); sent += 1
+            try: await _send_owner_dm_message(message, user.id); sent += 1
             except Exception: failed += 1
         except Exception: failed += 1
         await asyncio.sleep(0.05)
@@ -2348,15 +2366,12 @@ async def owner_inbox_reply_send(message: Message, state: FSMContext, db_session
             await state.clear()
             return
         try:
-            await message.copy_to(
-                chat_id=user_id,
-                reply_parameters=ReplyParameters(message_id=item.telegram_message_id, allow_sending_without_reply=True),
-            )
+            await _send_owner_dm_message(message, user_id, item.telegram_message_id)
             reply_mode = "as a reply to the selected message"
         except TelegramBadRequest as reply_exc:
-            # A stale/unreplyable source message must not prevent delivery of the actual DM.
+            # A stale/unreplyable target must not prevent delivery of the actual text/link.
             logger.info("Owner inbox threaded reply fallback", error=str(reply_exc))
-            await message.copy_to(chat_id=user_id)
+            await _send_owner_dm_message(message, user_id)
             reply_mode = "as a direct message"
         await message.reply(f"✅ Reply sent to user <code>{user_id}</code> through ALEXA ({reply_mode}).", parse_mode="HTML")
     except TelegramForbiddenError:
@@ -2405,10 +2420,10 @@ async def owner_inbox_direct_send(message: Message, state: FSMContext, db_sessio
     try:
         user_id = int(data.get("inbox_direct_user_id"))
         user = await db_session.get(User, user_id)
-        if not user:
-            await message.reply("❌ This user is no longer in Alexa's saved user list.")
+        if not user or not user.dm_started:
+            await message.reply("❌ This user has not started Alexa in DM, so Telegram does not allow Alexa to message them.")
             return
-        await message.copy_to(chat_id=user_id)
+        await _send_owner_dm_message(message, user_id)
         await message.reply(f"✅ Direct message sent to {escape(user.first_name or 'the user')} (<code>{user_id}</code>) through Alexa.", parse_mode="HTML")
     except TelegramForbiddenError:
         await message.reply("❌ Alexa cannot message this user. They may have blocked the bot.")
