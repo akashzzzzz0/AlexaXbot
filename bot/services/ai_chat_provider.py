@@ -723,14 +723,14 @@ def _safe_provider_error(name: str, exc: Exception) -> str:
     detail = (detail_lines[0] if detail_lines else type(exc).__name__)[:220]
     detail = re.sub(r"(?i)(api[_-]?key|authorization|bearer)" + chr(92) + "s*[:=]" + chr(92) + "s*[^ ,;]+", "[REDACTED]", detail)
     detail = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[REDACTED]", detail)
-    detail = re.sub(r"(?i)https?://\\S+", "[URL]", detail)
+    detail = re.sub(r"(?i)https?://\S+", "[URL]", detail)
     if status == 429:
         # Fail over immediately. Do not sleep or keep a cooldown; the provider
         # is eligible again on the next message. Log only its retry hint.
         retry_after = ""
         if response is not None:
             retry_after = str(response.headers.get("Retry-After", "")).strip()
-        retry_after = re.sub(r"[^0-9A-Za-z:,+\\-]", "", retry_after)[:40]
+        retry_after = re.sub(r"[^0-9A-Za-z:,+\-]", "", retry_after)[:40]
         detail += ";rate_limit=429;retry_after=" + (retry_after or "unspecified")
     if status is not None:
         return f"{name}:HTTP_{status}:{detail}"
