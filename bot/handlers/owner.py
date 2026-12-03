@@ -1795,6 +1795,7 @@ async def owner_users(callback: CallbackQuery, _: callable, db_session: AsyncSes
             name = escape((user.first_name or "User") + (f" {user.last_name}" if user.last_name else ""))
             username = f" (@{escape(user.username)})" if user.username else ""
             lines.append(f'• <a href="tg://user?id={user.id}">{name}</a>{username} — <code>{user.id}</code>')
+            builder.button(text=f"✉️ DM {((user.first_name or 'User')[:18])}", callback_data=f"owner:inbox_direct:{user.id}")
         body = "\n".join(lines)
 
     builder = InlineKeyboardBuilder()
@@ -1804,7 +1805,7 @@ async def owner_users(callback: CallbackQuery, _: callable, db_session: AsyncSes
     if page < max_page:
         builder.button(text="Next ➡️", callback_data=f"owner:users:{page + 1}")
     builder.button(text="◀️ Owner Panel", callback_data="owner:menu")
-    builder.adjust(3, 1)
+    builder.adjust(1)
 
     page_label = f"Page {page + 1}/{max_page + 1}" if total else "Page 0/0"
     await callback.message.edit_text(
@@ -2394,8 +2395,8 @@ async def owner_inbox_direct_start(callback: CallbackQuery, state: FSMContext, d
         await callback.answer("Invalid user.", show_alert=True)
         return
     user = await db_session.get(User, user_id)
-    if not user:
-        await callback.answer("User not found.", show_alert=True)
+    if not user or not user.dm_started:
+        await callback.answer("User has not started Alexa in DM.", show_alert=True)
         return
     await state.set_state(OwnerStates.waiting_inbox_direct)
     await state.update_data(inbox_direct_user_id=user_id)
