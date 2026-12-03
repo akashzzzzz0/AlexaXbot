@@ -538,15 +538,15 @@ async def _send_owner_request(
     # report could exceed Telegram's 4096-character message limit; the exception
     # was swallowed, leaving a saved request with no owner notification.
     notification = (
-        "📣 <b>NEW FREE GROUP PROMOTION REQUEST</b>\\n\\n"
-        f"👥 <b>{escape(request.group_title)}</b>\\n"
-        f"🔗 <b>Submitted link:</b> {escape(request.group_link)}\\n"
-        f"🆔 <b>Group ID:</b> <code>{request.group_id if group_resolved else 'Not available'}</code>\\n"
-        f"🤖 Alexa membership: <b>{escape(live_status.title()) if live_resolved else 'UNKNOWN'}</b>\\n"
-        f"👑 Alexa administrator: <b>{'YES' if live_admin else 'NO' if live_resolved else 'UNKNOWN'}</b>\\n"
-        f"🔗 Invite Users permission: <b>{'YES' if live_invite else 'NO' if live_resolved else 'UNKNOWN'}</b>\\n\\n"
-        f"👤 Requester ID: <code>{request.user_id}</code>\\n"
-        f"📋 Request: <code>#{request.id}</code>\\n\\n"
+        "📣 <b>NEW FREE GROUP PROMOTION REQUEST</b>\n\n"
+        f"👥 <b>{escape(request.group_title)}</b>\n"
+        f"🔗 <b>Submitted link:</b> {escape(request.group_link)}\n"
+        f"🆔 <b>Group ID:</b> <code>{request.group_id if group_resolved else 'Not available'}</code>\n"
+        f"🤖 Alexa membership: <b>{escape(live_status.title()) if live_resolved else 'UNKNOWN'}</b>\n"
+        f"👑 Alexa administrator: <b>{'YES' if live_admin else 'NO' if live_resolved else 'UNKNOWN'}</b>\n"
+        f"🔗 Invite Users permission: <b>{'YES' if live_invite else 'NO' if live_resolved else 'UNKNOWN'}</b>\n\n"
+        f"👤 Requester ID: <code>{request.user_id}</code>\n"
+        f"📋 Request: <code>#{request.id}</code>\n\n"
         "<b>Available actions:</b> Verify Group or Reject. After live verification succeeds, "
         "Alexa will post a verification notice in that group and show Approve & Publish."
     )
@@ -563,9 +563,9 @@ async def _send_owner_request(
         # Retry with a minimal plain-text alert so formatting/length issues
         # cannot hide the actionable request from the owner.
         fallback = (
-            "NEW FREE GROUP PROMOTION REQUEST\\n"
-            f"Request #{request.id} | Requester {request.user_id}\\n"
-            f"Group: {request.group_title}\\n"
+            "NEW FREE GROUP PROMOTION REQUEST\n"
+            f"Request #{request.id} | Requester {request.user_id}\n"
+            f"Group: {request.group_title}\n"
             f"Link: {request.group_link}"
         )
         try:
