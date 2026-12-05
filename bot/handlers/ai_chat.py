@@ -31,9 +31,9 @@ from bot.services.ai_chat_provider import AIProvidersUnavailable, ai_chat_comple
 router = Router(name="alexa_ai_chat")
 logger = logging.getLogger(__name__)
 _missing_key_logged = False
-_conversations = defaultdict(lambda: deque(maxlen=40))
+_conversations = defaultdict(lambda: deque(maxlen=20))
 _HISTORY_DB = Path("alexa_chat_history.db")
-_HISTORY_LIMIT = 40
+_HISTORY_LIMIT = 20
 _history_loaded = set()
 
 
