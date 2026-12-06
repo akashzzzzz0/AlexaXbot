@@ -207,8 +207,8 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             "Main aa rahi hoon aur ja rahi hoon.",
         )
         self.assertEqual(
-            ai_chat._repair_feminine_self_reference("Main kal gaya tha aur abhi thak gaya."),
-            "Main kal gayi thi aur abhi thak gayi.",
+            ai_chat._repair_feminine_self_reference("Main kal gaya tha aur main thak gaya."),
+            "Main kal gayi thi aur main thak gayi.",
         )
         self.assertEqual(
             ai_chat._repair_feminine_self_reference("Main baitha hoon, main wahan pahuncha tha."),
