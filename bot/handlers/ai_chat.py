@@ -34,7 +34,7 @@ _missing_key_logged = False
 _conversations = defaultdict(lambda: deque(maxlen=40))
 _HISTORY_DB = Path("alexa_chat_history.db")
 _HISTORY_LIMIT = 40
-_AI_CONTEXT_LIMIT = 8  # Recent user + Alexa messages sent to the language model.
+_AI_CONTEXT_LIMIT = 20  # Recent user + Alexa messages sent to the language model.
 _history_loaded = set()
 
 
@@ -208,7 +208,7 @@ def _social_context_instruction(text: str, history=None) -> str:
 
 def _conversation_context_instruction(text: str, history=None) -> str:
     """Build a compact conversation-state note from persisted turns."""
-    recent = list(history or [])[-8:]
+    recent = list(history or [])[-20:]
     if not recent:
         return ""
     intent = _classify_social_intent(text, recent)
