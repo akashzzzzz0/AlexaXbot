@@ -358,6 +358,26 @@ async def _resolve_private_request_from_recent_add(bot, session: AsyncSession, r
     return True, "Private link matched to the most recent group where this requester added or updated Alexa."
 
 
+def _successful_group_verification_notice(group_title: str, bot_username: str):
+    """Build the success-only group notice and its two public navigation links."""
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="➕ Add Me To Your Group",
+        url=f"https://t.me/{bot_username}?startgroup=true",
+    )
+    message = (
+        "✅ <b>ALEXA GROUP VERIFICATION SUCCESSFUL</b>\n\n"
+        f"👥 <b>{escape(group_title)}</b>\n"
+        "🤖 Alexa membership: <b>Confirmed</b>\n"
+        "👑 Administrator status: <b>Confirmed</b>\n"
+        "🔗 Invite Users permission: <b>Confirmed</b>\n"
+        "📨 The group has been verified for Alexa Free Group Promotion.\n\n"
+        "📢 <b>Check your group on our channel:</b>\n"
+        "https://t.me/+tdfGw6ekfNA4OTNk"
+    )
+    return message, builder.as_markup()
+
+
 async def _verify_and_render_promotion_request(callback: CallbackQuery, session: AsyncSession, request_id: int):
     request = await session.get(GroupPromotionRequest, request_id)
     if not request or request.status not in {"pending", "approved"}:
@@ -392,15 +412,24 @@ async def _verify_and_render_promotion_request(callback: CallbackQuery, session:
     permission_report = await _live_permission_report(callback.bot, request)
     notice_result = "Not sent"
     if resolved:
+        group_notice_markup = None
         if is_admin and can_invite:
-            group_notice = (
-                "✅ <b>ALEXA GROUP VERIFICATION SUCCESSFUL</b>\n\n"
-                f"👥 <b>{escape(request.group_title)}</b>\n"
-                "🤖 Alexa membership: <b>Confirmed</b>\n"
-                "👑 Administrator status: <b>Confirmed</b>\n"
-                "🔗 Invite Users permission: <b>Confirmed</b>\n"
-                "📨 The group has been verified for Alexa Free Group Promotion."
-            )
+            bot_info = await callback.bot.get_me()
+            if bot_info.username:
+                group_notice, group_notice_markup = _successful_group_verification_notice(
+                    request.group_title, bot_info.username
+                )
+            else:
+                group_notice = (
+                    "✅ <b>ALEXA GROUP VERIFICATION SUCCESSFUL</b>\n\n"
+                    f"👥 <b>{escape(request.group_title)}</b>\n"
+                    "🤖 Alexa membership: <b>Confirmed</b>\n"
+                    "👑 Administrator status: <b>Confirmed</b>\n"
+                    "🔗 Invite Users permission: <b>Confirmed</b>\n"
+                    "📨 The group has been verified for Alexa Free Group Promotion.\n\n"
+                    "📢 <b>Check your group on our channel:</b>\n"
+                    "https://t.me/+tdfGw6ekfNA4OTNk"
+                )
         else:
             group_notice = (
                 "⚠️ <b>ALEXA GROUP VERIFICATION REPORT</b>\n\n"
@@ -411,7 +440,7 @@ async def _verify_and_render_promotion_request(callback: CallbackQuery, session:
                 "Please update Alexa's administrator permissions before promotion approval."
             )
         try:
-            await callback.bot.send_message(request.group_id, group_notice, parse_mode="HTML")
+            await callback.bot.send_message(request.group_id, group_notice, parse_mode="HTML", reply_markup=group_notice_markup)
             notice_result = "Sent to the verified group"
         except Exception:
             logger.exception("Could not send group-promotion verification notice for request_id=%s", request.id)
