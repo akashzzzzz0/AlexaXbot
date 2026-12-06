@@ -141,3 +141,18 @@ def test_private_invite_match_rejects_multiple_live_admin_group_candidates():
     assert group is None
     assert chat is None
     assert "more than one active Alexa group" in error
+
+
+
+def test_success_notice_contains_channel_link_and_add_to_group_button():
+    from bot.handlers.group_promotion import _successful_group_verification_notice
+
+    message, markup = _successful_group_verification_notice("Test Group", "AlexaSuper_Bot")
+
+    assert "ALEXA GROUP VERIFICATION SUCCESSFUL" in message
+    assert "Check your group on our channel:" in message
+    assert "https://t.me/+tdfGw6ekfNA4OTNk" in message
+    assert len(markup.inline_keyboard) == 1
+    button = markup.inline_keyboard[0][0]
+    assert button.text == "➕ Add Me To Your Group"
+    assert button.url == "https://t.me/AlexaSuper_Bot?startgroup=true"
