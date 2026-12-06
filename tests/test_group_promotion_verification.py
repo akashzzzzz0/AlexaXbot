@@ -124,6 +124,9 @@ def test_private_invite_match_rejects_multiple_live_admin_group_candidates():
         async def scalars(self, _query):
             return FakeScalars()
 
+        async def get(self, _model, _key):
+            return None
+
     class FakeBot:
         async def get_me(self):
             return SimpleNamespace(id=999)
