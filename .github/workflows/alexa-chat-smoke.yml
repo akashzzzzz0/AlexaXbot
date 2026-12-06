@@ -1,6 +1,13 @@
 name: Alexa chat regression checks
 
 on:
+  push:
+    branches:
+      - "fix/alexa-natural-context-8-turns"
+    paths:
+      - "bot/handlers/ai_chat.py"
+      - "scripts/smoke_check.py"
+      - ".github/workflows/alexa-chat-smoke.yml"
   pull_request:
     branches:
       - main
