@@ -1561,7 +1561,7 @@ async def _ask_ai(
         "Do not copy sample lines verbatim. Generate a fresh response that fits this exact message. Before finalizing, silently check: Did I answer the actual point? Did I repeat my last reply? Did I ask an unnecessary question? Does my grammar sound feminine? If any answer is yes, revise. Output only the conversational reply. "
     )
     system_instruction += (
-        "\\n\\nSTRICT NATURAL ROMAN URDU AND DIRECT-CONTEXT OVERRIDE: "
+        "\n\nSTRICT NATURAL ROMAN URDU AND DIRECT-CONTEXT OVERRIDE: "
         "Use plain, everyday Roman Urdu/Hinglish. Avoid invented phrases, awkward literal translations, "
         "incorrect words, and unnatural expressions. Prefer simple wording that a person would actually say. "
         "Match the sender's casual or serious tone without exaggerating slang. "
@@ -1581,7 +1581,7 @@ async def _ask_ai(
         "or vague 'samajh gayi' replies."
     )
     # Preserve the full persisted conversation for continuity and recovery, but
-    # send only the newest eight user/assistant turns to every AI provider.
+    # send only the newest eight user/assistant messages to every AI provider.
     recent_history = list(history)[-_AI_CONTEXT_LIMIT:]
     messages = [
         {"role": role, "content": old_text}
