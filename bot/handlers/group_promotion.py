@@ -366,13 +366,13 @@ def _successful_group_verification_notice(group_title: str, bot_username: str):
         url=f"https://t.me/{bot_username}?startgroup=true",
     )
     message = (
-        "✅ <b>ALEXA GROUP VERIFICATION SUCCESSFUL</b>\\n\\n"
-        f"👥 <b>{escape(group_title)}</b>\\n"
-        "🤖 Alexa membership: <b>Confirmed</b>\\n"
-        "👑 Administrator status: <b>Confirmed</b>\\n"
-        "🔗 Invite Users permission: <b>Confirmed</b>\\n"
-        "📨 The group has been verified for Alexa Free Group Promotion.\\n\\n"
-        "📢 <b>Check your group on our channel:</b>\\n"
+        "✅ <b>ALEXA GROUP VERIFICATION SUCCESSFUL</b>\n\n"
+        f"👥 <b>{escape(group_title)}</b>\n"
+        "🤖 Alexa membership: <b>Confirmed</b>\n"
+        "👑 Administrator status: <b>Confirmed</b>\n"
+        "🔗 Invite Users permission: <b>Confirmed</b>\n"
+        "📨 The group has been verified for Alexa Free Group Promotion.\n\n"
+        "📢 <b>Check your group on our channel:</b>\n"
         "https://t.me/+tdfGw6ekfNA4OTNk"
     )
     return message, builder.as_markup()
@@ -421,13 +421,13 @@ async def _verify_and_render_promotion_request(callback: CallbackQuery, session:
                 )
             else:
                 group_notice = (
-                    "✅ <b>ALEXA GROUP VERIFICATION SUCCESSFUL</b>\\n\\n"
-                    f"👥 <b>{escape(request.group_title)}</b>\\n"
-                    "🤖 Alexa membership: <b>Confirmed</b>\\n"
-                    "👑 Administrator status: <b>Confirmed</b>\\n"
-                    "🔗 Invite Users permission: <b>Confirmed</b>\\n"
-                    "📨 The group has been verified for Alexa Free Group Promotion.\\n\\n"
-                    "📢 <b>Check your group on our channel:</b>\\n"
+                    "✅ <b>ALEXA GROUP VERIFICATION SUCCESSFUL</b>\n\n"
+                    f"👥 <b>{escape(request.group_title)}</b>\n"
+                    "🤖 Alexa membership: <b>Confirmed</b>\n"
+                    "👑 Administrator status: <b>Confirmed</b>\n"
+                    "🔗 Invite Users permission: <b>Confirmed</b>\n"
+                    "📨 The group has been verified for Alexa Free Group Promotion.\n\n"
+                    "📢 <b>Check your group on our channel:</b>\n"
                     "https://t.me/+tdfGw6ekfNA4OTNk"
                 )
         else:
