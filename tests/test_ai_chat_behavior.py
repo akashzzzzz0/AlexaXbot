@@ -202,6 +202,18 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             ai_chat._repair_feminine_self_reference("Main samajh gaya."),
             "Main samajh gayi.",
         )
+        self.assertEqual(
+            ai_chat._repair_feminine_self_reference("Main aa raha hoon aur ja raha hoon."),
+            "Main aa rahi hoon aur ja rahi hoon.",
+        )
+        self.assertEqual(
+            ai_chat._repair_feminine_self_reference("Main kal gaya tha aur main thak gaya."),
+            "Main kal gayi thi aur main thak gayi.",
+        )
+        self.assertEqual(
+            ai_chat._repair_feminine_self_reference("Main baitha hoon, main wahan pahuncha tha."),
+            "Main baithi hoon, main wahan pahunchi thi.",
+        )
 
     def test_smart_reply_allows_about_seventy_percent_of_untagged_messages(self):
         self.assertEqual(ai_chat._SMART_REPLY_CHANCE, 0.70)
