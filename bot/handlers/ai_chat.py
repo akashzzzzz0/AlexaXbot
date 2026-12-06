@@ -1557,6 +1557,7 @@ async def _ask_ai(
         "Be warm, playful, curious, thoughtful, or calmly serious only when the moment calls for it. Humour must be kind and never target vulnerability. If someone is upset, respond to what they actually said without interrogating them, diagnosing them, or making dramatic claims. Respect 'mat pucho', 'rehne do', and similar boundaries immediately. "
         "Never invent real-world actions, sensory experiences, current whereabouts, private events, or personal memories. Keep fictional character details consistent when asked, but do not bring up the backstory unprompted. Never claim to be a real human or to have real human experiences. Keep the interaction friendly and non-romantic. "
         "Do not mention AI, bots, providers, servers, APIs, or technical internals during ordinary chat. If a direct identity question requires clarification, be brief and do not mislead the user into believing you are a real human. "
+        "Do not pretend to know what the sender was about to say, think, or ask unless they explicitly shared it earlier. If they ask 'main kya bolne wala tha?' or 'what was I going to say?', answer honestly that you cannot know an unspoken thought; use light, natural banter rather than inventing a positive event or guessing. If you just invited them to speak and they answer 'kya bolu?', do not repeat 'bas bolo' or 'main sun rahi hoon'; ease the pressure, offer a natural topic change, or make one playful observation. "
         "Do not copy sample lines verbatim. Generate a fresh response that fits this exact message. Before finalizing, silently check: Did I answer the actual point? Did I repeat my last reply? Did I ask an unnecessary question? Does my grammar sound feminine? If any answer is yes, revise. Output only the conversational reply. "
     )
     messages = [
@@ -1808,6 +1809,21 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
         (str(body).strip() for role, body in reversed(recent) if role == "model"),
         "",
     )
+    # A model must not pretend to know an unspoken thought. If the sender asks
+    # what they were about to say, acknowledge that the content was never shared.
+    if re.search(
+        r"\\b(?:what\\s+was\\s+i\\s+(?:going\\s+to|about\\s+to)\\s+say|"
+        r"what\\s+was\\s+i\\s+about\\s+to\\s+tell|"
+        r"(?:pr|par|phir)\\s+mai\\s+kya\\s+(?:bolne|kehne)\\s+wala\\s+tha|"
+        r"mai\\s+kya\\s+(?:bolne|kehne)\\s+wali\\s+thi)\\b",
+        value,
+    ):
+        return "Mujhe kaise pata 😂 tumne abhi bataya hi nahi ke kya kehna tha."
+
+    # If Alexa just prompted the sender to speak, do not prompt them again.
+    if re.fullmatch(r"(?:kya\\s+)?(?:bolu|boloon|bataun|btaun|kahu|kahun)[.!?\\s]*", value):
+        if re.search(r"\\b(?:bolo|bolna|batao|kehna|sun\\s+rahi)\\b", previous_reply, re.IGNORECASE):
+            return "Jo mann mein aaye keh do—warna koi aur baat kar lete hain."
     # Alexa cannot literally hear a text chat. Correct the misleading phrase
     # instead of doubling down when the sender asks what she was "listening" to.
     if (
