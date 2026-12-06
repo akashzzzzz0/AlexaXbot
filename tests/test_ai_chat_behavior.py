@@ -212,6 +212,66 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         with patch("bot.handlers.ai_chat.random.random", return_value=0.71):
             self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(other)))
 
+    def test_unspoken_intention_question_never_gets_an_invented_answer(self):
+        history = deque([
+            ("user", "Kaha nahi hota, kara hota ha"),
+            ("model", "Haan, samajh gayi. Tum jo bolne wale the, wo sach mein bohot badhiya hua."),
+        ])
+        answer = ai_chat._deterministic_context_reply("Pr Mai Kya bolne Wala tha", history)
+        self.assertEqual(
+            answer,
+            "Mujhe kaise pata 😂 tumne abhi bataya hi nahi ke kya kehna tha.",
+        )
+
+    def test_kya_bolu_after_alexa_prompt_does_not_repeat_listening_prompt(self):
+        history = deque([
+            ("user", "Pr Mai Kya bolne Wala tha"),
+            ("model", "Toh bolo na, main sun rahi hoon."),
+        ])
+        answer = ai_chat._deterministic_context_reply("Kya bolu", history)
+        self.assertEqual(
+            answer,
+            "Jo mann mein aaye keh do—warna koi aur baat kar lete hain.",
+        )
+
+    def test_standalone_greetings_bypass_active_group_gate_and_group_cooldown(self):
+        message = _group_message("Good morning", chat_id=-1007771)
+        ai_chat._smart_reply_last_check[message.chat.id] = 499.0
+        with (
+            patch.object(ai_chat, "_group_conversation_is_active", return_value=True),
+            patch("bot.handlers.ai_chat.time.monotonic", return_value=500.0),
+            patch("bot.handlers.ai_chat.random.random", return_value=0.99),
+        ):
+            self.assertTrue(ai_chat._should_smart_reply(message, message.text, history=()))
+
+    def test_active_group_can_join_general_chat_at_the_existing_eighteen_percent_rate(self):
+        message = _group_message("Aaj mausam bohat acha hai", chat_id=-1007772)
+        with (
+            patch.object(ai_chat, "_group_conversation_is_active", return_value=True),
+            patch("bot.handlers.ai_chat.time.monotonic", return_value=600.0),
+            patch("bot.handlers.ai_chat.random.random", return_value=0.17),
+        ):
+            self.assertTrue(ai_chat._should_smart_reply(message, message.text, history=()))
+
+        other = _group_message("Aaj mausam bohat acha hai", chat_id=-1007773)
+        with (
+            patch.object(ai_chat, "_group_conversation_is_active", return_value=True),
+            patch("bot.handlers.ai_chat.time.monotonic", return_value=600.0),
+            patch("bot.handlers.ai_chat.random.random", return_value=0.19),
+        ):
+            self.assertFalse(ai_chat._should_smart_reply(other, other.text, history=()))
+
+    def test_greetings_still_respect_the_per_sender_cooldown(self):
+        message = _group_message("Hi", chat_id=-1007774)
+        user_key = (message.chat.id, message.from_user.id)
+        ai_chat._smart_reply_user_last_check[user_key] = 499.0
+        with (
+            patch.object(ai_chat, "_group_conversation_is_active", return_value=True),
+            patch("bot.handlers.ai_chat.time.monotonic", return_value=500.0),
+            patch("bot.handlers.ai_chat.random.random", return_value=0.0),
+        ):
+            self.assertFalse(ai_chat._should_smart_reply(message, message.text, history=()))
+
     def test_active_group_conversation_sometimes_joins_varied_topics(self):
         chat_id = -100552
         now = __import__("time").monotonic()
