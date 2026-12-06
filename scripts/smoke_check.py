@@ -166,7 +166,7 @@ for callback in keyboard_callbacks:
 # Alexa conversation quality contract: retain persisted history, but bound each model request.
 ai_chat_source = (ROOT / "bot" / "handlers" / "ai_chat.py").read_text(encoding="utf-8")
 for needle in (
-    "_AI_CONTEXT_LIMIT = 8",
+    "_AI_CONTEXT_LIMIT = 20",
     "recent_history = list(history)[-_AI_CONTEXT_LIMIT:]",
     "STRICT NATURAL ROMAN URDU AND DIRECT-CONTEXT OVERRIDE",
     "immediately preceding reply",
