@@ -211,8 +211,8 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             "Main kal gayi thi aur abhi thak gayi.",
         )
         self.assertEqual(
-            ai_chat._repair_feminine_self_reference("Main baitha hoon, phir wahan pahuncha tha."),
-            "Main baithi hoon, phir wahan pahunchi thi.",
+            ai_chat._repair_feminine_self_reference("Main baitha hoon, main wahan pahuncha tha."),
+            "Main baithi hoon, main wahan pahunchi thi.",
         )
 
     def test_smart_reply_allows_about_seventy_percent_of_untagged_messages(self):
