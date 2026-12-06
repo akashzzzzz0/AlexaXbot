@@ -1806,6 +1806,11 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
         (str(body).strip() for role, body in reversed(recent) if role == "user"),
         "",
     )
+    previous_reply = next(
+        (str(body).strip() for role, body in reversed(recent) if role == "model"),
+        "",
+    )
+
     # Do not guess an unspoken thought when the sender asks what they were about to say.
     if re.search(
         r"\b(?:what\s+was\s+i\s+(?:going\s+to|about\s+to)\s+say|"
@@ -1820,10 +1825,6 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     if re.fullmatch(r"(?:kya\s+)?(?:bolu|boloon|bataun|btaun|kahu|kahun)[.!?\s]*", value):
         if re.search(r"\b(?:bolo|bolna|batao|kehna|sun\s+rahi)\b", previous_reply, re.IGNORECASE):
             return "Jo mann mein aaye keh do—warna koi aur baat kar lete hain."
-    previous_reply = next(
-        (str(body).strip() for role, body in reversed(recent) if role == "model"),
-        "",
-    )
     # Alexa cannot literally hear a text chat. Correct the misleading phrase
     # instead of doubling down when the sender asks what she was "listening" to.
     if (
