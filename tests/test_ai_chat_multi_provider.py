@@ -248,6 +248,8 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
 class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         ai._provider_chain_logged = False
+        # Keep account-order assertions deterministic across test cases.
+        ai._cloudflare_rotation_index = 0
 
     async def test_second_cloudflare_account_is_used_after_first_fails(self):
         calls = []
@@ -292,7 +294,7 @@ class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
             answer = await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
 
         self.assertEqual(answer, "Second account reply")
-        self.assertEqual(calls, [("account-one", 20.0), ("account-two", 10.0)])
+        self.assertEqual(calls, [("account-one", 15.0), ("account-two", 15.0)])
 
     async def test_cloudflare_accounts_deduplicate_by_account_id_even_with_different_tokens(self):
         with (
