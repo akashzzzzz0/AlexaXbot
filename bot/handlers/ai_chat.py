@@ -1122,63 +1122,37 @@ def _is_repeated_sender_burst(message: Message, now: float | None = None) -> boo
 
 
 def _should_smart_reply(message: Message, text: str, *, history=None, allow_active_group: bool = True) -> bool:
-    """Apply the same 70/30 selection and cooldowns to all untagged group chat."""
+    """Always admit greetings; selectively pace other untagged group chat."""
     if not _looks_like_smart_reply_candidate(text, history):
         return False
     if _message_mentions_another_member(message, text):
         return False
-    # In a live member-to-member exchange, avoid jumping into ordinary
-    # statements. Allow a rare reply only to a clear group-wide question so
-    # Alexa can still contribute occasionally without dominating the chat.
+    is_greeting = bool(_GREETING_RE.fullmatch((text or "").strip()))
     active_group = _group_conversation_is_active(message.chat.id)
-    # During active member-to-member chat, Alexa may occasionally join
-    # several kinds of broadly relevant conversation, not just questions:
-    # light jokes, reactions, shared interests, recommendations and plans.
-    # Avoid treating every ordinary statement as an invitation.
-    group_invitation = re.search(
-        r"[?？]|\b(?:"
-        r"kya|kaun|kon|who|what|where|when|why|how|anyone|anybody|"
-        r"koi\s+(?:jaanta|bata|know)|does\s+anyone|"
-        r"joke| मजाक|mazaak|mazak|funny|haha|lol|lmao|"
-        r"music|song|songs|gaana|movie|movies|film|series|anime|"
-        r"game|gaming|football|cricket|sports|match|"
-        r"food|khana|pizza|chai|coffee|restaurant|"
-        r"weekend|plan|plans|trip|travel|outing|"
-        r"recommend|suggestion|suggest|idea|ideas|"
-        r"opinion|thoughts|favourite|favorite|"
-        r"congrats|congratulations|birthday|celebrate|"
-        r"mood|bored|excited|"
-        r"relatable|same here|literally|"
-        r"rate this|choose one|pick one|"
-        r"what if|imagine|"
-        r"yaar suno|suno zara|ek baat|"
-        r")\b|[😂🤣😅😄😆🙃]",
-        text,
-        re.IGNORECASE,
-    )
-    if active_group and not group_invitation:
-        return False
 
     now = time.monotonic()
     last_group_reply = _smart_reply_last_check.get(message.chat.id)
-    if last_group_reply is not None and now - last_group_reply < _SMART_REPLY_GROUP_COOLDOWN_SECONDS:
+    if (
+        not is_greeting
+        and last_group_reply is not None
+        and now - last_group_reply < _SMART_REPLY_GROUP_COOLDOWN_SECONDS
+    ):
         return False
     user_key = (message.chat.id, message.from_user.id)
     last_user_reply = _smart_reply_user_last_check.get(user_key)
     if last_user_reply is not None and now - last_user_reply < _SMART_REPLY_USER_COOLDOWN_SECONDS:
         return False
-    # Quiet groups retain the agreed 70/30 selection. In active chats,
-    # keep interruptions occasional (18%) even for broader conversation hooks.
-    chance = 0.18 if active_group else _SMART_REPLY_CHANCE
+
+    # Quiet groups retain the agreed 70% reply / 30% ignore balance.
+    # During active conversations Alexa can still join varied topics, but only
+    # occasionally (18%) so she does not take over the discussion.
+    chance = 1.0 if is_greeting else (0.18 if active_group else _SMART_REPLY_CHANCE)
     if random.random() >= chance:
         return False
-    # Reserve the group/user pacing slot when an unsolicited AI attempt is
-    # selected, not only after Telegram successfully sends a reply. This
-    # prevents provider outages from triggering a fresh fallback chain on
-    # every subsequent group message.
     _smart_reply_last_check[message.chat.id] = now
     _smart_reply_user_last_check[user_key] = now
     return True
+
 
 def _incoming_message_text(message: Message) -> str:
     """Read either ordinary Telegram text or a media caption."""
@@ -1558,6 +1532,7 @@ async def _ask_ai(
         "Be warm, playful, curious, thoughtful, or calmly serious only when the moment calls for it. Humour must be kind and never target vulnerability. If someone is upset, respond to what they actually said without interrogating them, diagnosing them, or making dramatic claims. Respect 'mat pucho', 'rehne do', and similar boundaries immediately. "
         "Never invent real-world actions, sensory experiences, current whereabouts, private events, or personal memories. Keep fictional character details consistent when asked, but do not bring up the backstory unprompted. Never claim to be a real human or to have real human experiences. Keep the interaction friendly and non-romantic. "
         "Do not mention AI, bots, providers, servers, APIs, or technical internals during ordinary chat. If a direct identity question requires clarification, be brief and do not mislead the user into believing you are a real human. "
+        "Do not pretend to know what the sender was about to say, think, or ask unless they explicitly shared it earlier. If they ask 'main kya bolne wala tha?' or 'what was I going to say?', answer honestly that you cannot know an unspoken thought; use light, natural banter rather than inventing a positive event or guessing. If you just invited them to speak and they answer 'kya bolu?', do not repeat 'bas bolo' or 'main sun rahi hoon'; ease the pressure, offer a natural topic change, or make one playful observation. "
         "Do not copy sample lines verbatim. Generate a fresh response that fits this exact message. Before finalizing, silently check: Did I answer the actual point? Did I repeat my last reply? Did I ask an unnecessary question? Does my grammar sound feminine? If any answer is yes, revise. Output only the conversational reply. "
     )
     system_instruction += (
@@ -1831,6 +1806,20 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
         (str(body).strip() for role, body in reversed(recent) if role == "user"),
         "",
     )
+    # Do not guess an unspoken thought when the sender asks what they were about to say.
+    if re.search(
+        r"\b(?:what\s+was\s+i\s+(?:going\s+to|about\s+to)\s+say|"
+        r"what\s+was\s+i\s+about\s+to\s+tell|"
+        r"(?:pr|par|phir)\s+mai\s+kya\s+(?:bolne|kehne)\s+wala\s+tha|"
+        r"mai\s+kya\s+(?:bolne|kehne)\s+wali\s+thi)\b",
+        value,
+    ):
+        return "Mujhe kaise pata 😂 tumne abhi bataya hi nahi ke kya kehna tha."
+
+    # If Alexa just prompted the sender to speak, do not prompt them again.
+    if re.fullmatch(r"(?:kya\s+)?(?:bolu|boloon|bataun|btaun|kahu|kahun)[.!?\s]*", value):
+        if re.search(r"\b(?:bolo|bolna|batao|kehna|sun\s+rahi)\b", previous_reply, re.IGNORECASE):
+            return "Jo mann mein aaye keh do—warna koi aur baat kar lete hain."
     previous_reply = next(
         (str(body).strip() for role, body in reversed(recent) if role == "model"),
         "",
