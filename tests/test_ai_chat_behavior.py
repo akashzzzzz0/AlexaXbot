@@ -869,5 +869,42 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         asyncio.run(scenario())
 
 
+    def test_final_alexa_voice_contract_prioritizes_natural_non_repetitive_chat(self):
+        async def scenario():
+            history = [
+                ("user", "Aaj mood off hai"),
+                ("model", "Kya hua?"),
+            ]
+            with patch(
+                "bot.handlers.ai_chat.ai_chat_completion",
+                new_callable=AsyncMock,
+                return_value="Acha, samajh gayi. Koi jaldi nahi.",
+            ) as completion:
+                answer = await ai_chat._ask_ai(
+                    "Bas rehne do", deque(history), conversation_id="test:voice"
+                )
+            self.assertEqual(answer, "Acha, samajh gayi. Koi jaldi nahi.")
+            system = completion.await_args.kwargs["system"]
+            self.assertIn("FINAL NATURAL ALEXA VOICE", system)
+            self.assertIn("Do not reuse the same phrase or conversational move", system)
+            self.assertIn("Never invent real-world actions, sensory experiences", system)
+            self.assertIn("Keep the interaction friendly and non-romantic", system)
+            self.assertIn("Use natural Roman Urdu/Hinglish", system)
+        asyncio.run(scenario())
+
+    def test_alexa_voice_contract_does_not_force_a_question_or_emotion_every_turn(self):
+        async def scenario():
+            with patch(
+                "bot.handlers.ai_chat.ai_chat_completion",
+                new_callable=AsyncMock,
+                return_value="Theek hai, koi pressure nahi.",
+            ) as completion:
+                await ai_chat._ask_ai("Rehne do", deque(), conversation_id="test:flow")
+            system = completion.await_args.kwargs["system"]
+            self.assertIn("Do not force every reply to be short, cheerful, emotional, funny, or end with a question", system)
+            self.assertIn("Respect 'mat pucho', 'rehne do'", system)
+        asyncio.run(scenario())
+
+
 if __name__ == "__main__":
     unittest.main()
