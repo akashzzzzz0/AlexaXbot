@@ -870,6 +870,28 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         asyncio.run(scenario())
 
 
+    def test_unspoken_intention_question_never_gets_an_invented_answer(self):
+        history = deque([
+            ("user", "Kaha nahi hota, kara hota ha"),
+            ("model", "Haan, samajh gayi. Tum jo bolne wale the, wo sach mein bohot badhiya hua."),
+        ])
+        answer = ai_chat._deterministic_context_reply("Pr Mai Kya bolne Wala tha", history)
+        self.assertEqual(
+            answer,
+            "Mujhe kaise pata 😂 tumne abhi bataya hi nahi ke kya kehna tha.",
+        )
+
+    def test_kya_bolu_after_alexa_prompt_does_not_repeat_listening_prompt(self):
+        history = deque([
+            ("user", "Pr Mai Kya bolne Wala tha"),
+            ("model", "Toh bolo na, main sun rahi hoon."),
+        ])
+        answer = ai_chat._deterministic_context_reply("Kya bolu", history)
+        self.assertEqual(
+            answer,
+            "Jo mann mein aaye keh do—warna koi aur baat kar lete hain.",
+        )
+
     def test_final_alexa_voice_contract_prioritizes_natural_non_repetitive_chat(self):
         async def scenario():
             history = [
