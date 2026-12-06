@@ -1812,17 +1812,17 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     # A model must not pretend to know an unspoken thought. If the sender asks
     # what they were about to say, acknowledge that the content was never shared.
     if re.search(
-        r"\\b(?:what\\s+was\\s+i\\s+(?:going\\s+to|about\\s+to)\\s+say|"
-        r"what\\s+was\\s+i\\s+about\\s+to\\s+tell|"
-        r"(?:pr|par|phir)\\s+mai\\s+kya\\s+(?:bolne|kehne)\\s+wala\\s+tha|"
-        r"mai\\s+kya\\s+(?:bolne|kehne)\\s+wali\\s+thi)\\b",
+        r"\b(?:what\s+was\s+i\s+(?:going\s+to|about\s+to)\s+say|"
+        r"what\s+was\s+i\s+about\s+to\s+tell|"
+        r"(?:pr|par|phir)\s+mai\s+kya\s+(?:bolne|kehne)\s+wala\s+tha|"
+        r"mai\s+kya\s+(?:bolne|kehne)\s+wali\s+thi)\b",
         value,
     ):
         return "Mujhe kaise pata 😂 tumne abhi bataya hi nahi ke kya kehna tha."
 
     # If Alexa just prompted the sender to speak, do not prompt them again.
-    if re.fullmatch(r"(?:kya\\s+)?(?:bolu|boloon|bataun|btaun|kahu|kahun)[.!?\\s]*", value):
-        if re.search(r"\\b(?:bolo|bolna|batao|kehna|sun\\s+rahi)\\b", previous_reply, re.IGNORECASE):
+    if re.fullmatch(r"(?:kya\s+)?(?:bolu|boloon|bataun|btaun|kahu|kahun)[.!?\s]*", value):
+        if re.search(r"\b(?:bolo|bolna|batao|kehna|sun\s+rahi)\b", previous_reply, re.IGNORECASE):
             return "Jo mann mein aaye keh do—warna koi aur baat kar lete hain."
     # Alexa cannot literally hear a text chat. Correct the misleading phrase
     # instead of doubling down when the sender asks what she was "listening" to.
