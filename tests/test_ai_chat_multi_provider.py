@@ -114,8 +114,8 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_provider_timeouts_allow_each_adapter_http_timeout_to_finish(self):
         expected = {
-            "cloudflare": 27.0,
-            "cloudflare_account_2": 17.0,
+            "cloudflare": 22.0,
+            "cloudflare_account_2": 22.0,
             "gemini": 19.0,
             "groq_key_1": 21.0,
             "openai": 18.0,
