@@ -163,6 +163,18 @@ for callback in keyboard_callbacks:
     if callback not in exact_callbacks and not any(callback.startswith(prefix) for prefix in callback_prefixes):
         errors.append(f"Keyboard callback has no matching callback-query handler: {callback}")
 
+# Alexa conversation quality contract: retain persisted history, but bound each model request.
+ai_chat_source = (ROOT / "bot" / "handlers" / "ai_chat.py").read_text(encoding="utf-8")
+for needle in (
+    "_AI_CONTEXT_LIMIT = 8",
+    "recent_history = list(history)[-_AI_CONTEXT_LIMIT:]",
+    "STRICT NATURAL ROMAN URDU AND DIRECT-CONTEXT OVERRIDE",
+    "immediately preceding reply",
+    "Do not assume the sender is tired, sad, lonely, upset, or needs comfort",
+):
+    if needle not in ai_chat_source:
+        errors.append(f"Alexa conversation quality regression: missing {needle!r}")
+
 if errors:
     print("SMOKE CHECK FAILED")
     print("\n".join("- " + e for e in errors))
