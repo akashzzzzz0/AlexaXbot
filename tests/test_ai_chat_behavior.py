@@ -887,7 +887,7 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
             self.assertEqual(answer, "Acha, samajh gayi. Koi jaldi nahi.")
             system = completion.await_args.kwargs["system"]
             self.assertIn("FINAL NATURAL ALEXA VOICE", system)
-            self.assertIn("Do not reuse the same phrase or conversational move", system)
+            self.assertIn("do not reuse the same phrase or conversational move", system)
             self.assertIn("Never invent real-world actions, sensory experiences", system)
             self.assertIn("Keep the interaction friendly and non-romantic", system)
             self.assertIn("Use natural Roman Urdu/Hinglish", system)
