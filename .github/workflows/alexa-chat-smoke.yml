@@ -1,0 +1,28 @@
+name: Alexa chat regression checks
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "bot/handlers/ai_chat.py"
+      - "scripts/smoke_check.py"
+      - ".github/workflows/alexa-chat-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run repository smoke checks
+        run: python scripts/smoke_check.py
+      - name: Compile Python sources
+        run: python -m compileall -q bot scripts
