@@ -248,6 +248,8 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
 class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         ai._provider_chain_logged = False
+        # Keep account-order assertions deterministic across test cases.
+        ai._cloudflare_rotation_index = 0
 
     async def test_second_cloudflare_account_is_used_after_first_fails(self):
         calls = []
