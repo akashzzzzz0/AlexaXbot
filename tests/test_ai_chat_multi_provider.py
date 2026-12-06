@@ -292,7 +292,7 @@ class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
             answer = await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
 
         self.assertEqual(answer, "Second account reply")
-        self.assertEqual(calls, [("account-one", 20.0), ("account-two", 10.0)])
+        self.assertEqual(calls, [("account-one", 15.0), ("account-two", 15.0)])
 
     async def test_cloudflare_accounts_deduplicate_by_account_id_even_with_different_tokens(self):
         with (
