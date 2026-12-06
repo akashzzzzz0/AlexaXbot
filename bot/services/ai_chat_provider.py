@@ -746,10 +746,10 @@ class AIProvidersUnavailable(RuntimeError):
 
 def _provider_attempt_timeout(provider_name: str) -> float:
     """Outer timeout aligned with adapter HTTP read/connect limits plus a margin."""
-    if provider_name == "cloudflare":
-        return 27.0  # 20s read + 5s connect + margin
-    if provider_name.startswith("cloudflare_account_"):
-        return 17.0  # 10s read + 5s connect + margin
+    if provider_name == "cloudflare" or provider_name.startswith("cloudflare_account_"):
+        # Both Cloudflare accounts use a 15s adapter timeout plus 5s connect.
+        # Keep the outer guard above that combined window for either account.
+        return 22.0
     if provider_name == "gemini":
         return 19.0  # 11.5s read + 5s connect + margin
     if provider_name.startswith("groq_key_"):
