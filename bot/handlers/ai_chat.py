@@ -1313,6 +1313,12 @@ def _repair_feminine_self_reference(answer: str) -> str:
     if not answer:
         return answer
     repairs = (
+        # Cover common movement and past-tense forms missed by the original list.
+        (r"\b(aa|ja|reh|nikal|pahunch|laut|baith|uth|so|chal)\s+raha\s+(?:hu|hun|hoon)\b",
+         lambda match: f"{match.group(1)} rahi hoon"),
+        (r"\b(main|mai|mein)\s+(?:(kal|aaj|abhi|wahan|wahaan)\s+)?(gaya|aaya|baitha|utha|soya|nikla|pahuncha|lota|chala)\s+tha\b",
+         lambda match: f"{match.group(1)} {(match.group(2) + ' ') if match.group(2) else ''}{ {'gaya':'gayi','aaya':'aayi','baitha':'baithi','utha':'uthi','soya':'soyi','nikla':'nikli','pahuncha':'pahunchi','lota':'loti','chala':'chali'}[match.group(3).casefold()]} thi"),
+        (r"\b(main|mai|mein)\s+thak\s+gaya\b", lambda match: f"{match.group(1)} thak gayi"),
         (r"\bsun(?:ta| raha)\s+(?:hu|hun|hoon)\b", "sunti hoon"),
         (r"\bsamajh(?:ta| raha)\s+(?:hu|hun|hoon)\b", "samajhti hoon"),
         (r"\bkar(?:ta| raha)\s+(?:hu|hun|hoon)\b", "karti hoon"),
