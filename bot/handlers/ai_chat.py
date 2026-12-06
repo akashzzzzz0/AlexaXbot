@@ -808,16 +808,31 @@ async def _send_proactive_group_message(chat_id: int, state: dict) -> bool:
         return False
 
 
+async def _scan_proactive_group_states(now: float, today: str) -> None:
+    """Scan groups independently so one malformed state cannot stop all proactive chat."""
+    for chat_id, state in list(_group_proactive_states.items()):
+        try:
+            if not _proactive_group_due(state, now, today):
+                continue
+            await _send_proactive_group_message(chat_id, state)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Isolate unexpected per-group failures and retry that group later.
+            if isinstance(state, dict):
+                state["next_send_at"] = time.monotonic() + 30 * 60
+            logger.warning(
+                "Proactive scheduler isolated a group failure for chat_id=%s: %s",
+                chat_id, type(exc).__name__,
+            )
+
+
 async def _run_proactive_group_scheduler() -> None:
     """Check known active groups periodically; each group has its own daily cap."""
     while True:
         await asyncio.sleep(_GROUP_PROACTIVE_SCAN_SECONDS)
         today = datetime.now(ZoneInfo("Asia/Karachi")).date().isoformat()
-        now = time.monotonic()
-        for chat_id, state in list(_group_proactive_states.items()):
-            if not _proactive_group_due(state, now, today):
-                continue
-            await _send_proactive_group_message(chat_id, state)
+        await _scan_proactive_group_states(time.monotonic(), today)
 
 
 def _ensure_proactive_group_scheduler(bot) -> None:
