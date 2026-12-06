@@ -870,6 +870,28 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         self.assertTrue(ai_chat._is_group_spam_message("same", ["same", "same", "same"]))
         self.assertTrue(ai_chat._is_group_spam_message("five", ["one", "two", "three", "four", "five"]))
 
+    def test_proactive_scheduler_isolates_one_group_failure_from_other_groups(self):
+        async def scenario():
+            ai_chat._group_proactive_states.update({-1001: {}, -1002: {}})
+            with (
+                patch(
+                    "bot.handlers.ai_chat._proactive_group_due",
+                    side_effect=[RuntimeError("bad group state"), True],
+                ),
+                patch(
+                    "bot.handlers.ai_chat._send_proactive_group_message",
+                    new_callable=AsyncMock,
+                ) as send_message,
+                patch("bot.handlers.ai_chat.time.monotonic", return_value=5000.0),
+            ):
+                await ai_chat._scan_proactive_group_states(5000.0, "2026-12-06")
+            send_message.assert_awaited_once_with(-1002, ai_chat._group_proactive_states[-1002])
+            self.assertEqual(
+                ai_chat._group_proactive_states[-1001]["next_send_at"],
+                6800.0,
+            )
+        asyncio.run(scenario())
+
     def test_proactive_group_daily_cap_resets_on_new_local_day(self):
         state = {
             "day": "2026-11-28",
