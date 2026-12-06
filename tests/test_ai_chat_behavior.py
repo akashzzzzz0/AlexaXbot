@@ -212,6 +212,19 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         with patch("bot.handlers.ai_chat.random.random", return_value=0.71):
             self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(other)))
 
+    def test_ai_context_uses_twenty_recent_turns_for_follow_up_resolution(self):
+        history = deque()
+        history.append(("user", "Earlier question"))
+        history.append(("model", "The earlier answer"))
+        for index in range(9):
+            history.append(("user", f"Unrelated turn {index}"))
+            history.append(("model", f"Unrelated reply {index}"))
+        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 20)
+        context = ai_chat._conversation_context_instruction("Kya bolu?", history)
+        self.assertIn("Resolve this short follow-up", context)
+        self.assertIn("Previous sender message: Unrelated turn 8", context)
+        self.assertIn("Previous Alexa reply: Unrelated reply 8", context)
+
     def test_unspoken_intention_question_never_gets_an_invented_answer(self):
         history = deque([
             ("user", "Kaha nahi hota, kara hota ha"),
