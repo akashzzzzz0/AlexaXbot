@@ -1837,25 +1837,25 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     # A direct check-in about Alexa's day must be answered as a question about Alexa,
     # not flipped into an awkward question about the sender.
     if (
-        re.search(r"\\b(?:kesa|kaisa|kaisi|kesi)\\b", value)
-        and re.search(r"\\b(?:din|day)\\b", value)
+        re.search(r"\b(?:kesa|kaisa|kaisi|kesi)\b", value)
+        and re.search(r"\b(?:din|day)\b", value)
         and (
-            re.search(r"\\b(?:jaa|ja|ja\\s+raha|ja\\s+rahi)\\b", value)
-            or re.search(r"\\b(?:how\\s+is|how\\'s|hows)\\s+(?:your\\s+)?day\\b", value)
+            re.search(r"\b(?:jaa|ja|ja\s+raha|ja\s+rahi)\b", value)
+            or re.search(r"\b(?:how\s+is|how\'s|hows)\s+(?:your\s+)?day\b", value)
         )
     ):
         return "Mera din achha ja raha hai, tumhara kaisa ja raha hai?"
 
     # If an earlier reply garbled that check-in, explain the intended meaning
     # instead of challenging the sender with another vague question.
-    if re.search(r"\\b(?:kya|kia)\\s+(?:matlab|mtlb)\\b", value) and re.search(
-        r"tum\\s+ja+a?\\s+rahi\\s+ho\\s+kya\\s+din", previous_reply, re.IGNORECASE
+    if re.search(r"\b(?:kya|kia)\s+(?:matlab|mtlb)\b", value) and re.search(
+        r"tum\s+ja+a?\s+rahi\s+ho\s+kya\s+din", previous_reply, re.IGNORECASE
     ):
         return "Meri wording galat thi—tumne mera aaj ka din poocha tha. Mera din achha ja raha hai."
 
     if re.search(
-        r"\\b(?:main|mai|mein)\\s+lark[ai]\\s+hu\\b", value
-    ) and re.search(r"tum\\s+ja+a?\\s+rahi\\s+ho\\s+kya\\s+din", previous_reply, re.IGNORECASE):
+        r"\b(?:main|mai|mein)\s+lark[ai]\s+hu\b", value
+    ) and re.search(r"tum\s+ja+a?\s+rahi\s+ho\s+kya\s+din", previous_reply, re.IGNORECASE):
         return "Haan, samajh gayi—tumne mera haal aur mera aaj ka din poocha tha. Mujhe apne din ka jawab dena chahiye tha."
 
     # Do not guess an unspoken thought when the sender asks what they were about to say.
