@@ -361,6 +361,36 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             ai_chat._deterministic_context_reply("Ha or Kya Thek ho gya", fix_history).casefold(),
         )
 
+    def test_day_checkin_about_alexa_is_not_reversed_to_the_sender(self):
+        answer = ai_chat._deterministic_context_reply(
+            "Kese hai TU Alexa kesa jaa Raha aj ka din", []
+        )
+        self.assertEqual(
+            answer,
+            "Mera din achha ja raha hai, tumhara kaisa ja raha hai?",
+        )
+
+    def test_day_checkin_misunderstanding_is_repaired_from_previous_reply(self):
+        history = [
+            ("user", "Kese hai TU Alexa kesa jaa Raha aj ka din"),
+            ("model", "Main theek hoon, tum jaa rahi ho kya din?"),
+        ]
+        answer = ai_chat._deterministic_context_reply("Kya mtlb", history)
+        self.assertEqual(
+            answer,
+            "Meri wording galat thi—tumne mera aaj ka din poocha tha. Mera din achha ja raha hai.",
+        )
+
+    def test_day_checkin_gender_correction_is_acknowledged_with_correct_context(self):
+        history = [
+            ("user", "Kese hai TU Alexa kesa jaa Raha aj ka din"),
+            ("model", "Main theek hoon, tum jaa rahi ho kya din?"),
+        ]
+        answer = ai_chat._deterministic_context_reply(
+            "Mai Larka hu Tum btao Tum Kya samj rhi ho", history
+        )
+        self.assertIn("tumne mera haal aur mera aaj ka din poocha tha", answer)
+
     def test_deterministic_fallback_answers_wellbeing_and_clarification_followups(self):
         self.assertIn(
             "Main theek hoon",
