@@ -1842,7 +1842,7 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     # When the sender answers Alexa's own check-in and asks her back, answer once
     # instead of turning the question around and repeating the same prompt.
     if (
-        re.search(r"\bhaal\s+(?:theek|thik)\s+(?:hai|ha)\b", value)
+        re.search(r"\bhaal\s+(?:the{1,2}k|thik|thk)\s+(?:hai|ha)\b", value)
         and re.search(r"\btum\s+(?:btao|batao)\b", value)
         and re.search(r"\bhaal\b", previous_reply, re.IGNORECASE)
     ):
