@@ -361,6 +361,32 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             ai_chat._deterministic_context_reply("Ha or Kya Thek ho gya", fix_history).casefold(),
         )
 
+    def test_playful_zinda_ho_call_gets_natural_banter(self):
+        self.assertEqual(
+            ai_chat._deterministic_context_reply("zinda aho", []),
+            "Haan yaar, zinda hoon 😂 tum sunao?",
+        )
+
+    def test_sender_checking_back_is_not_asked_the_same_question_again(self):
+        history = [
+            ("user", "Oy Alexa zinda aho"),
+            ("model", "Arey haan, main zinda hoon! Kya haal hai aapke? Kuch naya kaha hai?"),
+        ]
+        self.assertEqual(
+            ai_chat._deterministic_context_reply("Haal Thek ha Tum btao", history),
+            "Main bhi theek hoon 😊",
+        )
+
+    def test_kya_matlab_explains_the_previous_vague_kuch_naya_phrase(self):
+        history = [
+            ("user", "Haal Thek ha Tum btao"),
+            ("model", "Theek hoon, tum kaise ho? Kuch naya kaha hai?"),
+        ]
+        self.assertEqual(
+            ai_chat._deterministic_context_reply("Maya Kaha Kya mtlb", history),
+            "Mera matlab tha, aaj koi nayi baat hui? Bas yunhi pooch rahi thi 😅",
+        )
+
     def test_day_checkin_about_alexa_is_not_reversed_to_the_sender(self):
         answer = ai_chat._deterministic_context_reply(
             "Kese hai TU Alexa kesa jaa Raha aj ka din", []
