@@ -1836,22 +1836,22 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     )
 
     # A casual "zinda ho?" call is playful banter, not a request for a generic status script.
-    if re.search(r"\\bzinda\\s+(?:ho|aho|hai|hain)\\b", value):
+    if re.search(r"\bzinda\s+(?:ho|aho|hai|hain)\b", value):
         return "Haan yaar, zinda hoon 😂 tum sunao?"
 
     # When the sender answers Alexa's own check-in and asks her back, answer once
     # instead of turning the question around and repeating the same prompt.
     if (
-        re.search(r"\\bhaal\\s+(?:theek|thik)\\s+(?:hai|ha)\\b", value)
-        and re.search(r"\\btum\\s+(?:btao|batao)\\b", value)
-        and re.search(r"\\bhaal\\b", previous_reply, re.IGNORECASE)
+        re.search(r"\bhaal\s+(?:theek|thik)\s+(?:hai|ha)\b", value)
+        and re.search(r"\btum\s+(?:btao|batao)\b", value)
+        and re.search(r"\bhaal\b", previous_reply, re.IGNORECASE)
     ):
         return "Main bhi theek hoon 😊"
 
     # Explain Alexa's vague "kuch naya kaha hai?" wording from the previous turn.
     if (
-        re.search(r"\\b(?:kya|kia)\\s+(?:matlab|mtlb)\\b", value)
-        and re.search(r"\\bkuch\\s+naya\\s+(?:kaha|bola)\\b", previous_reply, re.IGNORECASE)
+        re.search(r"\b(?:kya|kia)\s+(?:matlab|mtlb)\b", value)
+        and re.search(r"\bkuch\s+naya\s+(?:kaha|bola)\b", previous_reply, re.IGNORECASE)
     ):
         return "Mera matlab tha, aaj koi nayi baat hui? Bas yunhi pooch rahi thi 😅"
 
