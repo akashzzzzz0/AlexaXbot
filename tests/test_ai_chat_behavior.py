@@ -367,6 +367,15 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             "Haan yaar, zinda hoon 😂 tum sunao?",
         )
 
+    def test_short_roman_urdu_challenge_gets_contextual_banter(self):
+        expected = "Achha? Itna yakeen hai ke main nahi kar paungi? Dekhte hain 😏"
+        for message in ("Kr bhi nhi paoge", "Kar bhi nahi paogi", "kr bhi nahin paoge"):
+            with self.subTest(message=message):
+                self.assertEqual(
+                    ai_chat._deterministic_context_reply(message, []),
+                    expected,
+                )
+
     def test_sender_checking_back_is_not_asked_the_same_question_again(self):
         history = [
             ("user", "Oy Alexa zinda aho"),
