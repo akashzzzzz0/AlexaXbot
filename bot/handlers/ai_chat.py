@@ -1839,6 +1839,15 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     if re.search(r"\bzinda\s+(?:ho|aho|hai|hain)\b", value):
         return "Haan yaar, zinda hoon 😂 tum sunao?"
 
+    # Short second-person challenges such as "kr bhi nhi paoge" are teasing,
+    # not status updates. Answer the challenge instead of falling into generic chat.
+    if re.search(
+        r"\b(?:kar|kr)\s+bhi\s+(?:nahi|nahin|nhi|nai)\s+paog[ei]\b|"
+        r"\b(?:tumse|tujhse)\s+nahi\s+hoga\b",
+        value,
+    ):
+        return "Achha? Itna yakeen hai ke main nahi kar paungi? Dekhte hain 😏"
+
     # When the sender answers Alexa's own check-in and asks her back, answer once
     # instead of turning the question around and repeating the same prompt.
     if (
