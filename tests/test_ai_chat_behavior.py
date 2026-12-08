@@ -585,6 +585,15 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertEqual(ai_chat._classify_social_intent("Nahi, mera matlab kal tha"), "correction")
         self.assertEqual(ai_chat._classify_social_intent("Aaj mera exam hai"), "personal_update")
 
+    def test_social_intent_recognizes_confident_banter_without_escalation(self):
+        examples = ("Tum zyada oversmart mat bano", "Mujhe mat sikhao", "Who do you think you are?")
+        for message in examples:
+            with self.subTest(message=message):
+                self.assertEqual(ai_chat._classify_social_intent(message), "confident_banter")
+        guidance = ai_chat._social_context_instruction("Tum zyada oversmart mat bano")
+        self.assertIn("calm self-respect", guidance)
+        self.assertIn("do not insult", guidance)
+
     def test_social_intent_recognizes_general_feedback_on_previous_reply(self):
         examples = (
             "Tum ghlt jaa rhi ho",
