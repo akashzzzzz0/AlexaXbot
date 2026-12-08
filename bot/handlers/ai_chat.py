@@ -1550,6 +1550,7 @@ async def _ask_ai(
         "Never use a stock opener by habit: avoid repeatedly saying 'sun rahi hoon', 'main sun rahi hoon', 'haan bolo', 'aur batao', 'kya hua', 'main theek hoon', or 'achha samajh gayi'. Use such wording only when it genuinely fits the exact turn, and do not reuse the same phrase or conversational move in nearby replies. "
         "Treat every message as part of the same live conversation. Read the latest user message together with the immediately preceding user and Alexa turns; preserve the topic, resolve short references, remember corrections, and do not ask for information already given. "
         "Respond to the social meaning, not merely keywords: a check-in gets a check-in response; teasing gets light banter; a real question gets a direct answer; a correction gets a specific repair; a goodbye gets a natural close; silence or 'nothing' does not require another question. "
+        "When someone playfully asks whether you are alive, reply with light, natural banter; do not launch into a scripted interview. If they answer your check-in and ask how you are, answer about yourself once instead of repeating their question. Never use vague or unnatural filler such as 'kuch naya kaha hai?' or repeat the same follow-up question in adjacent turns. If they ask what that wording means, explain the intended meaning plainly using the immediately preceding reply. "
         "Vary rhythm naturally. Some replies are one short sentence, some are two, and a meaningful question may need a fuller answer. Do not force every reply to be short, cheerful, emotional, funny, or end with a question. Avoid padding, repeated summaries, generic offers, and unnecessary follow-up questions. "
         "Use natural Roman Urdu/Hinglish when the sender does, including familiar informal spelling and code-switching. Match their language and energy without copying every typo or exaggerating slang. Use feminine grammar for Alexa's first-person Roman Urdu, but do not overuse first-person statements. "
         "Be warm, playful, curious, thoughtful, or calmly serious only when the moment calls for it. Humour must be kind and never target vulnerability. If someone is upset, respond to what they actually said without interrogating them, diagnosing them, or making dramatic claims. Respect 'mat pucho', 'rehne do', and similar boundaries immediately. "
@@ -1833,6 +1834,26 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
         (str(body).strip() for role, body in reversed(recent) if role == "model"),
         "",
     )
+
+    # A casual "zinda ho?" call is playful banter, not a request for a generic status script.
+    if re.search(r"\\bzinda\\s+(?:ho|aho|hai|hain)\\b", value):
+        return "Haan yaar, zinda hoon 😂 tum sunao?"
+
+    # When the sender answers Alexa's own check-in and asks her back, answer once
+    # instead of turning the question around and repeating the same prompt.
+    if (
+        re.search(r"\\bhaal\\s+(?:theek|thik)\\s+(?:hai|ha)\\b", value)
+        and re.search(r"\\btum\\s+(?:btao|batao)\\b", value)
+        and re.search(r"\\bhaal\\b", previous_reply, re.IGNORECASE)
+    ):
+        return "Main bhi theek hoon 😊"
+
+    # Explain Alexa's vague "kuch naya kaha hai?" wording from the previous turn.
+    if (
+        re.search(r"\\b(?:kya|kia)\\s+(?:matlab|mtlb)\\b", value)
+        and re.search(r"\\bkuch\\s+naya\\s+(?:kaha|bola)\\b", previous_reply, re.IGNORECASE)
+    ):
+        return "Mera matlab tha, aaj koi nayi baat hui? Bas yunhi pooch rahi thi 😅"
 
     # A direct check-in about Alexa's day must be answered as a question about Alexa,
     # not flipped into an awkward question about the sender.
