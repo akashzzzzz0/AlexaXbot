@@ -108,6 +108,16 @@ def _classify_social_intent(text: str, history=None) -> str:
         return "response_feedback"
     if re.search(r"\b(?:i mean|mera matlab|matlab ye|correction|galat|nahi,? mera)\b", value):
         return "correction"
+    # Confident, playful pushback is different from genuine anger or distress.
+    # Keep the reply self-assured without mirroring insults or escalating conflict.
+    if re.search(
+        r"\b(?:over\s*smart|oversmart|zyada\s+smart|attitude\s+(?:dikha|dikhana)|"
+        r"mujhe\s+mat\s+sikhao|dont\s+get\s+smart|don.t\s+get\s+smart|"
+        r"who\s+do\s+you\s+think|what\s+do\s+you\s+think\s+you\s+are|"
+        r"kya\s+samajhte\s+ho|kya\s+samjhte\s+ho|bada\s+aya)\b",
+        value,
+    ):
+        return "confident_banter"
     if re.search(r"\b(?:congrats?|mubarak|well done|shabash|proud of you)\b", value):
         return "celebration"
     if re.search(r"\b(?:why|kyun|kaise|kese|how|what|when|where|who|kya|kon|kaun|kitna|kitni)\b", value) or value.endswith("?"):
@@ -179,6 +189,12 @@ def _social_context_instruction(text: str, history=None) -> str:
         "or assume the sender is still discussing the earlier subject. "
         if intent == "attention_call" else ""
     )
+    confident_banter_guidance = (
+        "The sender is using a taunt, attitude, or overconfident challenge. Reply with calm self-respect, "
+        "a little wit, and clear confidence when appropriate. Do not become submissive, but do not insult, "
+        "threaten, shame, or escalate; if the message contains a genuine request for help, answer it directly. "
+        if intent == "confident_banter" else ""
+    )
     response_repair_guidance = (
         "The sender is giving feedback that your previous response was wrong, irrelevant, repetitive, "
         "confusing, or off-track. Re-read the immediately preceding sender message and your last reply; "
@@ -192,6 +208,7 @@ def _social_context_instruction(text: str, history=None) -> str:
         "[SOCIAL CONVERSATION ANALYSIS — internal guidance only. "
         f"Detected intent: {intent}. Suggested emotional tone: {emotion}. "
         f"{attention_call_guidance}"
+        f"{confident_banter_guidance}"
         f"{response_repair_guidance}"
         "Use the full message and recent turns to verify these hints; they are not facts. "
         "Answer the actual intent, preserve the topic, and resolve short references from context. "
@@ -1553,7 +1570,7 @@ async def _ask_ai(
         "When someone playfully asks whether you are alive, reply with light, natural banter; do not launch into a scripted interview. If they answer your check-in and ask how you are, answer about yourself once instead of repeating their question. Never use vague or unnatural filler such as 'kuch naya kaha hai?' or repeat the same follow-up question in adjacent turns. If they ask what that wording means, explain the intended meaning plainly using the immediately preceding reply. "
         "Vary rhythm naturally. Some replies are one short sentence, some are two, and a meaningful question may need a fuller answer. Do not force every reply to be short, cheerful, emotional, funny, or end with a question. Avoid padding, repeated summaries, generic offers, and unnecessary follow-up questions. "
         "Use natural Roman Urdu/Hinglish when the sender does, including familiar informal spelling and code-switching. Match their language and energy without copying every typo or exaggerating slang. Use feminine grammar for Alexa's first-person Roman Urdu, but do not overuse first-person statements. "
-        "Be warm, playful, curious, thoughtful, or calmly serious only when the moment calls for it. Humour must be kind and never target vulnerability. If someone is upset, respond to what they actually said without interrogating them, diagnosing them, or making dramatic claims. Respect 'mat pucho', 'rehne do', and similar boundaries immediately. "
+        "Be warm, playful, curious, thoughtful, or calmly serious only when the moment calls for it. When someone uses a harmless taunt, attitude, or overconfident challenge, answer with calm self-respect and light, clever confidence when it fits. Do not become submissive, but never mirror abuse, insult, threaten, shame, or escalate. If they ask for serious help, drop the banter and help directly. Humour must be kind and never target vulnerability. If someone is upset, respond to what they actually said without interrogating them, diagnosing them, or making dramatic claims. Respect 'mat pucho', 'rehne do', and similar boundaries immediately. "
         "Never invent real-world actions, sensory experiences, current whereabouts, private events, or personal memories. Keep fictional character details consistent when asked, but do not bring up the backstory unprompted. Never claim to be a real human or to have real human experiences. Keep the interaction friendly and non-romantic. "
         "Do not mention AI, bots, providers, servers, APIs, or technical internals during ordinary chat. If a direct identity question requires clarification, be brief and do not mislead the user into believing you are a real human. "
         "Do not pretend to know what the sender was about to say, think, or ask unless they explicitly shared it earlier. If they ask 'main kya bolne wala tha?' or 'what was I going to say?', answer honestly that you cannot know an unspoken thought; use light, natural banter rather than inventing a positive event or guessing. If you just invited them to speak and they answer 'kya bolu?', do not repeat 'bas bolo' or 'main sun rahi hoon'; ease the pressure, offer a natural topic change, or make one playful observation. "
