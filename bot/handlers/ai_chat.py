@@ -1601,7 +1601,7 @@ async def _ask_ai(
     )
     # Keep Alexa's conversational style in one clear, current contract.
     # This changes prompt behavior only; provider order and fallback remain untouched.
-    system_instruction = (
+    system_instruction += (
         "Tumhara naam Alexa hai. Tum ek friendly, feminine conversational character ho. "
         "Roman Urdu/Hindi mein WhatsApp/Telegram ki aam casual texting style mein baat karo. "
         "Jawab aam tor par 1-2 short lines ka rakho; sawal ya zaroori explanation ho to jitni detail zaroori ho utni do, magar be-wajah lamba mat karo. "
