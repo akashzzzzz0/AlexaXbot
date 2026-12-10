@@ -305,7 +305,7 @@ async def cmd_channelguard(message: Message, db_session: AsyncSession, **kwargs)
         f"🛡️ <b>ChannelGuard: {state}</b>\n\n"
         "Checks member bio links and flags any profile-connected personal channel, including its exposed description/posts. "
         "A profile-connected personal channel is itself a violation.\n"
-        "Rule: 3 warnings → 1 hour mute. Buttons: Whitelist and Unmute.",
+        "Warnings 1–2 mute until clean verification; warning 3 applies the saved permanent Ban or Mute action.",
         parse_mode="HTML",
     )
 
@@ -430,8 +430,8 @@ async def open_bio_link_settings(callback: CallbackQuery, db_session: AsyncSessi
     await callback.message.edit_text(
         "⚙️ <b>ChannelGuard Settings</b>\n\n"
         "Choose what happens after 3 Bio+Channel warnings. "
-        "You can apply a 1-hour mute or a permanent ban. Save Settings to apply.\n\n"
-        f"Selected action: <b>{'3 WARNINGS → PERMANENT BAN' if action == 'warn_ban' else '3 WARNINGS → 1 HOUR MUTE'}</b>",
+        "Choose a permanent mute or permanent ban after the third warning. Save Settings to apply.\n\n"
+        f"Selected action: <b>{'3 WARNINGS → PERMANENT BAN' if action == 'warn_ban' else '3 WARNINGS → PERMANENT MUTE'}</b>",
         parse_mode="HTML",
         reply_markup=bio_link_action_kb(action, duration),
     )
@@ -505,7 +505,7 @@ async def save_bio_link_settings(callback: CallbackQuery, db_session: AsyncSessi
     _bio_link_settings_drafts.pop(key, None)
     await callback.message.edit_text(
         "✅ <b>ChannelGuard settings saved</b>\n\n"
-        f"Action: <b>{'3 WARNINGS → PERMANENT BAN' if config.action == 'warn_ban' else '3 WARNINGS → 1 HOUR MUTE'}</b>\n\n"
+        f"Action: <b>{'3 WARNINGS → PERMANENT BAN' if config.action == 'warn_ban' else '3 WARNINGS → PERMANENT MUTE'}</b>\n\n"
         "These settings apply only to this group.",
         parse_mode="HTML",
         reply_markup=bio_link_protection_kb(await _bio_link_protection_enabled(db_session, chat.id)),
