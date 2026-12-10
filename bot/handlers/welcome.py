@@ -134,7 +134,7 @@ def _normalize_channelguard_profile_text(value: str) -> str:
 
 
 async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool = False):
-    """Return non-ALEXA URLs exposed in a user's bio or connected personal channel.
+    """Return profile violations: bio URLs, any connected personal channel, or channel URLs.
 
     getUserPersonalChatMessages is independent of getChat(user_id): Telegram
     documents personal_chat on private-chat getChat responses, while this method
@@ -171,6 +171,12 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
     linked_channel = getattr(profile, "personal_chat", None) if profile is not None else None
     if linked_channel is not None:
         available = True
+        linked_id = getattr(linked_channel, "id", None)
+        linked_username = getattr(linked_channel, "username", None)
+        evidence.append((
+            "connected_personal_chat",
+            str(linked_username or linked_id or "connected personal channel"),
+        ))
         channel_info = linked_channel
         linked_id = getattr(linked_channel, "id", None)
         if linked_id is not None:
@@ -423,7 +429,7 @@ async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: 
     elif has_bio_link:
         reason_text = "Non-ALEXA link detected in the member bio."
     elif has_channel_link:
-        reason_text = "Non-ALEXA link detected in the connected personal channel."
+        reason_text = "A connected personal channel is attached to the member profile."
     else:
         reason_text = "A non-ALEXA link is still present in the member profile."
 
@@ -661,8 +667,7 @@ async def on_new_member(event: ChatMemberUpdated, db_session: AsyncSession, **kw
             error=str(exc),
         )
 
-    # ChannelGuard checks only actual URLs in exposed profile fields.
-    # A connected channel alone is not a violation.
+    # ChannelGuard flags a connected personal channel itself and scans its exposed text for links.
     bio_setting = await db_session.scalar(
         select(BioLinkProtectionSetting).where(BioLinkProtectionSetting.group_id == chat.id)
     )
