@@ -187,10 +187,43 @@ def _gemini_api_key() -> str:
     return get_gemini_api_key()
 
 
+def _gemini_api_keys() -> list[str]:
+    """Return configured Gemini API keys in stable order, without duplicates."""
+    candidates = [
+        getattr(settings, "GEMINI_API_KEYS", ""),
+        os.getenv("GEMINI_API_KEYS", ""),
+        getattr(settings, "GEMINI_API_KEY", ""),
+        os.getenv("GEMINI_API_KEY", ""),
+        get_gemini_api_key(),
+    ]
+    keys = []
+    seen = set()
+    for candidate in candidates:
+        for raw_key in str(candidate or "").split(","):
+            key = raw_key.strip()
+            if key and key not in seen:
+                seen.add(key)
+                keys.append(key)
+    return keys
+
+
+def _gemini_api_key() -> str:
+    keys = _gemini_api_keys()
+    return keys[0] if keys else ""
+
+
+_gemini_rotation_index = 0
+
+
 async def _gemini_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False) -> str:
-    api_key = _gemini_api_key()
-    if not api_key:
+    keys = _gemini_api_keys()
+    if not keys:
         raise RuntimeError("gemini_not_configured")
+
+    global _gemini_rotation_index
+    offset = _gemini_rotation_index % len(keys)
+    _gemini_rotation_index += 1
+    ordered_keys = keys[offset:] + keys[:offset]
     contents = []
     for item in messages:
         role = str(item.get("role", "user"))
@@ -205,6 +238,7 @@ async def _gemini_chat(messages, *, system="", temperature=0.7, max_tokens=500, 
         contents.append({"role": "user", "parts": [{"text": system.strip()}]})
     if not contents:
         raise ValueError("empty_prompt")
+
     model = (getattr(settings, "GEMINI_MODEL", "") or os.getenv("GEMINI_MODEL", "") or "gemini-3.8-flash").strip()
     model = model.removeprefix("models/")
     payload = {"contents": contents, "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens}}
@@ -214,25 +248,38 @@ async def _gemini_chat(messages, *, system="", temperature=0.7, max_tokens=500, 
         payload["generationConfig"]["responseMimeType"] = "application/json"
     timeout = httpx.Timeout(11.5, connect=5.0)
     url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(
-            url,
-            json=payload,
-            headers={"x-goog-api-key": api_key},
-        )
-        if response.status_code >= 400:
-            try:
-                detail = response.json().get("error", {}).get("message", response.text[:300])
-            except (ValueError, AttributeError):
-                detail = response.text[:300]
-            raise httpx.HTTPStatusError("Gemini HTTP " + str(response.status_code) + ": " + str(detail)[:220], request=response.request, response=response)
-        data = response.json()
-    candidates = data.get("candidates") or []
-    parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-    answer = "".join(str(part.get("text", "")) for part in parts if isinstance(part, dict)).strip()
-    if not answer:
-        raise RuntimeError("gemini_empty_response")
-    return answer
+    failures = []
+    for api_key in ordered_keys:
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.post(
+                    url,
+                    json=payload,
+                    headers={"x-goog-api-key": api_key},
+                )
+                if response.status_code >= 400:
+                    try:
+                        detail = response.json().get("error", {}).get("message", response.text[:300])
+                    except (ValueError, AttributeError):
+                        detail = response.text[:300]
+                    raise httpx.HTTPStatusError(
+                        "Gemini HTTP " + str(response.status_code) + ": " + str(detail)[:220],
+                        request=response.request,
+                        response=response,
+                    )
+                data = response.json()
+            candidates = data.get("candidates") or []
+            parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+            answer = "".join(str(part.get("text", "")) for part in parts if isinstance(part, dict)).strip()
+            if not answer:
+                raise RuntimeError("gemini_empty_response")
+            return answer
+        except Exception as exc:
+            failures.append(exc)
+    # Preserve the last provider error so the existing outer provider chain
+    # records the failure and proceeds to Groq/OpenAI/reserve providers.
+    raise failures[-1]
+
 
 def _groq_api_keys() -> list[str]:
     """Return configured Groq keys in priority order, without duplicates."""
