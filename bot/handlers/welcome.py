@@ -314,7 +314,7 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
 
     if count < 3:
         muted = await mute_user(
-            bot, db_session, group_id, user_id, 0, None,
+            bot, db_session, group_id, user_id, None, None,
             "Bio+Channel Analyser warning",
         )
         await db_session.commit()
@@ -326,14 +326,14 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
     action = (config.action if config else "warn_mute") or "warn_mute"
     if action in {"warn_ban", "ban"}:
         banned = await ban_user(
-            bot, db_session, group_id, user_id, 0,
+            bot, db_session, group_id, user_id, None,
             "Bio+Channel Analyser: third warning",
         )
         await db_session.commit()
         return ("banned" if banned else "ban_failed"), count, warning.id
 
     muted = await mute_user(
-        bot, db_session, group_id, user_id, 0, None,
+        bot, db_session, group_id, user_id, None, None,
         "Bio+Channel Analyser: third warning permanent mute",
     )
     await db_session.commit()
@@ -887,6 +887,8 @@ async def channelguard_admin_approve_reset(callback: CallbackQuery, db_session: 
         live_status = str(getattr(live_member.status, "value", live_member.status))
         if live_status == "kicked":
             await callback.bot.unban_chat_member(group_id, user_id, only_if_banned=True)
+            member.is_banned = False
+            member.ban_reason = None
         if member.is_muted:
             if not await unmute_user(callback.bot, db_session, group_id, user_id, callback.bot.id):
                 raise RuntimeError("Could not remove the Bio+Channel mute")
