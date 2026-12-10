@@ -124,10 +124,11 @@ def _normalize_channelguard_profile_text(value: str) -> str:
         "。": ".", "．": ".", "｡": ".",
     }))
     text = re.sub(r"(?i)h\s*t\s*t\s*p\s*s?\s*:\s*/\s*/", "https://", text)
-    text = re.sub(r"(?i)\bt\s*[.\s]\s*me\b", "t.me", text)
+    text = re.sub(r"(?i)\bt\s*[.\s]\s*m\s*e\b", "t.me", text)
     text = re.sub(r"(?i)\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\}|\[\.\]|\(\.\)|\{\.\}|\bdot\b)\s*", ".", text)
     text = re.sub(r"(?<=\w)\s*\.\s*(?=\w)", ".", text)
     text = re.sub(r"\s*/\s*", "/", text)
+    text = re.sub(r"(?i)(https?://)\s+", r"\1", text)
     text = re.sub(r"\s*:\s*", ":", text)
     return text
 
