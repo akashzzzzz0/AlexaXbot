@@ -61,7 +61,7 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         # the user's connected channel before ChannelGuard can inspect it.
         self.assertIn("personal_chat", ChatFullInfo.model_fields)
 
-    async def test_connected_channel_without_description_link_is_not_a_violation(self):
+    async def test_connected_personal_channel_is_a_violation_without_description_link(self):
         bot = FakeBot({
             100: SimpleNamespace(
                 bio="",
@@ -73,7 +73,7 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         evidence, available = await _channelguard_profile_links(bot, 100)
 
         self.assertTrue(available)
-        self.assertEqual(evidence, [])
+        self.assertIn("connected_personal_chat", [item[0] for item in evidence])
 
     async def test_bio_link_is_detected(self):
         bot = FakeBot({
@@ -100,7 +100,8 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         evidence, available = await _channelguard_profile_links(bot, 102)
 
         self.assertTrue(available)
-        self.assertEqual([item[0] for item in evidence], ["connected_channel_description"])
+        self.assertIn("connected_personal_chat", [item[0] for item in evidence])
+        self.assertIn("connected_channel_description", [item[0] for item in evidence])
 
     async def test_obfuscated_bio_urls_are_normalized_and_detected(self):
         for bio in (
