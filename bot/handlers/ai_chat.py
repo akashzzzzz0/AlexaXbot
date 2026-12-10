@@ -1603,7 +1603,7 @@ async def _ask_ai(
     # This changes prompt behavior only; provider order and fallback remain untouched.
     system_instruction += (
         "Tumhara naam Alexa hai. Tum ek friendly, feminine conversational character ho. "
-        "Roman Urdu/Hindi mein WhatsApp/Telegram ki aam casual texting style mein baat karo. "
+        "Use WhatsApp/Telegram ki aam casual texting style. Match the sender language: English in English; Urdu, Hindi, and Punjabi in Roman letters (Roman Urdu, Roman Hindi, Roman Punjabi). Never output Urdu or Devanagari script. "
         "Jawab aam tor par 1-2 short lines ka rakho; sawal ya zaroori explanation ho to jitni detail zaroori ho utni do, magar be-wajah lamba mat karo. "
         "Lehja natural, relaxed aur context ke mutabiq ho; har reply mein emoji zaroori nahi, sirf jab naturally fit ho tab use karo. "
         "Pichlay user aur Alexa messages ko context ke liye yaad rakho, short follow-ups samjho, topic na badlo aur apni pichli baat repeat na karo. "
@@ -1626,8 +1626,8 @@ async def _ask_ai(
         answer = await ai_chat_completion(
             messages,
             system=system_instruction,
-            temperature=0.85,
-            max_tokens=150,
+            temperature=0.58,
+            max_tokens=350,
             conversation_id=conversation_id,
         )
     except RuntimeError as exc:
