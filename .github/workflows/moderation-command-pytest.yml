@@ -1,0 +1,26 @@
+name: Moderation command full pytest
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "bot/handlers/moderation_commands.py"
+      - "bot/handlers/__init__.py"
+      - "bot/middlewares/anti_link.py"
+      - "bot/middlewares/content_locks.py"
+      - "tests/test_moderation_commands_suite.py"
+      - ".github/workflows/moderation-command-pytest.yml"
+
+jobs:
+  full-pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install project dependencies and pytest
+        run: python -m pip install -r requirements.txt pytest
+      - name: Run the complete pytest suite
+        run: python -m pytest -q
