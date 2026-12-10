@@ -340,14 +340,6 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
     return ("muted" if muted else "mute_failed"), count, warning.id
 
 
-def _bio_warning_card_keyboard(group_id: int, user_id: int):
-    builder = InlineKeyboardBuilder()
-    builder.button(text="🔄 Verify", callback_data=f"bio_verify:{group_id}:{user_id}")
-    builder.button(text="❌ Close", callback_data=f"bio_close:{group_id}:{user_id}")
-    builder.adjust(2)
-    return builder.as_markup()
-
-
 def _bio_final_action_keyboard(group_id: int, user_id: int):
     builder = InlineKeyboardBuilder()
     builder.button(text="✅ Approve & Reset", callback_data=f"bio_approve_reset:{group_id}:{user_id}")
