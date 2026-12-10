@@ -153,6 +153,7 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
     profile = None
     try:
         profile = await bot.get_chat(user_id)
+        available = True
     except Exception as exc:
         # A group-only member may not have an accessible private-chat profile.
         # Do not let that prevent the independent connected-channel API lookup.
