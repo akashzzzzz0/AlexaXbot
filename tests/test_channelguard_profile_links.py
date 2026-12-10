@@ -61,7 +61,7 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         # the user's connected channel before ChannelGuard can inspect it.
         self.assertIn("personal_chat", ChatFullInfo.model_fields)
 
-    async def test_connected_channel_without_description_link_is_not_a_violation(self):
+    async def test_connected_personal_channel_is_a_violation_without_description_link(self):
         bot = FakeBot({
             100: SimpleNamespace(
                 bio="",
@@ -73,7 +73,7 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         evidence, available = await _channelguard_profile_links(bot, 100)
 
         self.assertTrue(available)
-        self.assertEqual(evidence, [])
+        self.assertIn("connected_personal_chat", [item[0] for item in evidence])
 
     async def test_bio_link_is_detected(self):
         bot = FakeBot({
@@ -100,7 +100,8 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         evidence, available = await _channelguard_profile_links(bot, 102)
 
         self.assertTrue(available)
-        self.assertEqual([item[0] for item in evidence], ["connected_channel_description"])
+        self.assertIn("connected_personal_chat", [item[0] for item in evidence])
+        self.assertIn("connected_channel_description", [item[0] for item in evidence])
 
     async def test_obfuscated_bio_urls_are_normalized_and_detected(self):
         for bio in (
@@ -356,13 +357,62 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         warning.assert_awaited_once()
         self.assertEqual(len(bot.sent_messages), 1)
 
-    async def test_warning_notice_matches_admin_card_layout_and_actions(self):
+    async def test_warning_notice_is_a_one_line_verify_prompt(self):
         text, markup = _channelguard_notice(-100123, 107, "Test Member", "warned", 1, 77)
-        self.assertIn("Warning Issued", text)
-        self.assertIn("[107]", text)
-        self.assertIn("A URL was found in the bio or connected channel.", text)
+        self.assertIn("🚫", text)
+        self.assertIn("(1/3)", text)
+        self.assertIn("Bio link ya connected channel allowed nahi hai", text)
         labels = [button.text for row in markup.inline_keyboard for button in row]
-        self.assertEqual(labels, ["❌ Cancel Warning", "✅ Whitelist", "🗑 Close"])
+        self.assertEqual(labels, ["🔄 Verify", "❌ Close"])
+
+    async def test_second_warning_displays_two_of_three(self):
+        text, markup = _channelguard_notice(-100123, 107, "Test Member", "warned", 2, 78)
+        self.assertIn("(2/3)", text)
+        self.assertEqual(
+            [button.text for row in markup.inline_keyboard for button in row],
+            ["🔄 Verify", "❌ Close"],
+        )
+
+    async def test_third_warning_has_admin_approval_only(self):
+        text, markup = _channelguard_notice(-100123, 107, "Test Member", "banned", 3, 79)
+        self.assertIn("(3/3)", text)
+        labels = [button.text for row in markup.inline_keyboard for button in row]
+        self.assertEqual(labels, ["✅ Approve & Reset", "❌ Close"])
+
+    async def test_nfkc_fancy_and_spaced_telegram_links_are_detected(self):
+        for user_id, bio in (
+            (114, "Updates: 𝘁 . 𝗺𝗲 / samplechannel"),
+            (115, "More: h t t p s : / / example . com"),
+        ):
+            with self.subTest(bio=bio):
+                bot = FakeBot({user_id: SimpleNamespace(bio=bio, personal_chat=None)})
+                evidence, available = await _channelguard_profile_links(bot, user_id, force_refresh=True)
+                self.assertTrue(available)
+                self.assertEqual([item[0] for item in evidence], ["bio"])
+
+    async def test_warning_and_final_action_keyboards_have_the_requested_controls(self):
+        warning = _welcome._bio_warning_card_keyboard(-100123, 107)
+        final = _welcome._bio_final_action_keyboard(-100123, 107)
+        warning_labels = [button.text for row in warning.inline_keyboard for button in row]
+        final_labels = [button.text for row in final.inline_keyboard for button in row]
+        self.assertEqual(warning_labels, ["🔄 Verify", "❌ Close"])
+        self.assertEqual(final_labels, ["✅ Approve & Reset", "❌ Close"])
+
+    def test_existing_bio_analyser_submenu_has_exactly_three_controls(self):
+        from bot.keyboards.moderation import bio_link_protection_kb
+        markup = bio_link_protection_kb(True, "warn_ban")
+        labels = [button.text for row in markup.inline_keyboard for button in row]
+        callbacks = [button.callback_data for row in markup.inline_keyboard for button in row]
+        self.assertEqual(labels, [
+            "🔄 Analyser: ON",
+            "⚡ After 3 Warnings: Ban",
+            "🔙 Back",
+        ])
+        self.assertEqual(callbacks, [
+            "mod:bio_toggle",
+            "mod:bio_action_toggle",
+            "mod:menu",
+        ])
 
     async def test_successful_profile_reads_are_cached_for_repeated_messages(self):
         bot = FakeBot({
@@ -408,9 +458,61 @@ class ChannelGuardModerationControlTests(unittest.TestCase):
         notice, markup = _welcome._channelguard_notice(
             -100123, 107, "Test Member", "banned", 3, 77
         )
-        self.assertIn("permanently banned", notice)
-        self.assertIsNone(markup)
+        self.assertIn("group se ban kar diya gaya", notice)
+        self.assertIn("Approve & Reset", " ".join(
+            button.text for row in markup.inline_keyboard for button in row
+        ))
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _FakeRedis:
+    def __init__(self):
+        self.values = {}
+
+    async def get(self, key):
+        return self.values.get(key)
+
+    async def set(self, key, value, nx=False):
+        if nx and key in self.values:
+            return False
+        self.values[key] = str(value)
+        return True
+
+    async def incr(self, key):
+        self.values[key] = str(int(self.values.get(key, "0")) + 1)
+        return int(self.values[key])
+
+    async def delete(self, key):
+        self.values.pop(key, None)
+
+
+class _FakeWarningSession:
+    async def scalar(self, _query):
+        return 2
+
+
+class ChannelGuardRedisCounterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_redis_counter_seeds_from_existing_sql_warning_history(self):
+        from bot.services.channelguard import (
+            channelguard_warning_key,
+            next_channelguard_warning_count,
+        )
+
+        redis = _FakeRedis()
+        session = _FakeWarningSession()
+        self.assertEqual(
+            await next_channelguard_warning_count(redis, session, -100123, 107),
+            3,
+        )
+        self.assertEqual(
+            await next_channelguard_warning_count(redis, session, -100123, 107),
+            4,
+        )
+        self.assertEqual(redis.values[channelguard_warning_key(-100123, 107)], "4")
+
+    async def test_warning_key_uses_chat_and_user_ids(self):
+        from bot.services.channelguard import channelguard_warning_key
+        self.assertEqual(channelguard_warning_key(-100123, 107), "bio_warns:-100123:107")

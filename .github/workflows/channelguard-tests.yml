@@ -33,5 +33,9 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Run ChannelGuard profile and connected-channel tests
         run: python -m unittest discover -s tests -p 'test_channelguard_profile_links.py' -v
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Run the complete pytest regression suite
+        run: python -m pytest -q
       - name: Compile bot modules
         run: python -m compileall -q bot
