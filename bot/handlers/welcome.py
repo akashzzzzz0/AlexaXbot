@@ -380,7 +380,9 @@ def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: 
 
 async def _channelguard_send_notice(bot, group_id: int, notice: str, markup):
     sent = await bot.send_message(group_id, notice, parse_mode="HTML", reply_markup=markup)
-    asyncio.create_task(_delete_after_120_seconds(bot, group_id, sent.message_id))
+    message_id = getattr(sent, "message_id", None)
+    if message_id is not None:
+        asyncio.create_task(_delete_after_120_seconds(bot, group_id, message_id))
     return sent
 
 
