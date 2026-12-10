@@ -215,6 +215,27 @@ async def _verified_target(bot: Bot, chat_id: int, target):
     return getattr(member, "user", target), member
 
 
+async def _ensure_user_record(session: AsyncSession, target) -> None:
+    """Create the FK parent needed by the existing GroupMember moderation audit."""
+    if await session.get(User, target.id) is not None:
+        return
+    candidate = User(
+        id=target.id,
+        telegram_id=target.id,
+        first_name=getattr(target, "first_name", None) or f"User {target.id}",
+        last_name=getattr(target, "last_name", None),
+        username=getattr(target, "username", None),
+        is_bot=bool(getattr(target, "is_bot", False)),
+    )
+    try:
+        async with session.begin_nested():
+            session.add(candidate)
+            await session.flush()
+    except IntegrityError:
+        if await session.get(User, target.id) is None:
+            raise
+
+
 async def _target_protection_error(bot: Bot, target, member):
     me = await bot.get_me()
     if target.id == me.id:
@@ -247,6 +268,8 @@ async def _prepare_command(message: Message, bot: Bot, session: AsyncSession):
     try:
         target, member = await _verified_target(bot, message.chat.id, target)
         protection_error = await _target_protection_error(bot, target, member)
+        if protection_error is None:
+            await _ensure_user_record(session, target)
     except Exception:
         await message.reply("I could not verify this user in the group. Please check the username or user ID.")
         return None
