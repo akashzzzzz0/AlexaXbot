@@ -1,5 +1,6 @@
 import asyncio
 import re
+import unicodedata
 from aiogram import Router, F
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.types import Message, ChatMemberUpdated, ChatPermissions, CallbackQuery
@@ -17,7 +18,7 @@ from bot.services.security_service import (
     contains_link, contains_non_alexa_link, count_mentions, count_hashtags,
     is_nsfw_sticker
 )
-from bot.services.moderation_service import mute_user, ban_user, kick_user, warn_user, log_action
+from bot.services.moderation_service import mute_user, unmute_user, ban_user, unban_user, kick_user, warn_user, log_action
 from bot.services.user_service import add_xp
 from bot.middlewares.i18n import get_text
 from bot.utils.helpers import safe_username, mention_user
@@ -116,15 +117,18 @@ _channelguard_profile_cache = {}
 
 
 def _normalize_channelguard_profile_text(value: str) -> str:
-    """Normalize common link obfuscations before scanning profile text."""
-    text = str(value or "").casefold()
+    """Apply Unicode compatibility normalization and collapse common spaced-link tricks."""
+    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
     text = text.translate(str.maketrans({
         "\u200b": "", "\u200c": "", "\u200d": "", "\ufeff": "",
         "。": ".", "．": ".", "｡": ".",
     }))
-    text = re.sub(r"(?i)hxxps?\s*:\s*/\s*/", "https://", text)
-    text = re.sub(r"(?i)\s*(?:\[dot\]|\(dot\)|\{dot\}|\[\.\]|\(\.\)|\{\.\}|\bdot\b)\s*", ".", text)
+    text = re.sub(r"(?i)h\s*t\s*t\s*p\s*s?\s*:\s*/\s*/", "https://", text)
+    text = re.sub(r"(?i)\bt\s*[.\s]\s*me\b", "t.me", text)
+    text = re.sub(r"(?i)\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\}|\[\.\]|\(\.\)|\{\.\}|\bdot\b)\s*", ".", text)
     text = re.sub(r"(?<=\w)\s*\.\s*(?=\w)", ".", text)
+    text = re.sub(r"\s*/\s*", "/", text)
+    text = re.sub(r"\s*:\s*", ":", text)
     return text
 
 
@@ -250,8 +254,10 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
     return evidence, available
 
 
-async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: int, user, display_name: str):
-    """Record one ChannelGuard warning and apply the fixed 3-warning/1-hour rule."""
+async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: int, user, display_name: str, redis_client=None):
+    """Count Bio+Channel strikes in Redis and apply a permanent third-strike action."""
+    from bot.services.channelguard import next_channelguard_warning_count
+
     user_id = user.id
     stored_user = await db_session.get(User, user_id)
     if stored_user is None:
@@ -286,14 +292,8 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
     if member.is_whitelisted:
         return None, 0, None
 
-    channelguard_count = await db_session.scalar(
-        select(func.count()).select_from(Warning).where(
-            Warning.group_id == group_id,
-            Warning.user_id == user_id,
-            Warning.reason.like("ChannelGuard:%"),
-        )
-    ) or 0
-    count = int(channelguard_count) + 1
+    redis_client = redis_client or getattr(bot, "_redis_client", None)
+    count = await next_channelguard_warning_count(redis_client, db_session, group_id, user_id)
     warning = Warning(
         group_id=group_id,
         user_id=user_id,
@@ -309,84 +309,87 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
         "warn",
         user_id,
         bot.id,
-        {"reason": "ChannelGuard: profile link detected"},
+        {"reason": "ChannelGuard: profile link detected", "bio_warning_count": count},
     )
-    reached = count >= 3
-    if reached:
-        config = await db_session.scalar(
-            select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == group_id)
-        )
-        if config and config.action == "warn_ban":
-            banned = await ban_user(
-                bot, db_session, group_id, user_id, bot.id,
-                "Bio+Channel warning limit reached",
-            )
-            await db_session.commit()
-            return ("banned" if banned else "ban_failed"), count, warning.id
-        duration = max(60, int(config.mute_duration or 3600)) if config else 3600
+
+    if count < 3:
         muted = await mute_user(
-            bot, db_session, group_id, user_id, bot.id, duration,
-            "Bio-link warning limit reached",
+            bot, db_session, group_id, user_id, 0, None,
+            "Bio+Channel Analyser warning",
         )
         await db_session.commit()
-        return ("muted" if muted else "mute_failed"), count, warning.id
+        return ("warned" if muted else "mute_failed"), count, warning.id
 
+    config = await db_session.scalar(
+        select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == group_id)
+    )
+    action = (config.action if config else "warn_mute") or "warn_mute"
+    if action in {"warn_ban", "ban"}:
+        banned = await ban_user(
+            bot, db_session, group_id, user_id, 0,
+            "Bio+Channel Analyser: third warning",
+        )
+        await db_session.commit()
+        return ("banned" if banned else "ban_failed"), count, warning.id
+
+    muted = await mute_user(
+        bot, db_session, group_id, user_id, 0, None,
+        "Bio+Channel Analyser: third warning permanent mute",
+    )
     await db_session.commit()
-    return "warned", count, warning.id
+    return ("muted" if muted else "mute_failed"), count, warning.id
+
+
+def _bio_warning_card_keyboard(group_id: int, user_id: int):
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🔄 Verify", callback_data=f"bio_verify:{group_id}:{user_id}")
+    builder.button(text="❌ Close", callback_data=f"bio_close:{group_id}:{user_id}")
+    builder.adjust(2)
+    return builder.as_markup()
+
+
+def _bio_final_action_keyboard(group_id: int, user_id: int):
+    builder = InlineKeyboardBuilder()
+    builder.button(text="✅ Approve & Reset", callback_data=f"bio_approve_reset:{group_id}:{user_id}")
+    builder.button(text="❌ Close", callback_data=f"bio_close:{group_id}:{user_id}")
+    builder.adjust(1, 1)
+    return builder.as_markup()
 
 
 def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: str, count: int, warning_id=None, reason_text=None):
     user_link = mention_user(user_id, display_name or f"User {user_id}")
+    if count >= 3 or state in {"banned", "ban_failed", "muted"}:
+        if state in {"banned", "ban_failed"}:
+            return (
+                f"🔨 {user_link} (3/3) — Bio link / channel ki wajah se group se ban kar diya gaya.",
+                _bio_final_action_keyboard(group_id, user_id),
+            )
+        return (
+            f"🔇 {user_link} (3/3) — Bio link / channel ki wajah se permanently mute kar diya gaya.",
+            _bio_final_action_keyboard(group_id, user_id),
+        )
+    if state in {"warned", "mute_failed"}:
+        return (
+            f"🚫 {user_link} ({min(count, 2)}/3) — Bio link ya connected channel allowed nahi hai. Hata kar neeche verify karein:",
+            _bio_warning_card_keyboard(group_id, user_id),
+        )
     if state == "duplicate":
-        return (
-            f"⚠️ <b>Bio+Channel Analyser Reminder</b>\n\n"
-            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
-            f"❌ <b>Reason:</b> {reason_text or 'A non-ALEXA link is still present in the bio or connected channel.'}\n"
-            f"⚠️ <b>Warnings:</b> {min(count, 3)}/3 (already counted; no extra warning added)\n\n"
-            "<b>Action:</b> Remove the link from the bio or connected channel.",
-            None,
-        )
-    if state == "warned":
-        warning_emoji = '<tg-emoji emoji-id="6267144651153609853">⚠️</tg-emoji>'
-        return (
-            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\n\n"
-            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
-            f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\n"
-            f"⚠️ <b>Warning:</b> {min(count, 3)}/3\n\n"
-            "<b>Notice:</b> Please remove the link from your bio or connected channel.",
-            _bio_warning_card_keyboard(group_id, user_id, warning_id) if warning_id else None,
-        )
-    if state == "muted":
-        warning_emoji = '<tg-emoji emoji-id="6267144651153609853">⚠️</tg-emoji>'
-        return (
-            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\n\n"
-            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
-            f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\n"
-            "⚠️ <b>Warning:</b> 3/3\n\n"
-            "<b>Action:</b> Member muted for 1 hour. Their group messages are now restricted.",
-            _bio_admin_action_keyboard(group_id, user_id),
-        )
-    if state in {"banned", "ban_failed"}:
-        warning_emoji = '<tg-emoji emoji-id="6267144651153609853">⚠️</tg-emoji>'
-        action_text = "Member permanently banned after 3 warnings." if state == "banned" else "Permanent ban failed. Check ALEXA's Ban Users permission."
-        return (
-            f"{warning_emoji} <b>Bio+Channel Protection</b> {warning_emoji}\n\n"
-            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
-            "⚠️ <b>Warning:</b> 3/3\n\n"
-            f"<b>Action:</b> {action_text}",
-            None,
-        )
-    if state == "mute_failed":
-        warning_emoji = '<tg-emoji emoji-id="6267144651153609853">⚠️</tg-emoji>'
-        return (
-            f"{warning_emoji} <b>Warning Issued</b> {warning_emoji}\n\n"
-            f"👤 <b>User:</b> {user_link} <code>[{user_id}]</code>\n"
-            f"❌ <b>Reason:</b> {reason_text or 'A URL was found in the bio or connected channel.'}\n"
-            "⚠️ <b>Warning:</b> 3/3\n\n"
-            "<b>Action:</b> 1-hour mute failed. Check ALEXA's Restrict Members permission.",
-            None,
-        )
+        return None, None
     return None, None
+
+
+async def _channelguard_send_notice(bot, group_id: int, notice: str, markup):
+    sent = await bot.send_message(group_id, notice, parse_mode="HTML", reply_markup=markup)
+    asyncio.create_task(_delete_after_120_seconds(bot, group_id, sent.message_id))
+    return sent
+
+
+async def _delete_after_120_seconds(bot, chat_id: int, message_id: int):
+    await asyncio.sleep(120)
+    try:
+        await bot.delete_message(chat_id=chat_id, message_id=message_id)
+    except Exception as exc:
+        logger.debug("Bio+Channel notice auto-delete failed", chat_id=chat_id, message_id=message_id, error=str(exc))
 
 
 async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: Message, group_id: int, user, display_name: str) -> bool:
@@ -414,7 +417,8 @@ async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: 
         )
 
     state, count, warning_id = await _channelguard_warn_and_mute(
-        bot, db_session, group_id, user, display_name
+        bot, db_session, group_id, user, display_name,
+        redis_client=getattr(bot, "_redis_client", None),
     )
     evidence_types = {kind for kind, _value in evidence}
     has_bio_link = "bio" in evidence_types
@@ -433,9 +437,7 @@ async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: 
     )
     if notice:
         try:
-            await bot.send_message(
-                group_id, notice, parse_mode="HTML", reply_markup=markup
-            )
+            await _channelguard_send_notice(bot, group_id, notice, markup)
         except Exception as exc:
             logger.warning(
                 "ChannelGuard warning notice could not be sent",
@@ -681,16 +683,16 @@ async def on_new_member(event: ChatMemberUpdated, db_session: AsyncSession, **kw
                 evidence, profile_available = await _channelguard_profile_links(event.bot, user.id)
                 if evidence:
                     state, count, warning_id = await _channelguard_warn_and_mute(
-                        event.bot, db_session, chat.id, user, (f"@{user.username}" if user.username else (user.full_name or user.first_name or "User"))
+                        event.bot, db_session, chat.id, user,
+                        (f"@{user.username}" if user.username else (user.full_name or user.first_name or "User")),
+                        redis_client=kwargs.get("redis_client") or getattr(event.bot, "_redis_client", None),
                     )
                     notice, markup = _channelguard_notice(
                         chat.id, user.id, user.full_name or user.first_name or "User",
                         state, count, warning_id,
                     )
                     if notice:
-                        await event.bot.send_message(chat.id, notice, parse_mode="HTML", reply_markup=markup)
-                    if state in ("muted", "mute_failed"):
-                        return
+                        await _channelguard_send_notice(event.bot, chat.id, notice, markup)
                 elif not profile_available:
                     logger.debug("ChannelGuard profile fields unavailable on join", chat_id=chat.id, user_id=user.id)
             except Exception as exc:
@@ -809,6 +811,126 @@ def _bio_warning_card_keyboard(group_id: int, user_id: int, warning_id: int):
     return builder.as_markup()
 
 
+@router.callback_query(F.data.startswith("bio_verify:"))
+async def channelguard_member_verify(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    try:
+        _, raw_group_id, raw_user_id = (callback.data or "").split(":", 2)
+        group_id, user_id = int(raw_group_id), int(raw_user_id)
+    except (TypeError, ValueError):
+        await callback.answer("This verification button is invalid.", show_alert=True)
+        return
+    if not callback.message or callback.message.chat.id != group_id or callback.from_user.id != user_id:
+        await callback.answer("This verification button is not for you.", show_alert=True)
+        return
+    evidence, available = await _channelguard_profile_links(callback.bot, user_id, force_refresh=True)
+    if not available:
+        await callback.answer("Telegram could not verify your profile right now. Try again later.", show_alert=True)
+        return
+    if evidence:
+        await callback.answer("A link is still in your bio or connected channel. Remove it first.", show_alert=True)
+        return
+
+    member = await db_session.scalar(select(GroupMember).where(
+        GroupMember.group_id == group_id, GroupMember.user_id == user_id
+    ))
+    if member and member.is_muted:
+        if not await unmute_user(callback.bot, db_session, group_id, user_id, callback.bot.id):
+            await db_session.rollback()
+            await callback.answer("Could not unmute you. Ask an admin to check Alexa's permissions.", show_alert=True)
+            return
+    from bot.services.channelguard import clear_channelguard_warning_records, clear_channelguard_redis_counter
+    try:
+        await clear_channelguard_warning_records(db_session, group_id, user_id)
+        await db_session.commit()
+        await clear_channelguard_redis_counter(getattr(callback.bot, "_redis_client", None), group_id, user_id)
+    except Exception as exc:
+        await db_session.rollback()
+        logger.warning("Clean profile verification could not reset warnings", group_id=group_id, user_id=user_id, error=str(exc))
+        await callback.answer("Verification passed, but warning reset failed. Please ask an admin.", show_alert=True)
+        return
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    await callback.answer("Bio verified. Your mute and Bio+Channel warnings are cleared.")
+
+
+@router.callback_query(F.data.startswith("bio_approve_reset:"))
+async def channelguard_admin_approve_reset(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    try:
+        _, raw_group_id, raw_user_id = (callback.data or "").split(":", 2)
+        group_id, user_id = int(raw_group_id), int(raw_user_id)
+    except (TypeError, ValueError):
+        await callback.answer("This approval button is invalid.", show_alert=True)
+        return
+    if not callback.message or callback.message.chat.id != group_id:
+        await callback.answer("This button belongs to another group.", show_alert=True)
+        return
+    try:
+        actor = await callback.bot.get_chat_member(group_id, callback.from_user.id)
+        status = str(getattr(actor.status, "value", actor.status))
+        if status not in {"administrator", "creator", "owner"}:
+            await callback.answer("Only group admins can approve this member.", show_alert=True)
+            return
+    except Exception:
+        await callback.answer("Could not verify your group-admin status.", show_alert=True)
+        return
+
+    member = await db_session.scalar(select(GroupMember).where(
+        GroupMember.group_id == group_id, GroupMember.user_id == user_id
+    ))
+    if member is None:
+        await callback.answer("Member record not found. No changes made.", show_alert=True)
+        return
+    try:
+        live_member = await callback.bot.get_chat_member(group_id, user_id)
+        live_status = str(getattr(live_member.status, "value", live_member.status))
+        if live_status == "kicked":
+            await callback.bot.unban_chat_member(group_id, user_id, only_if_banned=True)
+        if member.is_muted:
+            if not await unmute_user(callback.bot, db_session, group_id, user_id, callback.bot.id):
+                raise RuntimeError("Could not remove the Bio+Channel mute")
+        member.is_whitelisted = True
+        from bot.services.channelguard import clear_channelguard_warning_records, clear_channelguard_redis_counter
+        await clear_channelguard_warning_records(db_session, group_id, user_id)
+        await db_session.commit()
+        await clear_channelguard_redis_counter(getattr(callback.bot, "_redis_client", None), group_id, user_id)
+    except Exception as exc:
+        await db_session.rollback()
+        logger.warning("Admin Bio+Channel approval/reset failed", group_id=group_id, user_id=user_id, error=str(exc))
+        await callback.answer("Approval/reset failed. Check Alexa's permissions and try again.", show_alert=True)
+        return
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    await callback.answer("Member approved. Bio+Channel warnings reset.")
+
+
+@router.callback_query(F.data.startswith("bio_close:"))
+async def channelguard_close_notice(callback: CallbackQuery):
+    try:
+        _, raw_group_id, raw_user_id = (callback.data or "").split(":", 2)
+        group_id = int(raw_group_id)
+        int(raw_user_id)
+    except (TypeError, ValueError):
+        await callback.answer("This close button is invalid.", show_alert=True)
+        return
+    if not callback.message or callback.message.chat.id != group_id:
+        await callback.answer("This button belongs to another group.", show_alert=True)
+        return
+    try:
+        actor = await callback.bot.get_chat_member(group_id, callback.from_user.id)
+        status = str(getattr(actor.status, "value", actor.status))
+        if status not in {"administrator", "creator", "owner"}:
+            await callback.answer("Only group admins can close this notice.", show_alert=True)
+            return
+        await callback.message.delete()
+        await callback.answer("Notice closed.")
+    except Exception:
+        await callback.answer("Could not close this notice. Check admin permissions.", show_alert=True)
+
+
 @router.callback_query(F.data.startswith("bio_warning:"))
 async def channelguard_warning_card_action(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
     """Admin-only actions attached to an individual ChannelGuard warning card."""
@@ -863,7 +985,10 @@ async def channelguard_warning_card_action(callback: CallbackQuery, db_session: 
             await callback.answer("Member record not found; no changes made.", show_alert=True)
             return
         member.is_whitelisted = True
+        from bot.services.channelguard import clear_channelguard_warning_records, clear_channelguard_redis_counter
+        await clear_channelguard_warning_records(db_session, group_id, user_id)
         await db_session.commit()
+        await clear_channelguard_redis_counter(getattr(callback.bot, "_redis_client", None), group_id, user_id)
         await callback.message.edit_reply_markup(reply_markup=None)
         await callback.answer("Member added to the Bio Link whitelist.")
         return
@@ -994,7 +1119,13 @@ async def bio_unmute_after_profile_fix(callback: CallbackQuery, db_session: Asyn
         await callback.answer("Unmute failed. Please ask a group admin to check ALEXA's permissions.", show_alert=True)
         return
     try:
+        if is_self_unmute:
+            from bot.services.channelguard import clear_channelguard_warning_records
+            await clear_channelguard_warning_records(db_session, group_id, user_id)
         await db_session.commit()
+        if is_self_unmute:
+            from bot.services.channelguard import clear_channelguard_redis_counter
+            await clear_channelguard_redis_counter(getattr(callback.bot, "_redis_client", None), group_id, user_id)
     except Exception as exc:
         await db_session.rollback()
         logger.warning("Could not save bio-link unmute", chat_id=group_id, user_id=user_id, error=str(exc))
@@ -1091,7 +1222,13 @@ async def bio_link_admin_action(callback: CallbackQuery, db_session: AsyncSessio
     if action in {"whitelist", "unwhitelist"}:
         try:
             member.is_whitelisted = action == "whitelist"
+            if action == "whitelist":
+                from bot.services.channelguard import clear_channelguard_warning_records
+                await clear_channelguard_warning_records(db_session, group_id, user_id)
             await db_session.commit()
+            if action == "whitelist":
+                from bot.services.channelguard import clear_channelguard_redis_counter
+                await clear_channelguard_redis_counter(getattr(callback.bot, "_redis_client", None), group_id, user_id)
         except Exception as exc:
             await db_session.rollback()
             logger.warning("Could not whitelist bio-link member", group_id=group_id, user_id=user_id, error=str(exc))
