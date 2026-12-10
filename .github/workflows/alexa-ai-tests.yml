@@ -35,6 +35,10 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run Alexa AI chat regression tests
         run: python -m unittest discover -s tests -p 'test_ai_chat_*.py' -v
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Run Alexa AI chat pytest suite
+        run: python -m pytest tests/test_ai_chat_*.py -q
       - name: Run lifetime coin-level regression tests
         run: python -m unittest discover -s tests -p 'test_coin_level.py' -v
       - name: Compile changed Python modules
