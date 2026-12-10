@@ -8,16 +8,13 @@ def moderation_menu_kb(_, is_group=False, bio_link_enabled=False):
     status = "🟢" if bio_link_enabled else "🔴"
     b.button(text="🔎 Bio+Channel Analyser", callback_data="mod:bio_link_protection")
     b.adjust(2,2,2,2,2,2,2,1); return b.as_markup()
-def bio_link_protection_kb(enabled=False):
+def bio_link_protection_kb(enabled=False, action="warn_mute"):
     b = InlineKeyboardBuilder()
-    status = "🟢 ON" if enabled else "🔴 OFF"
-    b.button(text=f"ChannelGuard: {status}", callback_data="mod:bio_link_status")
-    if enabled:
-        b.button(text="🔴 Turn OFF", callback_data="mod:bio_link_off")
-    else:
-        b.button(text="🟢 Turn ON", callback_data="mod:bio_link_on")
-    b.button(text="⚙️ Settings", callback_data="mod:bio_link_settings")
-    b.button(text="◀️ Back to Moderation", callback_data="mod:menu")
+    status = "ON" if enabled else "OFF"
+    action_label = "Ban" if action in {"warn_ban", "ban"} else "Mute"
+    b.button(text=f"🔄 Analyser: {status}", callback_data="mod:bio_toggle")
+    b.button(text=f"⚡ After 3 Warnings: {action_label}", callback_data="mod:bio_action_toggle")
+    b.button(text="🔙 Back", callback_data="mod:menu")
     b.adjust(1)
     return b.as_markup()
 
