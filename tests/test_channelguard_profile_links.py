@@ -379,11 +379,15 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(labels, ["✅ Approve & Reset", "❌ Close"])
 
     async def test_nfkc_fancy_and_spaced_telegram_links_are_detected(self):
-        bio = "Updates: 𝘁 . 𝗺𝗲 / samplechannel"
-        bot = FakeBot({114: SimpleNamespace(bio=bio, personal_chat=None)})
-        evidence, available = await _channelguard_profile_links(bot, 114, force_refresh=True)
-        self.assertTrue(available)
-        self.assertEqual([item[0] for item in evidence], ["bio"])
+        for user_id, bio in (
+            (114, "Updates: 𝘁 . 𝗺𝗲 / samplechannel"),
+            (115, "More: h t t p s : / / example . com"),
+        ):
+            with self.subTest(bio=bio):
+                bot = FakeBot({user_id: SimpleNamespace(bio=bio, personal_chat=None)})
+                evidence, available = await _channelguard_profile_links(bot, user_id, force_refresh=True)
+                self.assertTrue(available)
+                self.assertEqual([item[0] for item in evidence], ["bio"])
 
     async def test_warning_and_final_action_keyboards_have_the_requested_controls(self):
         warning = _welcome._bio_warning_card_keyboard(-100123, 107)
@@ -392,6 +396,22 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         final_labels = [button.text for row in final.inline_keyboard for button in row]
         self.assertEqual(warning_labels, ["🔄 Verify", "❌ Close"])
         self.assertEqual(final_labels, ["✅ Approve & Reset", "❌ Close"])
+
+    def test_existing_bio_analyser_submenu_has_exactly_three_controls(self):
+        from bot.keyboards.moderation import bio_link_protection_kb
+        markup = bio_link_protection_kb(True, "warn_ban")
+        labels = [button.text for row in markup.inline_keyboard for button in row]
+        callbacks = [button.callback_data for row in markup.inline_keyboard for button in row]
+        self.assertEqual(labels, [
+            "🔄 Analyser: ON",
+            "⚡ After 3 Warnings: Ban",
+            "🔙 Back",
+        ])
+        self.assertEqual(callbacks, [
+            "mod:bio_toggle",
+            "mod:bio_action_toggle",
+            "mod:menu",
+        ])
 
     async def test_successful_profile_reads_are_cached_for_repeated_messages(self):
         bot = FakeBot({
