@@ -327,5 +327,73 @@ class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ai._cloudflare_accounts(), [("account-one", "token-one")])
 
 
+
+class GeminiKeyRotationTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        ai._gemini_rotation_index = 0
+
+    @staticmethod
+    def _success(text):
+        request = httpx.Request("POST", "https://generativelanguage.googleapis.com/test")
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": text}]}}]},
+            request=request,
+        )
+
+    @staticmethod
+    def _rate_limited():
+        request = httpx.Request("POST", "https://generativelanguage.googleapis.com/test")
+        return httpx.Response(
+            429,
+            json={"error": {"message": "quota exceeded"}},
+            request=request,
+        )
+
+    @staticmethod
+    def _client_with_responses(responses):
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.__aexit__.return_value = None
+        client.post.side_effect = responses
+        return client
+
+    async def test_gemini_keys_rotate_round_robin_between_calls(self):
+        client = self._client_with_responses([
+            self._success("Reply from key A"),
+            self._success("Reply from key B"),
+        ])
+        with (
+            patch.object(ai, "_gemini_api_keys", return_value=["key-a", "key-b"]),
+            patch.object(ai.httpx, "AsyncClient", return_value=client),
+        ):
+            first = await ai._gemini_chat([{"role": "user", "content": "hello"}])
+            second = await ai._gemini_chat([{"role": "user", "content": "again"}])
+
+        self.assertEqual(first, "Reply from key A")
+        self.assertEqual(second, "Reply from key B")
+        self.assertEqual(
+            [call.kwargs["headers"]["x-goog-api-key"] for call in client.post.await_args_list],
+            ["key-a", "key-b"],
+        )
+
+    async def test_gemini_key_failure_falls_back_to_next_key_in_same_call(self):
+        client = self._client_with_responses([
+            self._rate_limited(),
+            self._success("Fallback key reply"),
+        ])
+        with (
+            patch.object(ai, "_gemini_api_keys", return_value=["key-a", "key-b"]),
+            patch.object(ai.httpx, "AsyncClient", return_value=client),
+        ):
+            answer = await ai._gemini_chat([{"role": "user", "content": "hello"}])
+
+        self.assertEqual(answer, "Fallback key reply")
+        self.assertEqual(
+            [call.kwargs["headers"]["x-goog-api-key"] for call in client.post.await_args_list],
+            ["key-a", "key-b"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
