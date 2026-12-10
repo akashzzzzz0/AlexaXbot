@@ -1538,7 +1538,7 @@ async def group_message_handler(message: Message, db_session: AsyncSession, db_u
 
     # Bio Link Protection runs before content locks so a locked message still
     # receives its profile-link warning. Any message from a member whose bio or
-    # connected personal channel contains a non-ALEXA link is removed, even when
+    # connected personal channel is flagged, even when
     # their warning is throttled as a duplicate.
     if message.from_user and not message.from_user.is_bot and sender_role_verified and not sender_is_admin:
         bio_setting = await db_session.scalar(
