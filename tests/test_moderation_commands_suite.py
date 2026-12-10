@@ -110,3 +110,151 @@ class ApprovedPermissionTests(unittest.TestCase):
         })
 
 # These tests intentionally live in a new file; existing test files remain untouched.
+
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+
+class _AsyncContext:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
+class _FakeSession:
+    def __init__(self, row=None):
+        self.scalar = AsyncMock(return_value=row)
+        self.add = Mock()
+        self.flush = AsyncMock()
+        self.commit = AsyncMock()
+        self.rollback = AsyncMock()
+        self.delete = AsyncMock()
+        self.begin_nested = Mock(return_value=_AsyncContext())
+
+
+class _FakeRedis:
+    def __init__(self):
+        self.values = {}
+        self.set = AsyncMock(side_effect=self._set)
+        self.get = AsyncMock(side_effect=self._get)
+        self.delete = AsyncMock(side_effect=self._delete)
+
+    async def _set(self, key, value):
+        self.values[key] = value
+
+    async def _get(self, key):
+        return self.values.get(key)
+
+    async def _delete(self, key):
+        self.values.pop(key, None)
+
+
+def _fake_message(text="/ban", chat_id=-100123):
+    return SimpleNamespace(
+        text=text,
+        chat=SimpleNamespace(id=chat_id, type="supergroup"),
+        from_user=SimpleNamespace(id=77),
+        reply=AsyncMock(),
+        answer=AsyncMock(),
+        delete=AsyncMock(),
+        entities=[],
+        reply_to_message=None,
+    )
+
+
+class ModerationCommandHandlerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ban_command_posts_reason_card_and_removes_trigger(self):
+        target = SimpleNamespace(id=456, first_name="Target", last_name=None, username=None)
+        message = _fake_message("/ban @target repeated spam")
+        session = _FakeSession()
+        bot = SimpleNamespace()
+        with (
+            patch.object(MODULE, "_prepare_command", AsyncMock(return_value=(target, ["repeated", "spam"], False, None))),
+            patch.object(MODULE, "_delete_command", AsyncMock()) as delete_command,
+            patch.object(MODULE, "ban_user", AsyncMock(return_value=True)) as ban,
+        ):
+            await MODULE.command_ban(message, bot, session)
+        ban.assert_awaited_once_with(bot, session, -100123, 456, 77, "repeated spam")
+        delete_command.assert_awaited_once_with(message)
+        card = message.answer.await_args.args[0]
+        self.assertIn("has been banned from the group.", card)
+        self.assertIn("(Reason: repeated spam)", card)
+        self.assertEqual(message.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].text, "🔓 Unban")
+
+    async def test_silent_ban_posts_no_confirmation_card(self):
+        target = SimpleNamespace(id=456, first_name="Target", last_name=None, username=None)
+        message = _fake_message("/ban -s")
+        session = _FakeSession()
+        with (
+            patch.object(MODULE, "_prepare_command", AsyncMock(return_value=(target, [], True, None))),
+            patch.object(MODULE, "_delete_command", AsyncMock()),
+            patch.object(MODULE, "ban_user", AsyncMock(return_value=True)),
+        ):
+            await MODULE.command_ban(message, SimpleNamespace(), session)
+        message.answer.assert_not_awaited()
+
+    async def test_mute_command_parses_duration_and_reason(self):
+        target = SimpleNamespace(id=456, first_name="Target", last_name=None, username=None)
+        message = _fake_message("/mute @target 2h repeated spam")
+        session = _FakeSession()
+        bot = SimpleNamespace()
+        with (
+            patch.object(MODULE, "_prepare_command", AsyncMock(return_value=(target, ["2h", "repeated", "spam"], False, None))),
+            patch.object(MODULE, "_delete_command", AsyncMock()),
+            patch.object(MODULE, "mute_user", AsyncMock(return_value=True)) as mute,
+        ):
+            await MODULE.command_mute(message, bot, session)
+        mute.assert_awaited_once_with(bot, session, -100123, 456, 77, 7200, "repeated spam")
+        self.assertIn("has been muted for 2 hours.", message.answer.await_args.args[0])
+        self.assertEqual(message.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].text, "🔊 Unmute")
+
+    async def test_approve_creates_four_disabled_permissions_and_unmutes_restricted_member(self):
+        target = SimpleNamespace(id=456, first_name="Target", last_name=None, username=None)
+        message = _fake_message("/approve @target")
+        session = _FakeSession()
+        redis = _FakeRedis()
+        bot = SimpleNamespace(_redis_client=redis)
+        with (
+            patch.object(MODULE, "_prepare_command", AsyncMock(return_value=(
+                target, [], False, SimpleNamespace(status="restricted")
+            ))),
+            patch.object(MODULE, "_delete_command", AsyncMock()),
+            patch.object(MODULE, "unmute_user", AsyncMock(return_value=True)) as unmute,
+        ):
+            await MODULE.command_approve(message, bot, session)
+        row = session.add.call_args.args[0]
+        self.assertTrue(row.approved)
+        self.assertEqual(MODULE._permission_values(row), {
+            "bio_link": False, "channel": False, "chat_links": False, "media": False,
+        })
+        unmute.assert_awaited_once_with(bot, session, -100123, 456, 77)
+        payload = json.loads(redis.values["approved_perms:-100123:456"])
+        self.assertTrue(payload["approved"])
+        self.assertFalse(any(payload[field] for field in MODULE.PERMISSION_FIELDS))
+        self.assertEqual([len(line) for line in message.answer.await_args.kwargs["reply_markup"].inline_keyboard], [2, 2])
+
+    async def test_admin_toggle_updates_database_and_redis(self):
+        row = MODULE.ApprovedPermissions(group_id=-100123, user_id=456, approved=True)
+        callback = SimpleNamespace(
+            data="approved_perm:456:bio_link",
+            from_user=SimpleNamespace(id=77),
+            message=SimpleNamespace(
+                chat=SimpleNamespace(id=-100123, type="supergroup"),
+                edit_text=AsyncMock(),
+            ),
+            bot=SimpleNamespace(
+                _redis_client=_FakeRedis(),
+                get_chat=AsyncMock(return_value=SimpleNamespace(id=456, first_name="Target", last_name=None)),
+            ),
+            answer=AsyncMock(),
+        )
+        session = _FakeSession(row)
+        with patch.object(MODULE, "_callback_admin_check", AsyncMock(return_value=True)):
+            await MODULE.toggle_approved_permission(callback, session)
+        self.assertTrue(row.bio_link)
+        payload = json.loads(callback.bot._redis_client.values["approved_perms:-100123:456"])
+        self.assertTrue(payload["bio_link"])
+        callback.message.edit_text.assert_awaited_once()
