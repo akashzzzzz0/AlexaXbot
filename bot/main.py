@@ -126,7 +126,7 @@ async def configure_command_visibility(bot) -> None:
         ("warn", "Warn a member"), ("unwarn", "Remove warning"),
         ("warns", "View warnings"), ("warnings", "View warnings"),
         ("resetwarn", "Reset warnings"), ("resetwarns", "Reset warnings"),
-        ("approvebio", "Approve bio link"), ("note", "Add a member note"),
+        ("approvebio", "Approve bio link"), ("biowhitelist", "Whitelist a Bio+Channel member"), ("note", "Add a member note"),
         ("del", "Delete a replied message"), ("purg", "Bulk-delete messages"),
         ("pin", "Pin a message"), ("unpin", "Unpin a message"),
         ("history", "View moderation history"), ("setflood", "Configure flood limit"),
@@ -232,6 +232,24 @@ async def on_startup(bot) -> None:
     except Exception as e:
         logger.error('Failed to load translations', error=str(e))
 
+    # Redis backs Bio+Channel warning counters (and existing raid checks).
+    # Keep the bot online if Redis is temporarily unavailable; ChannelGuard has
+    # a durable SQL fallback and will rehydrate Redis when it returns.
+    try:
+        from redis.asyncio import Redis
+        redis_client = Redis.from_url(
+            settings.REDIS_URL,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
+        await redis_client.ping()
+        bot._redis_client = redis_client
+        logger.info("Redis connected")
+    except Exception as exc:
+        bot._redis_client = None
+        logger.warning("Redis unavailable; using durable SQL fallback for Bio+Channel warnings", error=str(exc))
+
     db_ok = await setup_database_with_retry()
 
     if db_ok:
@@ -279,6 +297,12 @@ async def on_startup(bot) -> None:
 
 async def on_shutdown(bot, runner) -> None:
     logger.info('Bot shutting down')
+    redis_client = getattr(bot, "_redis_client", None)
+    if redis_client is not None:
+        try:
+            await redis_client.aclose()
+        except Exception as exc:
+            logger.warning("Redis close failed", error=str(exc))
     try:
         from bot.database.connection import close_db
         await close_db()
