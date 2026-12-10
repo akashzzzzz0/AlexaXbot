@@ -366,10 +366,8 @@ async def open_bio_link_protection(callback: CallbackQuery, db_session: AsyncSes
 
 @router.callback_query(F.data == "mod:bio_toggle")
 async def toggle_bio_link_analyser(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
-    await _set_bio_link_protection(
-        callback, db_session,
-        not await _bio_link_protection_enabled(db_session, callback.message.chat.id),
-    )
+    currently_enabled = await _bio_link_protection_enabled(db_session, callback.message.chat.id)
+    await _set_bio_link_protection(callback, db_session, not currently_enabled)
 
 
 @router.callback_query(F.data == "mod:bio_action_toggle")
