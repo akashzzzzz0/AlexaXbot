@@ -26,7 +26,7 @@ class ModerationDurationTests(unittest.TestCase):
                 self.assertIsNone(MODULE.parse_duration(value))
 
     def test_duration_format_is_readable(self):
-        self.assertEqual(MODULE.format_duration(611260), "1 week 2 hours 1 minute 1 second")
+        self.assertEqual(MODULE.format_duration(612061), "1 week 2 hours 1 minute 1 second")
 
 
 class ModerationArgumentTests(unittest.TestCase):
@@ -46,6 +46,20 @@ class ModerationArgumentTests(unittest.TestCase):
 
 
 class ApprovedPermissionTests(unittest.TestCase):
+    def test_link_and_media_bypasses_only_remove_their_own_violations(self):
+        violations = ["link", "locked_link", "locked_photo", "locked_video", "locked_text", "locked_game"]
+        result = MODULE.filter_approved_violations(
+            violations, {"chat_links": True, "media": True}
+        )
+        self.assertEqual(result, ["locked_text", "locked_game"])
+
+    def test_disabled_toggles_do_not_bypass_any_violation(self):
+        violations = ["link", "locked_photo"]
+        result = MODULE.filter_approved_violations(
+            violations, {"chat_links": False, "media": False}
+        )
+        self.assertEqual(result, violations)
+
     def test_keyboard_has_exact_four_toggles_in_two_rows(self):
         row = MODULE.ApprovedPermissions(group_id=-100, user_id=123, approved=True)
         keyboard = MODULE._approval_keyboard(row)

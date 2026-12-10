@@ -85,6 +85,27 @@ class ContentLockEnforcementMiddleware(BaseMiddleware):
         if not matched:
             return await handler(event, data)
 
+        # Approval bypasses only explicitly enabled link/media content locks.
+        if sender is not None:
+            try:
+                from bot.handlers.moderation_commands import get_approved_permissions, filter_approved_violations
+                permissions = await get_approved_permissions(
+                    event.chat.id,
+                    sender.id,
+                    redis_client=getattr(bot, "_redis_client", None),
+                    db_session=session,
+                )
+                matched = filter_approved_violations(matched, permissions)
+            except Exception as exc:
+                logger.warning(
+                    "Could not load approved content permissions; enforcing content locks",
+                    group_id=event.chat.id,
+                    user_id=sender.id,
+                    error=str(exc),
+                )
+        if not matched:
+            return await handler(event, data)
+
         # Verify administrator exemptions only for messages that actually match
         # a lock. This avoids a Telegram API request for every ordinary message
         # while a group's locks are enabled.

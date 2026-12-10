@@ -95,6 +95,22 @@ def _permission_values(row=None) -> dict:
     return {field: bool(getattr(row, field, False)) if row else False for field in PERMISSION_FIELDS}
 
 
+MEDIA_LOCK_VIOLATIONS = frozenset({
+    "locked_photo", "locked_video", "locked_gif", "locked_voice",
+    "locked_audio", "locked_document", "locked_sticker", "locked_poll",
+})
+
+
+def filter_approved_violations(violations, permissions):
+    """Remove only link/media violations explicitly enabled in an approval."""
+    allowed = set(violations)
+    if permissions.get("chat_links"):
+        allowed.difference_update({"link", "locked_link"})
+    if permissions.get("media"):
+        allowed.difference_update(MEDIA_LOCK_VIOLATIONS)
+    return [violation for violation in violations if violation in allowed]
+
+
 async def _cache_permissions(redis_client, chat_id: int, user_id: int, row=None) -> None:
     if redis_client is None:
         return
@@ -419,7 +435,11 @@ async def command_unapprove(message: Message, bot: Bot, db_session: AsyncSession
         logger.warning("Could not revoke member approval", chat_id=message.chat.id, user_id=target.id, error=str(exc))
         await message.reply("The approval could not be revoked. Please try again.")
         return
-    await _cache_permissions(_approval_redis_client, message.chat.id, target.id, None)
+    if _approval_redis_client is not None:
+        try:
+            await _approval_redis_client.delete(_cache_key(message.chat.id, target.id))
+        except Exception:
+            await _cache_permissions(_approval_redis_client, message.chat.id, target.id, None)
     await _delete_command(message)
     await message.answer(f"🚫 {_mention(target)}'s approval has been revoked.", parse_mode="HTML")
 
