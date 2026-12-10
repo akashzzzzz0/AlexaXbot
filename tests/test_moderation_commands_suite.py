@@ -6,10 +6,12 @@ import sys
 import unittest
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "bot" / "handlers" / "moderation_commands.py"
-SPEC = importlib.util.spec_from_file_location("bot.handlers.moderation_commands", MODULE_PATH)
-MODULE = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = MODULE
-SPEC.loader.exec_module(MODULE)
+MODULE = sys.modules.get("bot.handlers.moderation_commands")
+if MODULE is None:
+    SPEC = importlib.util.spec_from_file_location("bot.handlers.moderation_commands", MODULE_PATH)
+    MODULE = importlib.util.module_from_spec(SPEC)
+    sys.modules[SPEC.name] = MODULE
+    SPEC.loader.exec_module(MODULE)
 
 
 class ModerationDurationTests(unittest.TestCase):
