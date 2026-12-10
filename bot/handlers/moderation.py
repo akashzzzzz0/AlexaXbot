@@ -255,7 +255,7 @@ async def _bio_link_protection_enabled(db_session: AsyncSession, chat_id: int) -
 
 @router.message(Command("channelguard"))
 async def cmd_channelguard(message: Message, db_session: AsyncSession, **kwargs):
-    """Manage ChannelGuard: actual URLs in exposed bios/connected-channel descriptions."""
+    """Manage ChannelGuard: bio URLs and profile-connected personal channels."""
     if message.chat.type not in ("group", "supergroup") or not message.from_user:
         await message.reply("Use /channelguard inside a group.")
         return
@@ -303,8 +303,8 @@ async def cmd_channelguard(message: Message, db_session: AsyncSession, **kwargs)
     state = "🟢 ON" if enabled else "🔴 OFF"
     await message.reply(
         f"🛡️ <b>ChannelGuard: {state}</b>\n\n"
-        "Checks actual links in a member's bio and, when Telegram exposes it, the connected channel description. "
-        "A connected channel by itself is not a violation.\n"
+        "Checks member bio links and flags any profile-connected personal channel, including its exposed description/posts. "
+        "A profile-connected personal channel is itself a violation.\n"
         "Rule: 3 warnings → 1 hour mute. Buttons: Whitelist and Unmute.",
         parse_mode="HTML",
     )
@@ -353,7 +353,7 @@ async def open_bio_link_protection(callback: CallbackQuery, db_session: AsyncSes
     action = config.action if config and config.action in {"warn_mute", "warn_ban", "mute", "ban"} else "warn_mute"
     await callback.message.edit_text(
         "🛡️ <b>Bio+Channel Analyser</b>\n\n"
-        "Checks member bios and profile-connected channels for external links. "
+        "Checks member bio links and flags any profile-connected personal channel and links in its exposed content. "
         "Warnings 1–2 remove the violating message and mute the member until verification. "
         "The selected permanent action applies on warning 3.\n\n"
         f"Analyser: <b>{'ON' if enabled else 'OFF'}</b>\n"
