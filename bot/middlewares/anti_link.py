@@ -100,6 +100,25 @@ class AntiLinkEnforcementMiddleware(BaseMiddleware):
             )
             return await handler(event, data)
 
+        # Approved members bypass only the link restriction they explicitly enabled.
+        if sender is not None and "link" in violations:
+            try:
+                from bot.handlers.moderation_commands import get_approved_permissions, filter_approved_violations
+                permissions = await get_approved_permissions(
+                    event.chat.id,
+                    sender.id,
+                    redis_client=getattr(own_bot, "_redis_client", None),
+                    db_session=data.get("db_session"),
+                )
+                violations = filter_approved_violations(violations, permissions)
+            except Exception as exc:
+                logger.warning(
+                    "Could not load approved link permissions; enforcing Anti-Link",
+                    group_id=event.chat.id,
+                    user_id=sender.id,
+                    error=str(exc),
+                )
+
         matched = []
         if security.anti_link and "link" in violations:
             matched.append("anti_link")

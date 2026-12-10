@@ -1,5 +1,5 @@
 from aiogram import Router
-from bot.handlers import rankings, start, intro, security, moderation, economy, games, duels, statistics, settings, help, affiliate, owner, owner_admin, owner_group_message, owner_group_activity, force_join, welcome, tournaments, alexa_games, group_tools, ultra_vip, ai, ai_chat, owner_ai_control, owner_intelligence, missing_games, group_promotion, sticker_id, join_requests
+from bot.handlers import rankings, start, intro, security, moderation_commands, moderation, economy, games, duels, statistics, settings, help, affiliate, owner, owner_admin, owner_group_message, owner_group_activity, force_join, welcome, tournaments, alexa_games, group_tools, ultra_vip, ai, ai_chat, owner_ai_control, owner_intelligence, missing_games, group_promotion, sticker_id, join_requests
 from bot.handlers.auto_delete_middleware import StartMenuAutoDeleteMessageMiddleware, StartMenuAutoDeleteCallbackMiddleware
 
 class DailyGroupMessageCounterMiddleware:
@@ -75,6 +75,8 @@ def get_main_router() -> Router:
     router.include_router(start.router)
     router.include_router(intro.router)
     router.include_router(security.router)
+    # Isolated moderation command handlers take precedence over legacy handlers.
+    router.include_router(moderation_commands.router)
     router.include_router(moderation.router)
     router.include_router(economy.router)
     router.include_router(games.router)
