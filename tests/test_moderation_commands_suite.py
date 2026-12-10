@@ -2,11 +2,13 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import unittest
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "bot" / "handlers" / "moderation_commands.py"
-SPEC = importlib.util.spec_from_file_location("moderation_commands_test_module", MODULE_PATH)
+SPEC = importlib.util.spec_from_file_location("bot.handlers.moderation_commands", MODULE_PATH)
 MODULE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = MODULE
 SPEC.loader.exec_module(MODULE)
 
 
