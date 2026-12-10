@@ -795,21 +795,11 @@ async def _handle_captcha(event, db_session, security, user, chat, _):
             logger.error("Captcha message failed", error=str(e))
 
 
-def _bio_warning_card_keyboard(group_id: int, user_id: int, warning_id: int):
+def _bio_warning_card_keyboard(group_id: int, user_id: int):
     builder = InlineKeyboardBuilder()
-    builder.button(
-        text="❌ Cancel Warning",
-        callback_data=f"bio_warning:cancel:{group_id}:{user_id}:{warning_id}",
-    )
-    builder.button(
-        text="✅ Whitelist",
-        callback_data=f"bio_warning:whitelist:{group_id}:{user_id}:{warning_id}",
-    )
-    builder.button(
-        text="🗑 Close",
-        callback_data=f"bio_warning:close:{group_id}:{user_id}:{warning_id}",
-    )
-    builder.adjust(2, 1)
+    builder.button(text="🔄 Verify", callback_data=f"bio_verify:{group_id}:{user_id}")
+    builder.button(text="❌ Close", callback_data=f"bio_close:{group_id}:{user_id}")
+    builder.adjust(2)
     return builder.as_markup()
 
 
