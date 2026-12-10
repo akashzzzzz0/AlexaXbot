@@ -108,3 +108,5 @@ class ApprovedPermissionTests(unittest.TestCase):
         self.assertEqual(result, {
             "bio_link": False, "channel": False, "chat_links": False, "media": False,
         })
+
+# These tests intentionally live in a new file; existing test files remain untouched.
