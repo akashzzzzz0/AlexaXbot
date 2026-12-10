@@ -445,3 +445,53 @@ class ChannelGuardModerationControlTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _FakeRedis:
+    def __init__(self):
+        self.values = {}
+
+    async def get(self, key):
+        return self.values.get(key)
+
+    async def set(self, key, value, nx=False):
+        if nx and key in self.values:
+            return False
+        self.values[key] = str(value)
+        return True
+
+    async def incr(self, key):
+        self.values[key] = str(int(self.values.get(key, "0")) + 1)
+        return int(self.values[key])
+
+    async def delete(self, key):
+        self.values.pop(key, None)
+
+
+class _FakeWarningSession:
+    async def scalar(self, _query):
+        return 2
+
+
+class ChannelGuardRedisCounterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_redis_counter_seeds_from_existing_sql_warning_history(self):
+        from bot.services.channelguard import (
+            channelguard_warning_key,
+            next_channelguard_warning_count,
+        )
+
+        redis = _FakeRedis()
+        session = _FakeWarningSession()
+        self.assertEqual(
+            await next_channelguard_warning_count(redis, session, -100123, 107),
+            3,
+        )
+        self.assertEqual(
+            await next_channelguard_warning_count(redis, session, -100123, 107),
+            4,
+        )
+        self.assertEqual(redis.values[channelguard_warning_key(-100123, 107)], "4")
+
+    async def test_warning_key_uses_chat_and_user_ids(self):
+        from bot.services.channelguard import channelguard_warning_key
+        self.assertEqual(channelguard_warning_key(-100123, 107), "bio_warns:-100123:107")
