@@ -11,7 +11,9 @@ from bot.handlers.join_requests import activate_join_request_dm
 def test_welcome_stops_retrying_when_telegram_forbids_private_dm():
     class FakeBot:
         async def get_me(self):
-            return SimpleNamespace(username="AlexaSuper_Bot")
+            # Telegram's User object always includes the numeric ID used by
+            # the production welcome prompt when it builds its group link.
+            return SimpleNamespace(id=123, username="AlexaSuper_Bot")
 
         async def get_user_profile_photos(self, user_id, limit):
             return SimpleNamespace(total_count=1, photos=[[SimpleNamespace(file_id="photo-id")]])
