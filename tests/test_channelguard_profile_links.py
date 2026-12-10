@@ -356,13 +356,42 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         warning.assert_awaited_once()
         self.assertEqual(len(bot.sent_messages), 1)
 
-    async def test_warning_notice_matches_admin_card_layout_and_actions(self):
+    async def test_warning_notice_is_a_one_line_verify_prompt(self):
         text, markup = _channelguard_notice(-100123, 107, "Test Member", "warned", 1, 77)
-        self.assertIn("Warning Issued", text)
-        self.assertIn("[107]", text)
-        self.assertIn("A URL was found in the bio or connected channel.", text)
+        self.assertIn("🚫", text)
+        self.assertIn("(1/3)", text)
+        self.assertIn("Bio link ya connected channel allowed nahi hai", text)
         labels = [button.text for row in markup.inline_keyboard for button in row]
-        self.assertEqual(labels, ["❌ Cancel Warning", "✅ Whitelist", "🗑 Close"])
+        self.assertEqual(labels, ["🔄 Verify", "❌ Close"])
+
+    async def test_second_warning_displays_two_of_three(self):
+        text, markup = _channelguard_notice(-100123, 107, "Test Member", "warned", 2, 78)
+        self.assertIn("(2/3)", text)
+        self.assertEqual(
+            [button.text for row in markup.inline_keyboard for button in row],
+            ["🔄 Verify", "❌ Close"],
+        )
+
+    async def test_third_warning_has_admin_approval_only(self):
+        text, markup = _channelguard_notice(-100123, 107, "Test Member", "banned", 3, 79)
+        self.assertIn("(3/3)", text)
+        labels = [button.text for row in markup.inline_keyboard for button in row]
+        self.assertEqual(labels, ["✅ Approve & Reset", "❌ Close"])
+
+    async def test_nfkc_fancy_and_spaced_telegram_links_are_detected(self):
+        bio = "Updates: 𝘁 . 𝗺𝗲 / samplechannel"
+        bot = FakeBot({114: SimpleNamespace(bio=bio, personal_chat=None)})
+        evidence, available = await _channelguard_profile_links(bot, 114, force_refresh=True)
+        self.assertTrue(available)
+        self.assertEqual([item[0] for item in evidence], ["bio"])
+
+    async def test_warning_and_final_action_keyboards_have_the_requested_controls(self):
+        warning = _welcome._bio_warning_card_keyboard(-100123, 107)
+        final = _welcome._bio_final_action_keyboard(-100123, 107)
+        warning_labels = [button.text for row in warning.inline_keyboard for button in row]
+        final_labels = [button.text for row in final.inline_keyboard for button in row]
+        self.assertEqual(warning_labels, ["🔄 Verify", "❌ Close"])
+        self.assertEqual(final_labels, ["✅ Approve & Reset", "❌ Close"])
 
     async def test_successful_profile_reads_are_cached_for_repeated_messages(self):
         bot = FakeBot({
@@ -408,8 +437,10 @@ class ChannelGuardModerationControlTests(unittest.TestCase):
         notice, markup = _welcome._channelguard_notice(
             -100123, 107, "Test Member", "banned", 3, 77
         )
-        self.assertIn("permanently banned", notice)
-        self.assertIsNone(markup)
+        self.assertIn("group se ban kar diya gaya", notice)
+        self.assertIn("Approve & Reset", " ".join(
+            button.text for row in markup.inline_keyboard for button in row
+        ))
 
 
 if __name__ == "__main__":
