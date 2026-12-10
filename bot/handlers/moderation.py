@@ -149,7 +149,7 @@ async def confirm_anonymous_action(callback: CallbackQuery, bot: Bot, db_session
         await callback.answer(f"Action failed: {str(exc)[:150]}", show_alert=True)
 
 router.message.outer_middleware(AdminActionMiddleware(
-    commands={"ban", "sban", "dban", "tban", "unban", "kick", "mute", "smute", "unmute", "warn", "unwarn", "warns", "warnings", "history", "note", "del", "purg", "pin", "unpin", "ro", "setrole", "clearrole", "role", "resetwarn", "resetwarns", "approvebio", "unapprovebio", "channelguard", "promote", "demote"}
+    commands={"ban", "sban", "dban", "tban", "unban", "kick", "mute", "smute", "unmute", "warn", "unwarn", "warns", "warnings", "history", "note", "del", "purg", "pin", "unpin", "ro", "setrole", "clearrole", "role", "resetwarn", "resetwarns", "approvebio", "biowhitelist", "unapprovebio", "channelguard", "promote", "demote"}
 ))
 router.callback_query.outer_middleware(AdminActionMiddleware(prefixes=("mod:", "mute_duration:", "ban_duration:", "warn_action:", "ban_confirm:", "anon_confirm:", "anon_cancel:")))
 
@@ -347,15 +347,69 @@ async def open_bio_link_protection(callback: CallbackQuery, db_session: AsyncSes
         await callback.answer("Could not verify your group-admin permissions.", show_alert=True)
         return
     enabled = await _bio_link_protection_enabled(db_session, chat.id)
+    config = await db_session.scalar(
+        select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == chat.id)
+    )
+    action = config.action if config and config.action in {"warn_mute", "warn_ban", "mute", "ban"} else "warn_mute"
     await callback.message.edit_text(
-        "🛡️ <b>ChannelGuard</b>\n\n"
-        "When enabled, ChannelGuard checks actual links in member bios and exposed connected-channel descriptions. "
-        "A connected channel by itself is not a violation.\n\n"
-        f"Current status: <b>{'🟢 ON' if enabled else '🔴 OFF'}</b>",
+        "🛡️ <b>Bio+Channel Analyser</b>\n\n"
+        "Checks member bios and profile-connected channels for external links. "
+        "Warnings 1–2 remove the violating message and mute the member until verification. "
+        "The selected permanent action applies on warning 3.\n\n"
+        f"Analyser: <b>{'ON' if enabled else 'OFF'}</b>\n"
+        f"After 3 warnings: <b>{'Ban' if action in {'warn_ban', 'ban'} else 'Permanent Mute'}</b>",
         parse_mode="HTML",
-        reply_markup=bio_link_protection_kb(enabled),
+        reply_markup=bio_link_protection_kb(enabled, action),
     )
     await callback.answer()
+
+
+@router.callback_query(F.data == "mod:bio_toggle")
+async def toggle_bio_link_analyser(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    await _set_bio_link_protection(
+        callback, db_session,
+        not await _bio_link_protection_enabled(db_session, callback.message.chat.id),
+    )
+
+
+@router.callback_query(F.data == "mod:bio_action_toggle")
+async def toggle_bio_link_final_action(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    chat = callback.message.chat
+    if chat.type not in ("group", "supergroup"):
+        await callback.answer("Open this menu inside the group you want to configure.", show_alert=True)
+        return
+    try:
+        actor = await callback.bot.get_chat_member(chat.id, callback.from_user.id)
+        status = str(getattr(actor.status, "value", actor.status))
+        if status not in {"administrator", "creator", "owner"}:
+            await callback.answer("Only group admins can change these settings.", show_alert=True)
+            return
+    except Exception:
+        await callback.answer("Could not verify your group-admin permissions.", show_alert=True)
+        return
+    config = await db_session.scalar(
+        select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == chat.id)
+    )
+    if config is None:
+        config = await _insert_or_get(
+            db_session,
+            BioLinkProtectionConfig(group_id=chat.id, action="warn_mute", mute_duration=0),
+            BioLinkProtectionConfig,
+            BioLinkProtectionConfig.group_id == chat.id,
+        )
+    config.action = "warn_mute" if config.action in {"warn_ban", "ban"} else "warn_ban"
+    config.mute_duration = 0
+    try:
+        await db_session.commit()
+    except Exception as exc:
+        await db_session.rollback()
+        logger.warning("Could not save Bio+Channel final action", group_id=chat.id, error=str(exc))
+        await callback.answer("Could not save this setting. Try again.", show_alert=True)
+        return
+    enabled = await _bio_link_protection_enabled(db_session, chat.id)
+    await callback.message.edit_reply_markup(reply_markup=bio_link_protection_kb(enabled, config.action))
+    await callback.answer("After 3 warnings: " + ("Ban" if config.action == "warn_ban" else "Permanent Mute"))
+
 
 @router.callback_query(F.data == "mod:bio_link_settings")
 async def open_bio_link_settings(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
@@ -498,15 +552,18 @@ async def _set_bio_link_protection(callback: CallbackQuery, db_session: AsyncSes
         await callback.answer("Could not save this setting. Try again.", show_alert=True)
         return
 
-    await callback.message.edit_text(
-        "🛡️ <b>ChannelGuard</b>\n\n"
-        "When enabled, ChannelGuard checks actual links in member bios and exposed connected-channel descriptions. "
-        "A connected channel by itself is not a violation.\n\n"
-        f"Current status: <b>{'🟢 ON' if enabled else '🔴 OFF'}</b>",
-        parse_mode="HTML",
-        reply_markup=bio_link_protection_kb(enabled),
+    config = await db_session.scalar(
+        select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == chat.id)
     )
-    await callback.answer("ChannelGuard " + ("enabled." if enabled else "disabled."))
+    action = config.action if config and config.action in {"warn_mute", "warn_ban", "mute", "ban"} else "warn_mute"
+    await callback.message.edit_text(
+        "🛡️ <b>Bio+Channel Analyser</b>\n\n"
+        f"Analyser: <b>{'ON' if enabled else 'OFF'}</b>\n"
+        f"After 3 warnings: <b>{'Ban' if action in {'warn_ban', 'ban'} else 'Permanent Mute'}</b>",
+        parse_mode="HTML",
+        reply_markup=bio_link_protection_kb(enabled, action),
+    )
+    await callback.answer("Bio+Channel Analyser " + ("enabled." if enabled else "disabled."))
 
 
 @router.callback_query(F.data == "mod:bio_link_on")
@@ -519,15 +576,15 @@ async def disable_bio_link_protection(callback: CallbackQuery, db_session: Async
     await _set_bio_link_protection(callback, db_session, False)
 
 
-@router.message(Command("approvebio"))
+@router.message(Command("approvebio", "biowhitelist"))
 async def cmd_approvebio(message: Message, db_session: AsyncSession, **kwargs):
     """Whitelist a member from bio-link protection; group admins only via AdminActionMiddleware."""
     if message.chat.type not in ("group", "supergroup"):
-        await message.reply("Use /approvebio in a group.")
+        await message.reply("Use /biowhitelist in a group.")
         return
     target, _ = await get_target_user(message, db_session)
     if not target:
-        await message.reply("Reply to the member's message or use /approvebio @username (or user ID).")
+        await message.reply("Reply to the member's message or use /biowhitelist @username (or user ID).")
         return
     member = await db_session.scalar(
         select(GroupMember).where(
@@ -544,8 +601,11 @@ async def cmd_approvebio(message: Message, db_session: AsyncSession, **kwargs):
             GroupMember.user_id == target.id,
         )
     member.is_whitelisted = True
+    from bot.services.channelguard import clear_channelguard_warning_records, clear_channelguard_redis_counter
     try:
+        await clear_channelguard_warning_records(db_session, message.chat.id, target.id)
         await db_session.commit()
+        await clear_channelguard_redis_counter(getattr(message.bot, "_redis_client", None), message.chat.id, target.id)
     except Exception as exc:
         await db_session.rollback()
         logger.exception("Failed to approve bio-link exemption", group_id=message.chat.id, user_id=target.id, error=str(exc))
