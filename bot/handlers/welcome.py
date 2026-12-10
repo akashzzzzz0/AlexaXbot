@@ -688,6 +688,8 @@ async def on_new_member(event: ChatMemberUpdated, db_session: AsyncSession, **kw
                     )
                     if notice:
                         await _channelguard_send_notice(event.bot, chat.id, notice, markup)
+                    if state == "banned":
+                        return
                 elif not profile_available:
                     logger.debug("ChannelGuard profile fields unavailable on join", chat_id=chat.id, user_id=user.id)
             except Exception as exc:
@@ -871,10 +873,10 @@ async def channelguard_admin_approve_reset(callback: CallbackQuery, db_session: 
         live_member = await callback.bot.get_chat_member(group_id, user_id)
         live_status = str(getattr(live_member.status, "value", live_member.status))
         if live_status == "kicked":
-            await callback.bot.unban_chat_member(group_id, user_id, only_if_banned=True)
-            member.is_banned = False
-            member.ban_reason = None
-        if member.is_muted:
+            await callback.bot.unban_chat_member(chat_id=group_id, user_id=user_id, only_if_banned=True)
+        member.is_banned = False
+        member.ban_reason = None
+        if member.is_muted or live_status == "restricted":
             if not await unmute_user(callback.bot, db_session, group_id, user_id, callback.bot.id):
                 raise RuntimeError("Could not remove the Bio+Channel mute")
         member.is_whitelisted = True
