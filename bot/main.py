@@ -235,6 +235,7 @@ async def on_startup(bot) -> None:
     # Redis backs Bio+Channel warning counters (and existing raid checks).
     # Keep the bot online if Redis is temporarily unavailable; ChannelGuard has
     # a durable SQL fallback and will rehydrate Redis when it returns.
+    redis_client = None
     try:
         from redis.asyncio import Redis
         redis_client = Redis.from_url(
@@ -244,10 +245,15 @@ async def on_startup(bot) -> None:
             socket_timeout=2,
         )
         await redis_client.ping()
-        bot._redis_client = redis_client
+        object.__setattr__(bot, "_redis_client", redis_client)
         logger.info("Redis connected")
     except Exception as exc:
-        bot._redis_client = None
+        if redis_client is not None:
+            try:
+                await redis_client.aclose()
+            except Exception:
+                pass
+        object.__setattr__(bot, "_redis_client", None)
         logger.warning("Redis unavailable; using durable SQL fallback for Bio+Channel warnings", error=str(exc))
 
     db_ok = await setup_database_with_retry()
