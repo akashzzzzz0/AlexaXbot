@@ -262,6 +262,26 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
     return evidence, available
 
 
+async def _channelguard_scan_join_profile(bot, group_id: int, user):
+    """Pre-scan a joining member; enforce on their first actual group message."""
+    evidence, profile_available = await _channelguard_profile_links(bot, user.id)
+    if evidence:
+        logger.info(
+            "ChannelGuard flagged joining member; first group message will be deleted and warned",
+            chat_id=group_id,
+            user_id=user.id,
+            evidence_types=sorted({kind for kind, _value in evidence}),
+        )
+        return True
+    if not profile_available:
+        logger.debug(
+            "ChannelGuard profile fields unavailable on join",
+            chat_id=group_id,
+            user_id=user.id,
+        )
+    return False
+
+
 async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: int, user, display_name: str, redis_client=None):
     """Count Bio+Channel strikes in Redis and apply a permanent third-strike action."""
     from bot.services.channelguard import next_channelguard_warning_count
@@ -382,16 +402,8 @@ async def _channelguard_send_notice(bot, group_id: int, notice: str, markup):
     sent = await bot.send_message(group_id, notice, parse_mode="HTML", reply_markup=markup)
     message_id = getattr(sent, "message_id", None)
     if message_id is not None:
-        asyncio.create_task(_delete_after_120_seconds(bot, group_id, message_id))
+        asyncio.create_task(_delete_after_20_seconds(bot, group_id, message_id))
     return sent
-
-
-async def _delete_after_120_seconds(bot, chat_id: int, message_id: int):
-    await asyncio.sleep(120)
-    try:
-        await bot.delete_message(chat_id=chat_id, message_id=message_id)
-    except Exception as exc:
-        logger.debug("Bio+Channel notice auto-delete failed", chat_id=chat_id, message_id=message_id, error=str(exc))
 
 
 async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: Message, group_id: int, user, display_name: str) -> bool:
@@ -681,23 +693,7 @@ async def on_new_member(event: ChatMemberUpdated, db_session: AsyncSession, **kw
         )
         if not (member_row and member_row.is_whitelisted):
             try:
-                evidence, profile_available = await _channelguard_profile_links(event.bot, user.id)
-                if evidence:
-                    state, count, warning_id = await _channelguard_warn_and_mute(
-                        event.bot, db_session, chat.id, user,
-                        (f"@{user.username}" if user.username else (user.full_name or user.first_name or "User")),
-                        redis_client=kwargs.get("redis_client") or getattr(event.bot, "_redis_client", None),
-                    )
-                    notice, markup = _channelguard_notice(
-                        chat.id, user.id, user.full_name or user.first_name or "User",
-                        state, count, warning_id,
-                    )
-                    if notice:
-                        await _channelguard_send_notice(event.bot, chat.id, notice, markup)
-                    if state == "banned":
-                        return
-                elif not profile_available:
-                    logger.debug("ChannelGuard profile fields unavailable on join", chat_id=chat.id, user_id=user.id)
+                await _channelguard_scan_join_profile(event.bot, chat.id, user)
             except Exception as exc:
                 logger.debug("ChannelGuard join profile check unavailable", chat_id=chat.id, user_id=user.id, error=str(exc))
 

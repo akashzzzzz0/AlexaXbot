@@ -284,6 +284,42 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(bot.sent_messages), 1)
         self.assertEqual(bot.sent_messages[0][0], -100123)
 
+    async def test_join_scan_only_prefetches_and_defers_warning_until_first_message(self):
+        bot = FakeBot({
+            116: SimpleNamespace(bio="https://example.com", personal_chat=None),
+        })
+        user = SimpleNamespace(id=116)
+
+        with patch.object(
+            _welcome, "_channelguard_warn_and_mute", new=AsyncMock()
+        ) as warning:
+            flagged = await _welcome._channelguard_scan_join_profile(bot, -100116, user)
+
+        self.assertTrue(flagged)
+        self.assertEqual(bot.calls, 1)
+        warning.assert_not_awaited()
+
+    async def test_channelguard_notice_uses_20_second_cleanup_helper(self):
+        bot = FakeBot({})
+        bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=991))
+
+        with patch.object(
+            _welcome, "_delete_after_20_seconds", new=AsyncMock()
+        ) as cleanup, patch.object(_welcome.asyncio, "create_task") as create_task:
+            await _welcome._channelguard_send_notice(bot, -100991, "Warning", None)
+
+        cleanup.assert_called_once_with(bot, -100991, 991)
+        create_task.assert_called_once()
+        create_task.call_args.args[0].close()
+
+    async def test_temporary_notice_cleanup_waits_exactly_20_seconds(self):
+        bot = SimpleNamespace(delete_message=AsyncMock())
+        with patch.object(_welcome.asyncio, "sleep", new=AsyncMock()) as sleep:
+            await _welcome._delete_after_20_seconds(bot, -100992, 992)
+
+        sleep.assert_awaited_once_with(20)
+        bot.delete_message.assert_awaited_once_with(chat_id=-100992, message_id=992)
+
     async def test_flagged_message_is_deleted_even_when_warning_is_rate_limited(self):
         bot = FakeBot({})
         bot.sent_messages = []
