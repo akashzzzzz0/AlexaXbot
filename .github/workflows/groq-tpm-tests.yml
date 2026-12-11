@@ -1,0 +1,30 @@
+name: Groq TPM Retry Tests
+
+on:
+  pull_request:
+    paths:
+      - "bot/services/ai_chat_provider.py"
+      - "tests/test_ai_chat_groq_tpm.py"
+      - ".github/workflows/groq-tpm-tests.yml"
+  push:
+    branches:
+      - "fix/groq-tpm-413-context-retry"
+    paths:
+      - "bot/services/ai_chat_provider.py"
+      - "tests/test_ai_chat_groq_tpm.py"
+      - ".github/workflows/groq-tpm-tests.yml"
+
+jobs:
+  groq-tpm-retry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run Groq TPM retry regression tests
+        run: python -m unittest tests.test_ai_chat_groq_tpm -v
