@@ -8,6 +8,7 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         ai._provider_chain_logged = False
         ai._provider_events.clear()
+        ai._cloudflare_rotation_index = 0
 
     async def test_all_cloudflare_accounts_then_groq_then_gemini(self):
         calls = []
