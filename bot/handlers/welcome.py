@@ -121,8 +121,11 @@ def _channelguard_join_flag_key(bot, group_id: int, user_id: int):
     return (getattr(bot, "id", None), int(group_id), int(user_id))
 
 
-def _channelguard_mark_join_flag(bot, group_id: int, user_id: int):
-    _channelguard_join_flags[_channelguard_join_flag_key(bot, group_id, user_id)] = asyncio.get_running_loop().time()
+def _channelguard_mark_join_flag(bot, group_id: int, user_id: int, evidence):
+    _channelguard_join_flags[_channelguard_join_flag_key(bot, group_id, user_id)] = (
+        asyncio.get_running_loop().time(),
+        list(evidence or []),
+    )
 
 
 def _channelguard_clear_join_flag(bot, group_id: int, user_id: int):
@@ -131,10 +134,16 @@ def _channelguard_clear_join_flag(bot, group_id: int, user_id: int):
 
 def _channelguard_is_join_flagged(bot, group_id: int, user_id: int) -> bool:
     now = asyncio.get_running_loop().time()
-    for key, created_at in list(_channelguard_join_flags.items()):
+    for key, cached in list(_channelguard_join_flags.items()):
+        created_at = cached[0] if isinstance(cached, tuple) else cached
         if now - created_at > 86400:
             _channelguard_join_flags.pop(key, None)
     return _channelguard_join_flag_key(bot, group_id, user_id) in _channelguard_join_flags
+
+
+def _channelguard_join_evidence(bot, group_id: int, user_id: int):
+    cached = _channelguard_join_flags.get(_channelguard_join_flag_key(bot, group_id, user_id))
+    return list(cached[1]) if isinstance(cached, tuple) else []
 
 
 def _channelguard_should_enforce_message(*, sender_role_verified: bool, sender_is_admin: bool, join_flagged: bool) -> bool:
@@ -305,7 +314,7 @@ async def _channelguard_scan_join_profile(bot, group_id: int, user):
     """Pre-scan a joining member and retain a short-lived first-message enforcement flag."""
     evidence, profile_available = await _channelguard_profile_links(bot, user.id)
     if evidence:
-        _channelguard_mark_join_flag(bot, group_id, user.id)
+        _channelguard_mark_join_flag(bot, group_id, user.id, evidence)
         logger.info(
             "ChannelGuard flagged joining member; first group message will be deleted and warned",
             chat_id=group_id,
@@ -452,8 +461,14 @@ async def _channelguard_send_notice(bot, group_id: int, notice: str, markup):
 async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: Message, group_id: int, user, display_name: str) -> bool:
     """Delete every flagged member message and count each one toward the 3-strike mute."""
     evidence, profile_available = await _channelguard_profile_links(bot, user.id)
-    if not evidence:
+    if not evidence and profile_available:
+        # A successful clean refresh clears the join-time pre-flag.
         _channelguard_clear_join_flag(bot, group_id, user.id)
+    elif not evidence and not profile_available:
+        # If Telegram lookup fails on the first message, retain the evidence
+        # captured by the join pre-scan instead of allowing that message through.
+        evidence = _channelguard_join_evidence(bot, group_id, user.id)
+    if not evidence:
         if not profile_available:
             logger.debug(
                 "ChannelGuard could not inspect member profile",
