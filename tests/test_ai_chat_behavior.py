@@ -592,16 +592,6 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                 message.chat.type = ChatType.PRIVATE
                 self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
-    def test_opening_religious_greeting_is_neutralized_without_dropping_reply(self):
-        self.assertEqual(
-            ai_chat._neutralize_religious_greeting("Assalam o alaikum! Kya haal hain?"),
-            "Hello! Kya haal hain?",
-        )
-        self.assertEqual(
-            ai_chat._neutralize_religious_greeting("We can discuss the word salam neutrally."),
-            "We can discuss the word salam neutrally.",
-        )
-
     def test_punctuation_only_messages_are_ignored(self):
         for index, text in enumerate((".", "..", "...", "?!", "—")):
             with self.subTest(text=text):
@@ -673,6 +663,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("Telegram bot with a conversational character", system)
         self.assertIn("never claim to be a real human", system)
         self.assertIn("sometimes savage-but-playful pushback", system)
+        self.assertIn("when a user opens with a religious greeting, respond with a neutral hello", system)
 
     def test_identity_questions_are_recognized_in_multiple_languages(self):
         examples = (
