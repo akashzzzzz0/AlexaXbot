@@ -250,7 +250,23 @@ async def _gemini_chat(messages, *, system="", temperature=0.7, max_tokens=500, 
 
     model = (getattr(settings, "GEMINI_MODEL", "") or os.getenv("GEMINI_MODEL", "") or "gemini-3.8-flash").strip()
     model = model.removeprefix("models/")
-    payload = {"contents": contents, "generationConfig": {"temperature": temperature, "frequencyPenalty": 0.15, "maxOutputTokens": max_tokens}}
+    payload = {
+        "contents": contents,
+        "generationConfig": {
+            "temperature": temperature,
+            "frequencyPenalty": 0.15,
+            "maxOutputTokens": max_tokens,
+        },
+        "safetySettings": [
+            {"category": category, "threshold": "BLOCK_ONLY_HIGH"}
+            for category in (
+                "HARM_CATEGORY_HARASSMENT",
+                "HARM_CATEGORY_HATE_SPEECH",
+                "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                "HARM_CATEGORY_DANGEROUS_CONTENT",
+            )
+        ],
+    }
     if system.strip():
         payload["systemInstruction"] = {"parts": [{"text": system.strip()}]}
     if json_mode:

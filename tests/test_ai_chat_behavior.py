@@ -231,33 +231,11 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         for index in range(9):
             history.append(("user", f"Unrelated turn {index}"))
             history.append(("model", f"Unrelated reply {index}"))
-        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 20)
+        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 10)
         context = ai_chat._conversation_context_instruction("Kya bolu?", history)
         self.assertIn("Resolve this short follow-up", context)
         self.assertIn("Previous sender message: Unrelated turn 8", context)
         self.assertIn("Previous Alexa reply: Unrelated reply 8", context)
-
-    def test_unspoken_intention_question_never_gets_an_invented_answer(self):
-        history = deque([
-            ("user", "Kaha nahi hota, kara hota ha"),
-            ("model", "Haan, samajh gayi. Tum jo bolne wale the, wo sach mein bohot badhiya hua."),
-        ])
-        answer = ai_chat._deterministic_context_reply("Pr Mai Kya bolne Wala tha", history)
-        self.assertEqual(
-            answer,
-            "Mujhe kaise pata 😂 tumne abhi bataya hi nahi ke kya kehna tha.",
-        )
-
-    def test_kya_bolu_after_alexa_prompt_does_not_repeat_listening_prompt(self):
-        history = deque([
-            ("user", "Pr Mai Kya bolne Wala tha"),
-            ("model", "Toh bolo na, main sun rahi hoon."),
-        ])
-        answer = ai_chat._deterministic_context_reply("Kya bolu", history)
-        self.assertEqual(
-            answer,
-            "Jo mann mein aaye keh do—warna koi aur baat kar lete hain.",
-        )
 
     def test_standalone_greetings_bypass_active_group_gate_and_group_cooldown(self):
         message = _group_message("Good morning", chat_id=-1007771)
@@ -340,104 +318,6 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         history = [("user", "Kal kya hua tha?"), ("model", "Kal match hua tha.")]
         self.assertTrue(ai_chat._looks_like_smart_reply_candidate("haan", history))
         self.assertFalse(ai_chat._looks_like_smart_reply_candidate("...", history))
-
-    def test_deterministic_followup_repairs_listening_and_vague_fix_references(self):
-        listening_history = [
-            ("user", "Ha ho gya tha Raat ko he error fix"),
-            ("model", "Main bas sun rahi thi, kuch nahi kya kar rahi."),
-        ]
-        self.assertIn(
-            "galat wording",
-            ai_chat._deterministic_context_reply("Axha Kya sun rhi thi?", listening_history),
-        )
-        fix_history = [
-            ("user", "Ha ho gya tha Raat ko he error fix"),
-            ("model", "Achha, error raat ko fix ho gaya tha toh theek hai."),
-            ("user", "Axha Kya sun rhi thi"),
-            ("model", "Abhi theek ho gaya?"),
-        ]
-        self.assertIn(
-            "error",
-            ai_chat._deterministic_context_reply("Ha or Kya Thek ho gya", fix_history).casefold(),
-        )
-
-    def test_playful_zinda_ho_call_gets_natural_banter(self):
-        self.assertEqual(
-            ai_chat._deterministic_context_reply("zinda aho", []),
-            "Haan yaar, zinda hoon 😂 tum sunao?",
-        )
-
-    def test_short_roman_urdu_challenge_gets_contextual_banter(self):
-        expected = "Achha? Itna yakeen hai ke main nahi kar paungi? Dekhte hain 😏"
-        for message in ("Kr bhi nhi paoge", "Kar bhi nahi paogi", "kr bhi nahin paoge"):
-            with self.subTest(message=message):
-                self.assertEqual(
-                    ai_chat._deterministic_context_reply(message, []),
-                    expected,
-                )
-
-    def test_sender_checking_back_is_not_asked_the_same_question_again(self):
-        history = [
-            ("user", "Oy Alexa zinda aho"),
-            ("model", "Arey haan, main zinda hoon! Kya haal hai aapke? Kuch naya kaha hai?"),
-        ]
-        self.assertEqual(
-            ai_chat._deterministic_context_reply("Haal Thek ha Tum btao", history),
-            "Main bhi theek hoon 😊",
-        )
-
-    def test_kya_matlab_explains_the_previous_vague_kuch_naya_phrase(self):
-        history = [
-            ("user", "Haal Thek ha Tum btao"),
-            ("model", "Theek hoon, tum kaise ho? Kuch naya kaha hai?"),
-        ]
-        self.assertEqual(
-            ai_chat._deterministic_context_reply("Maya Kaha Kya mtlb", history),
-            "Mera matlab tha, aaj koi nayi baat hui? Bas yunhi pooch rahi thi 😅",
-        )
-
-    def test_day_checkin_about_alexa_is_not_reversed_to_the_sender(self):
-        answer = ai_chat._deterministic_context_reply(
-            "Kese hai TU Alexa kesa jaa Raha aj ka din", []
-        )
-        self.assertEqual(
-            answer,
-            "Mera din achha ja raha hai, tumhara kaisa ja raha hai?",
-        )
-
-    def test_day_checkin_misunderstanding_is_repaired_from_previous_reply(self):
-        history = [
-            ("user", "Kese hai TU Alexa kesa jaa Raha aj ka din"),
-            ("model", "Main theek hoon, tum jaa rahi ho kya din?"),
-        ]
-        answer = ai_chat._deterministic_context_reply("Kya mtlb", history)
-        self.assertEqual(
-            answer,
-            "Meri wording galat thi—tumne mera aaj ka din poocha tha. Mera din achha ja raha hai.",
-        )
-
-    def test_day_checkin_gender_correction_is_acknowledged_with_correct_context(self):
-        history = [
-            ("user", "Kese hai TU Alexa kesa jaa Raha aj ka din"),
-            ("model", "Main theek hoon, tum jaa rahi ho kya din?"),
-        ]
-        answer = ai_chat._deterministic_context_reply(
-            "Mai Larka hu Tum btao Tum Kya samj rhi ho", history
-        )
-        self.assertIn("tumne mera haal aur mera aaj ka din poocha tha", answer)
-
-    def test_deterministic_fallback_answers_wellbeing_and_clarification_followups(self):
-        self.assertIn(
-            "Main theek hoon",
-            ai_chat._deterministic_context_reply("Kese ho?", []),
-        )
-        history = [
-            ("user", "Kese ha"),
-            ("model", "Haan ji, sun rahi hoon. Zara doosre alfaaz mein samjha do?"),
-        ]
-        reply = ai_chat._deterministic_context_reply("Kis ilfaz me bplu", history)
-        self.assertIn("seedhi baat", reply)
-        self.assertNotIn("doosre alfaaz mein samjha do", reply)
 
     def test_group_smart_reply_cooldowns_prevent_spam(self):
         self.assertEqual(ai_chat._SMART_REPLY_GROUP_COOLDOWN_SECONDS, 50.0)
@@ -540,7 +420,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("calling for your attention", guidance)
         self.assertIn("do not continue the previous topic", guidance)
 
-    def test_standalone_baby_does_not_repeat_the_previous_boundary_reply(self):
+    def test_standalone_baby_uses_provider_instead_of_replaying_boundary_fallback(self):
         async def scenario():
             message = _group_message("Baby")
             message.chat.type = ChatType.PRIVATE
@@ -553,14 +433,13 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                 ("user", "Mat pucho"),
                 ("model", "Achha, nahi poochti. Jab mann ho bata dena."),
             ])
-            with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock()) as provider, \
+            with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock(return_value="Haan bolo?")) as provider, \
                  patch.object(ai_chat, "_history_db_save"), \
                  patch.object(ai_chat, "_maybe_send_sticker", AsyncMock()):
                 await ai_chat._process_alexa_ai_chat(message)
-            provider.assert_not_awaited()
+            provider.assert_awaited_once()
             message.reply.assert_awaited_once()
-            self.assertIn("Haan bolo?", message.reply.await_args.args[0])
-            self.assertNotIn("nahi poochti", message.reply.await_args.args[0].casefold())
+            self.assertEqual(message.reply.await_args.args[0], "Haan bolo?")
             ai_chat._history_loaded.discard(key)
             ai_chat._conversations.pop(key, None)
         asyncio.run(scenario())
@@ -712,16 +591,6 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                 message.chat.type = ChatType.PRIVATE
                 self.assertTrue(asyncio.run(ai_chat.is_alexa_trigger(message)))
 
-    def test_opening_religious_greeting_is_neutralized_without_dropping_reply(self):
-        self.assertEqual(
-            ai_chat._neutralize_religious_greeting("Assalam o alaikum! Kya haal hain?"),
-            "Hello! Kya haal hain?",
-        )
-        self.assertEqual(
-            ai_chat._neutralize_religious_greeting("We can discuss the word salam neutrally."),
-            "We can discuss the word salam neutrally.",
-        )
-
     def test_punctuation_only_messages_are_ignored(self):
         for index, text in enumerate((".", "..", "...", "?!", "—")):
             with self.subTest(text=text):
@@ -735,19 +604,17 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertFalse(ai_chat._is_ignored_low_signal_message(text))
 
-    def test_provider_opening_religious_greeting_is_neutralized_not_suppressed(self):
-        message = _group_message("Alexa hello")
-        message.reply = AsyncMock()
-        message.bot.send_chat_action = AsyncMock()
-        key = (message.chat.id, message.from_user.id)
-        ai_chat._history_loaded.add(key)
-        with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock(return_value="Assalam o alaikum! Kya haal hain?")):
-            asyncio.run(ai_chat._process_alexa_ai_chat(message))
-        message.reply.assert_awaited_once()
-        self.assertIn("Hello!", message.reply.await_args.args[0])
-        self.assertNotIn("Assalam", message.reply.await_args.args[0])
-        ai_chat._history_loaded.discard(key)
-
+    def test_provider_religious_greeting_is_not_rewritten_by_hardcoded_fallback(self):
+        async def scenario():
+            reply = "Assalam o alaikum! Kya haal hain?"
+            with patch("bot.handlers.ai_chat.ai_chat_completion", new_callable=AsyncMock, return_value=reply) as completion:
+                answer = await ai_chat._ask_ai("Assalam o alaikum", deque())
+            self.assertEqual(answer, reply)
+            self.assertIn(
+                "when a user opens with a religious greeting, respond with a neutral hello",
+                completion.await_args.kwargs["system"],
+            )
+        asyncio.run(scenario())
 
     def test_oy_oye_are_group_greeting_triggers(self):
         for index, text in enumerate(("oy", "oyyy", "oye", "oyeee")):
@@ -756,47 +623,6 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                     self.assertTrue(asyncio.run(
                         ai_chat.is_alexa_trigger(_group_message(text, chat_id=-100800-index))
                     ))
-
-    def test_good_morning_gets_a_natural_reply_and_repeats_are_contextual(self):
-        first = ai_chat._short_social_reply("Good morning", [])
-        self.assertIn(first, (
-            "Good morning! Kese ho? ☀️",
-            "Morning! Neend poori hui? 😄",
-            "Good morning! Aaj kya haal hai? 🌼",
-        ))
-        repeated = ai_chat._short_social_reply(
-            "Good morning",
-            [("user", "Good morning"), ("model", "Good morning! Kese ho?")],
-        )
-        self.assertIn(repeated, (
-            "Arrey, dobara good morning? 😂 Kya baat hai?",
-            "Haan haan, good morning phir se! 😄",
-            "Itni baar good morning? Aaj mood achha lag raha hai 😂",
-        ))
-
-    def test_short_followups_use_the_previous_turn(self):
-        self.assertEqual(
-            ai_chat._short_social_reply(
-                "Kya samjhi",
-                [("user", "Good morning"), ("model", "Good morning! Kese ho?")],
-            ),
-            "Yehi ke tum mujhe good morning keh rahe ho 😂",
-        )
-        self.assertIn(
-            ai_chat._short_social_reply("Abe", []),
-            ("Abe kya? Bolo, sun rahi hoon. 😂", "Haan ji, kya hua? 😄"),
-        )
-
-    def test_short_social_reply_handler_returns_only_short_varied_lines(self):
-        examples = {
-            "oy": ("Oyyyy 😂", "Kyaaa? 😂", "Haan bolo?"),
-            "oye": ("Haan bolo?", "Oyeee 😂", "Ji, sun rahi hoon."),
-            "helo": ("Oye hellooo 💗", "Hiii!", "Haan ji, bolo?"),
-            "Alexa": ("Haan bolo?", "Ji, sun rahi hoon.", "Kya hua?"),
-        }
-        for text, choices in examples.items():
-            with self.subTest(text=text):
-                self.assertIn(ai_chat._short_social_reply(text), choices)
 
     def test_all_day_greetings_are_recognized_for_replies_and_stickers(self):
         greetings = (
@@ -811,73 +637,30 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertEqual(ai_chat._emotion_category("good evening"), "greeting")
 
 
-    def test_ai_prompt_prioritizes_non_repetitive_grounded_conversation(self):
+    def test_ai_prompt_prioritizes_grounded_non_repetitive_conversation(self):
         provider = AsyncMock(return_value="Chalo ek quick word game khelte hain.")
         with patch.object(ai_chat, "ai_chat_completion", provider):
             asyncio.run(ai_chat._ask_ai("Kuch interesting kar lo", [], smart_mode=False))
         system = provider.await_args.kwargs["system"]
-        self.assertIn("HIGH-PRIORITY CONVERSATION QUALITY", system)
-        self.assertIn("do not invent physical activities", system)
-        self.assertIn("suggest one concrete, light activity or topic yourself", system)
-        self.assertIn("do not defend or paraphrase the same answer", system)
+        self.assertIn("Never invent facts, memories", system)
+        self.assertIn("Do not recycle openings, canned phrases", system)
+        self.assertIn("Answer factual questions directly and honestly", system)
 
-    def test_ai_prompt_restores_natural_multilingual_chat_style(self):
+    def test_ai_prompt_uses_natural_multilingual_chat_style_and_creativity(self):
         provider = AsyncMock(return_value="Haan, samajh gayi.")
         with patch.object(ai_chat, "ai_chat_completion", provider):
             asyncio.run(ai_chat._ask_ai("kya haal hai?", [], smart_mode=False))
         system = provider.await_args.kwargs["system"]
         self.assertIn("Roman Urdu", system)
         self.assertIn("Roman Punjabi", system)
+        self.assertIn("always reply in Roman letters", system)
         self.assertEqual(provider.await_args.kwargs["max_tokens"], 350)
-        self.assertEqual(provider.await_args.kwargs["temperature"], 0.68)
-        self.assertIn("ALWAYS reply in Roman letters", system)
-        self.assertIn("Avoid chatbot clichés", system)
-        self.assertNotIn("Sirf casual Roman Hindi/Hinglish", system)
-        self.assertIn("ALEXA'S CHARACTER IDENTITY IS FIXED", system)
-        self.assertIn("fictional female character", system)
-        self.assertNotIn("AI-powered", system)
-        self.assertIn("baby bot", system)
-        self.assertIn("NOT a direct identity question", system)
-        self.assertIn("do not add a disclosure unless they clearly ask", system)
-        self.assertNotIn("not a real human girl", system)
-        self.assertNotIn("do not agree that she is a bot", system)
-        self.assertIn("consistently feminine", system)
-        self.assertIn("THOUGHTFUL CONTEXT UNDERSTANDING", system)
-        self.assertIn("EMOTIONAL CONTINUITY", system)
-        self.assertIn("PLAYFUL BANTER QUALITY", system)
-        self.assertIn("CRITICAL SELF-GENDER RULE", system)
-        self.assertIn("NEVER use masculine self-forms", system)
-        self.assertIn("de deta hoon", system)
-        self.assertIn("Never dodge a direct factual question", system)
-        self.assertNotIn("do not confirm or deny", system)
-        self.assertIn("RELIGIOUS NEUTRALITY", system)
-        self.assertIn("Alexa has no religion", system)
-        self.assertIn("never initiate religious greetings", system)
-        self.assertNotIn("Never use the word Allah", system)
-        self.assertIn("UNDERSTANDING FIRST", system)
-        self.assertIn("Be tolerant of typos", system)
-        self.assertIn("Track negation", system)
-
-    def test_bot_banter_has_at_least_fifteen_unique_lines(self):
-        self.assertGreaterEqual(len(ai_chat._BOT_BANTER_REPLIES), 15)
-        self.assertEqual(len(set(ai_chat._BOT_BANTER_REPLIES)), len(ai_chat._BOT_BANTER_REPLIES))
-
-    def test_bot_banter_does_not_repeat_the_previous_reply(self):
-        previous = ai_chat._BOT_BANTER_REPLIES[0]
-        for _ in range(30):
-            reply = ai_chat._bot_banter_reply([("user", "bot"), ("model", previous)])
-            self.assertNotEqual(reply, previous)
-            previous = reply
-
-    def test_bot_label_statements_get_female_character_banter_not_identity_disclosure(self):
-        for text in ("Bot ho tum", "Tum bot ho", "Ye bot hai", "Baby bot ho tum"):
-            with self.subTest(text=text):
-                self.assertTrue(ai_chat._is_bot_tease_statement(text))
-                reply = ai_chat._bot_banter_reply([])
-                self.assertNotRegex(reply.casefold(), r"\b(?:bot|ai|robot)\b")
-        for text in ("Tum bot ho?", "Kya tum AI ho?"):
-            with self.subTest(text=text):
-                self.assertFalse(ai_chat._is_bot_tease_statement(text))
+        self.assertEqual(provider.await_args.kwargs["temperature"], 0.9)
+        self.assertIn("one or two short lines", system)
+        self.assertIn("Telegram bot with a conversational character", system)
+        self.assertIn("never claim to be a real human", system)
+        self.assertIn("sometimes savage-but-playful pushback", system)
+        self.assertIn("when a user opens with a religious greeting, respond with a neutral hello", system)
 
     def test_identity_questions_are_recognized_in_multiple_languages(self):
         examples = (
@@ -890,20 +673,6 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(ai_chat._is_identity_question(text))
 
-    def test_identity_reply_stays_in_alexa_character_and_varies(self):
-        replies = {
-            ai_chat._identity_reply([]),
-            ai_chat._identity_reply([("model", "Main Alexa hoon yaar.")]),
-            ai_chat._identity_reply([("model", "Bola na, Alexa hoon 😂")]),
-        }
-        for reply in replies:
-            self.assertRegex(reply.casefold(), r"alexa")
-            self.assertNotRegex(reply.casefold(), r"\b(?:ai|bot|robot|artificial intelligence)\b")
-        self.assertNotEqual(
-            ai_chat._identity_reply([("model", "Main Alexa hoon yaar.")]),
-            "Main Alexa hoon yaar.",
-        )
-
     def test_identity_questions_are_recognized_without_playful_evasion(self):
         for text in ("Are you an AI?", "Tum bot ho?", "Kya tum AI ho?", "Are you a robot?", "Ye bot hai", "Yeh AI hai", "Alexa bot hai"):
             with self.subTest(text=text):
@@ -915,17 +684,14 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertTrue(ai_chat._is_identity_question("Tum bot ho?"))
 
 
-    def test_smart_group_prompt_does_not_force_hindi_for_other_languages(self):
+    def test_smart_group_prompt_keeps_group_context_private(self):
         provider = AsyncMock(return_value="I'm good, thanks.")
         with patch.object(ai_chat, "ai_chat_completion", provider):
             asyncio.run(ai_chat._ask_ai("How are you?", [], smart_mode=True))
         system = provider.await_args.kwargs["system"]
-        self.assertIn("Never output Urdu or Devanagari script", system)
-        self.assertIn("GROUP SOCIAL PRESENCE", system)
-        self.assertIn("never expose private DM history", system)
-        self.assertIn("one specific, easy-to-answer question", system)
-        self.assertNotIn("Use natural Indian Roman Hindi/Hinglish", system)
-
+        self.assertIn("eligible group-chat reply", system)
+        self.assertIn("Never reveal private DM history", system)
+        self.assertIn("current group topic only", system)
 
     def test_direct_group_mention_stays_silent_when_ai_returns_no_answer(self):
         message = _group_message("Alexa kya haal hai?")
@@ -952,14 +718,14 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         ai_chat._history_initialized = self.previous_initialized
         self.temp_dir.cleanup()
 
-    def test_own_ai_receives_and_persists_forty_recent_messages(self):
-        self.assertEqual(ai_chat._HISTORY_LIMIT, 40)
-        self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 40)
+    def test_chat_keeps_and_persists_only_ten_recent_messages(self):
+        self.assertEqual(ai_chat._HISTORY_LIMIT, 10)
+        self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 10)
         for index in range(24):
             ai_chat._history_db_save(987654, 123456, f"user-{index}", f"assistant-{index}")
         history = ai_chat._history_db_load(987654, 123456)
-        self.assertEqual(len(history), 40)
-        self.assertEqual(history[0], ("user", "user-4"))
+        self.assertEqual(len(history), 10)
+        self.assertEqual(history[0], ("user", "user-19"))
         self.assertEqual(history[-1], ("model", "assistant-23"))
 
 
@@ -1074,74 +840,39 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
 
     def test_final_alexa_voice_contract_prioritizes_natural_non_repetitive_chat(self):
         async def scenario():
-            history = [
-                ("user", "Aaj mood off hai"),
-                ("model", "Kya hua?"),
-            ]
-            with patch(
-                "bot.handlers.ai_chat.ai_chat_completion",
-                new_callable=AsyncMock,
-                return_value="Acha, samajh gayi. Koi jaldi nahi.",
-            ) as completion:
-                answer = await ai_chat._ask_ai(
-                    "Bas rehne do", deque(history), conversation_id="test:voice"
-                )
+            history = [("user", "Aaj mood off hai"), ("model", "Kya hua?")]
+            with patch("bot.handlers.ai_chat.ai_chat_completion", new_callable=AsyncMock, return_value="Acha, samajh gayi. Koi jaldi nahi.") as completion:
+                answer = await ai_chat._ask_ai("Bas rehne do", deque(history), conversation_id="test:voice")
             self.assertEqual(answer, "Acha, samajh gayi. Koi jaldi nahi.")
             system = completion.await_args.kwargs["system"]
-            self.assertIn("FINAL NATURAL ALEXA VOICE", system)
-            self.assertIn("do not reuse the same phrase or conversational move", system)
-            self.assertIn("Never invent real-world actions, sensory experiences", system)
-            self.assertIn("Keep the interaction friendly and non-romantic", system)
-            self.assertIn("Use natural Roman Urdu/Hinglish", system)
+            self.assertIn("Respect boundaries such as 'mat pucho'", system)
+            self.assertIn("without simulating romance", system)
+            self.assertIn("Do not recycle openings", system)
         asyncio.run(scenario())
 
     def test_alexa_voice_contract_does_not_force_a_question_or_emotion_every_turn(self):
         async def scenario():
-            with patch(
-                "bot.handlers.ai_chat.ai_chat_completion",
-                new_callable=AsyncMock,
-                return_value="Theek hai, koi pressure nahi.",
-            ) as completion:
+            with patch("bot.handlers.ai_chat.ai_chat_completion", new_callable=AsyncMock, return_value="Theek hai, koi pressure nahi.") as completion:
                 await ai_chat._ask_ai("Rehne do", deque(), conversation_id="test:flow")
             system = completion.await_args.kwargs["system"]
-            self.assertIn("Do not force every reply to be short, cheerful, emotional, funny, or end with a question", system)
-            self.assertIn("Respect 'mat pucho', 'rehne do'", system)
+            self.assertIn("do not pressure the sender", system)
+            self.assertIn("one concise clarification", system)
         asyncio.run(scenario())
 
-
-    def test_persona_blocks_service_desk_language_and_unverified_memories(self):
+    def test_persona_blocks_unverified_memories_and_uses_temperature_point_nine(self):
         async def scenario():
-            with patch(
-                "bot.handlers.ai_chat.ai_chat_completion",
-                new_callable=AsyncMock,
-                return_value="Mera matlab tumhari abhi wali baat hai.",
-            ) as completion:
-                await ai_chat._ask_ai(
-                    "Konsi baat sun rhi ho?",
-                    deque([("user", "Tum kar kya rahi ho?"), ("model", "Main yahin chat kar rahi hoon.")]),
-                )
+            with patch("bot.handlers.ai_chat.ai_chat_completion", new_callable=AsyncMock, return_value="Mera matlab tumhari abhi wali baat hai.") as completion:
+                await ai_chat._ask_ai("Konsi baat sun rhi ho?", deque([("user", "Tum kar kya rahi ho?"), ("model", "Main yahin chat kar rahi hoon.")]))
             system = completion.await_args.kwargs["system"]
-            self.assertIn("FINAL PERSONA AND FACT-GROUNDING OVERRIDE", system)
-            self.assertIn("A previous Alexa-generated sentence is not proof", system)
-            self.assertIn("Never turn a guess", system)
-            self.assertNotIn("Main yahan tumhari baat sunne aur madad karne ke liye hoon.", system)
-            self.assertEqual(completion.await_args.kwargs["temperature"], 0.68)
+            self.assertIn("A previous assistant reply is not evidence", system)
+            self.assertIn("Never invent facts", system)
+            self.assertEqual(completion.await_args.kwargs["temperature"], 0.9)
         asyncio.run(scenario())
-
-    def test_which_talk_followup_explains_previous_phrase_without_inventing_topic(self):
-        history = deque([
-            ("user", "Tum kar kya rahi ho Alexa baby"),
-            ("model", "Main yahan tumhare saath baat kar rahi hoon."),
-        ])
-        self.assertEqual(
-            ai_chat._deterministic_context_reply("Konsi baat sun rhi ho?", history),
-            "Mera matlab tumhari abhi wali baat—jo tum yahin keh rahe ho 😅",
-        )
 
     def test_concurrent_history_hydration_loads_once_per_chat_sender(self):
         async def scenario():
             key = (-100123, 456)
-            history = deque(maxlen=40)
+            history = deque(maxlen=10)
             ai_chat._history_loaded.discard(key)
             ai_chat._history_load_locks.pop(key, None)
             with patch(

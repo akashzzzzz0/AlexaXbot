@@ -1,44 +1,49 @@
+"""Time-related messages are routed through the language model, not canned replies."""
+import asyncio
 import unittest
+from collections import deque
+from unittest.mock import AsyncMock, patch
 
 from bot.handlers import ai_chat
 
 
-class AlexaDeterministicContextTests(unittest.TestCase):
-    def test_exact_time_question_uses_requested_country_timezone(self):
-        for prompt, expected in (
-            ("England me kya time hua hoga abhi?", "England mein abhi "),
-            ("India me kya time hai?", "India mein abhi "),
-            ("Pakistan ka waqt kya hai?", "Pakistan mein abhi "),
-        ):
-            with self.subTest(prompt=prompt):
-                answer = ai_chat._deterministic_context_reply(prompt, [])
-                self.assertTrue(answer.startswith(expected))
-                self.assertRegex(answer, r"\b\d{1,2}:\d{2} (?:AM|PM) hai\.$")
+class AlexaTimeQuestionRoutingTests(unittest.TestCase):
+    def test_time_question_is_sent_to_provider_with_creative_chat_config(self):
+        async def scenario():
+            answer_text = "India mein abhi 8:30 PM hai."
+            with patch.object(ai_chat, "ai_chat_completion", AsyncMock(return_value=answer_text)) as provider:
+                answer = await ai_chat._ask_ai(
+                    "India me kya time hai?", deque(), conversation_id="test:time"
+                )
+            self.assertEqual(answer, answer_text)
+            self.assertEqual(
+                provider.await_args.args[0][-1],
+                {"role": "user", "content": "India me kya time hai?"},
+            )
+            self.assertEqual(provider.await_args.kwargs["temperature"], 0.9)
+            self.assertIn(
+                "Answer factual questions directly and honestly",
+                provider.await_args.kwargs["system"],
+            )
+        asyncio.run(scenario())
 
-    def test_generic_time_followup_inherits_latest_user_country(self):
-        history = [
-            ("user", "England me kya time hai?"),
-            ("model", "England mein abhi 4:30 PM hai."),
+    def test_short_time_followup_uses_the_last_ten_turns(self):
+        history = []
+        for index in range(5):
+            history.extend([
+                ("user", f"Earlier topic {index}"),
+                ("model", f"Earlier reply {index}"),
+            ])
+        history.extend([
             ("user", "India me kya time hai?"),
-            ("model", "India mein abhi 9:00 PM hai."),
-        ]
-        answer = ai_chat._deterministic_context_reply("Time btao", history)
-        self.assertTrue(answer.startswith("India mein abhi "))
-        self.assertRegex(answer, r"\b\d{1,2}:\d{2} (?:AM|PM) hai\.$")
+            ("model", "India mein abhi 8:30 PM hai."),
+        ])
+        context = ai_chat._conversation_context_instruction("Time btao", history)
+        self.assertIn("Previous sender message: India me kya time hai?", context)
+        self.assertIn("Previous Alexa reply: India mein abhi 8:30 PM hai.", context)
 
-    def test_acknowledgement_after_time_answer_does_not_change_topic(self):
-        history = [
-            ("user", "India me kya time hai?"),
-            ("model", "India mein abhi 9:00 PM hai."),
-        ]
-        self.assertEqual(ai_chat._deterministic_context_reply("Acha", history), "Haan, bilkul.")
-
-    def test_acknowledgement_without_time_context_is_left_to_normal_chat(self):
-        history = [
-            ("user", "Aaj college kaisa tha?"),
-            ("model", "Aaj ka din kaafi busy tha."),
-        ]
-        self.assertIsNone(ai_chat._deterministic_context_reply("Acha", history))
+    def test_deterministic_reply_engine_is_removed(self):
+        self.assertFalse(hasattr(ai_chat, "_deterministic_context_reply"))
 
 
 if __name__ == "__main__":
