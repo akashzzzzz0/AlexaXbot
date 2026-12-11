@@ -934,14 +934,14 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         account_timeout = 15.0
         primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, _timeout=account_timeout, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, timeout_seconds=_timeout, **kwargs)))
 
-    for index, api_key in enumerate(groq_keys, start=1):
-        primary.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
-
     gemini_keys = _gemini_api_keys()
     # Keep the legacy single-key accessor as a compatibility signal for
     # existing integrations/tests that patch or provide GEMINI_API_KEY only.
     if gemini_keys or _gemini_api_key():
         primary.append(("gemini", _gemini_chat))
+
+    for index, api_key in enumerate(groq_keys, start=1):
+        primary.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
 
     if _openai_api_key():
         primary.append(("openai", _openai_chat))
@@ -963,7 +963,7 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
 
     providers = primary + reserve
 
-    # Keep family priority fixed (Cloudflare -> Groq -> Gemini -> OpenAI ->
+    # Keep family priority fixed (Cloudflare -> Gemini -> Groq -> OpenAI ->
     # Ollama -> reserves). Only credential order within Cloudflare/Groq rotates.
 
     global _provider_chain_logged
