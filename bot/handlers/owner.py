@@ -17,6 +17,7 @@ from bot.keyboards.main_menu import back_button_kb
 from bot.config import settings
 from bot.services.ai_chat_switch import set_chat_enabled
 from bot.services.economy_service import add_coins
+from bot.services.group_registry import get_live_groups, paginate_groups
 from bot.utils.helpers import format_number, format_money, parse_money
 import structlog
 from html import escape
@@ -134,22 +135,84 @@ def owner_kb(_=None) -> object:
 
 # NOTE: this function is intentionally called only by the bot owner.
 async def _active_groups(session: AsyncSession):
-    result = await session.execute(
-        select(Group).where(Group.is_active.is_(True)).order_by(Group.title.asc())
-    )
-    return result.scalars().all()
+    """Use the shared live-group registry for every owner control."""
+    return await get_live_groups(session)
 
 
-def _group_list_kb(groups, action: str):
+
+
+_GROUP_REGISTRY_PAGE_SIZE = 8
+
+
+def _owner_group_page_kb(groups, action: str, page: int, page_count: int):
     builder = InlineKeyboardBuilder()
     for group in groups:
-        builder.button(text=f"👥 {group.title[:48]}", callback_data=f"owner:{action}:{group.id}")
+        title = (group.title or str(group.id)).replace("\\n", " ")[:42]
+        builder.button(text=f"👥 {title}", callback_data=f"owner:{action}:{group.id}")
+    if page > 0:
+        if action == "activity":
+            builder.button(text="⬅️ Previous", callback_data=f"owner:activities:page:{page - 1}")
+        else:
+            builder.button(text="⬅️ Previous", callback_data=f"owner:links:page:{page - 1}")
+    if page + 1 < page_count:
+        if action == "activity":
+            builder.button(text="Next ➡️", callback_data=f"owner:activities:page:{page + 1}")
+        else:
+            builder.button(text="Next ➡️", callback_data=f"owner:links:page:{page + 1}")
+    builder.button(text="◀️ Owner Panel", callback_data="owner:menu")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+async def _show_owner_group_registry_page(callback: CallbackQuery, db_session: AsyncSession, action: str, page: int = 0):
+    groups = await get_live_groups(db_session, callback.bot)
+    label = "Group Activities" if action == "activity" else "Group Links"
+    if not groups:
+        await callback.message.edit_text(
+            f"📭 <b>{label}</b>\n\nNo live groups are currently available.",
+            parse_mode="HTML",
+            reply_markup=back_button_kb(None, "owner:menu"),
+        )
+        return
+    visible, page, page_count = paginate_groups(groups, page, _GROUP_REGISTRY_PAGE_SIZE)
+    await callback.message.edit_text(
+        f"📈 <b>{label}</b>\n\nLive groups: <b>{len(groups)}</b>\n"
+        f"Page: <b>{page + 1}/{page_count}</b>\n\nSelect a group below.",
+        parse_mode="HTML",
+        reply_markup=_owner_group_page_kb(visible, action, page, page_count),
+    )
+
+
+def _group_list_kb(groups, action: str, page: int = 0, page_count: int = 1):
+    builder = InlineKeyboardBuilder()
+    for group in groups:
+        builder.button(text=f"👥 {(group.title or str(group.id))[:48]}", callback_data=f"owner:{action}:{group.id}")
+    if page > 0:
+        builder.button(text="⬅️ Previous", callback_data=f"owner:{action}:page:{page - 1}")
+    if page + 1 < page_count:
+        builder.button(text="Next ➡️", callback_data=f"owner:{action}:page:{page + 1}")
     builder.button(text="◀️ Back to Owner Panel", callback_data="owner:menu")
     builder.adjust(1)
     return builder.as_markup()
 
 
-async def _emergency_groups_kb(groups, session: AsyncSession):
+async def _show_owner_group_list_page(callback: CallbackQuery, session: AsyncSession, action: str, page: int = 0):
+    groups = await _active_groups(session)
+    visible, page, page_count = paginate_groups(groups, page, _GROUP_REGISTRY_PAGE_SIZE)
+    labels = {"group": "Active Groups", "banall": "BAN ALL"}
+    label = labels.get(action, "Active Groups")
+    if action == "emergency":
+        markup = await _emergency_groups_kb(visible, session, page, page_count)
+    else:
+        markup = _group_list_kb(visible, action, page, page_count)
+    await callback.message.edit_text(
+        f"📋 <b>{label}</b>\n\nRegistered active groups: <b>{len(groups)}</b>\nPage: <b>{page + 1}/{page_count}</b>\n\nSelect a group below.",
+        parse_mode="HTML",
+        reply_markup=markup,
+    )
+
+
+async def _emergency_groups_kb(groups, session: AsyncSession, page: int = 0, page_count: int = 1):
     builder = InlineKeyboardBuilder()
     for group in groups:
         security = await session.scalar(
@@ -158,9 +221,13 @@ async def _emergency_groups_kb(groups, session: AsyncSession):
         enabled = bool(security and security.emergency_mode)
         status = "🔴 LOCKDOWN ON" if enabled else "🟢 LOCKDOWN OFF"
         builder.button(
-            text=f"{status} · {group.title[:30]}",
+            text=f"{status} · {(group.title or str(group.id))[:30]}",
             callback_data=f"owner:emergency:{group.id}",
         )
+    if page > 0:
+        builder.button(text="⬅️ Previous", callback_data=f"owner:emergency:page:{page - 1}")
+    if page + 1 < page_count:
+        builder.button(text="Next ➡️", callback_data=f"owner:emergency:page:{page + 1}")
     builder.button(text="◀️ Back to Owner Panel", callback_data="owner:menu")
     builder.adjust(1)
     return builder.as_markup()
@@ -454,19 +521,22 @@ async def owner_groups(callback: CallbackQuery, _: callable, db_session: AsyncSe
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
-    groups = await _active_groups(db_session)
-    if not groups:
-        await callback.message.edit_text(
-            "📋 <b>Active Groups</b>\n\nNo active groups are registered yet.",
-            parse_mode="HTML",
-            reply_markup=back_button_kb(_, "owner:menu"),
-        )
-    else:
-        await callback.message.edit_text(
-            "📋 <b>Active Groups</b>\n\nTap a group to manage it.",
-            parse_mode="HTML",
-            reply_markup=_group_list_kb(groups, "group"),
-        )
+    await _show_owner_group_list_page(callback, db_session, "group")
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("owner:groups:page:"))
+@router.callback_query(F.data.startswith("owner:group:page:"))
+async def owner_groups_page(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    if not is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    try:
+        page = int(callback.data.rsplit(":", 1)[1])
+    except (TypeError, ValueError):
+        await callback.answer("Invalid page.", show_alert=True)
+        return
+    await _show_owner_group_list_page(callback, db_session, "group", page)
     await callback.answer()
 
 
@@ -1519,12 +1589,21 @@ async def owner_banall_groups(callback: CallbackQuery, _: callable, db_session: 
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
-    groups = await _active_groups(db_session)
-    await callback.message.edit_text(
-        "🔨 <b>BAN ALL</b>\n\nSelect the group. A confirmation step is required before any bans.",
-        parse_mode="HTML",
-        reply_markup=_group_list_kb(groups, "banall"),
-    )
+    await _show_owner_group_list_page(callback, db_session, "banall")
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("owner:banall:page:"))
+async def owner_banall_groups_page(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    if not is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    try:
+        page = int(callback.data.rsplit(":", 1)[1])
+    except (TypeError, ValueError):
+        await callback.answer("Invalid page.", show_alert=True)
+        return
+    await _show_owner_group_list_page(callback, db_session, "banall", page)
     await callback.answer()
 
 
@@ -1643,14 +1722,37 @@ async def owner_activities_groups(callback: CallbackQuery, _: callable, db_sessi
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
-    groups = await _active_groups(db_session)
-    await callback.message.edit_text(
-        "📈 <b>Group Activities</b>\n\nSelect a group.",
-        parse_mode="HTML",
-        reply_markup=_group_list_kb(groups, "activity"),
-    )
-    await callback.answer()
+    await callback.answer("Checking live groups…")
+    await _show_owner_group_registry_page(callback, db_session, "activity")
 
+
+
+@router.callback_query(F.data.startswith("owner:activities:page:"))
+async def owner_activities_groups_page(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    if not is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    try:
+        page = int(callback.data.rsplit(":", 1)[1])
+    except (TypeError, ValueError):
+        await callback.answer("Invalid page.", show_alert=True)
+        return
+    await callback.answer("Checking live groups…")
+    await _show_owner_group_registry_page(callback, db_session, "activity", page)
+
+
+@router.callback_query(F.data.startswith("owner:links:page:"))
+async def owner_links_groups_page(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    if not is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    try:
+        page = int(callback.data.rsplit(":", 1)[1])
+    except (TypeError, ValueError):
+        await callback.answer("Invalid page.", show_alert=True)
+        return
+    await callback.answer("Checking live groups…")
+    await _show_owner_group_registry_page(callback, db_session, "link", page)
 
 @router.callback_query(F.data.startswith("owner:activity:"))
 async def owner_activity(callback: CallbackQuery, _: callable, db_session: AsyncSession, **kwargs):
@@ -1697,13 +1799,8 @@ async def owner_links_groups(callback: CallbackQuery, _: callable, db_session: A
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
-    groups = await _active_groups(db_session)
-    await callback.message.edit_text(
-        "🔗 <b>Group Links</b>\n\nSelect a group.",
-        parse_mode="HTML",
-        reply_markup=_group_list_kb(groups, "link"),
-    )
-    await callback.answer()
+    await callback.answer("Checking live groups…")
+    await _show_owner_group_registry_page(callback, db_session, "link")
 
 
 @router.callback_query(F.data.startswith("owner:link:"))
@@ -1722,8 +1819,14 @@ async def owner_link(callback: CallbackQuery, _: callable, db_session: AsyncSess
         if not link and group.username:
             link = f"https://t.me/{group.username.lstrip('@')}"
         if not link:
-            invite = await bot.create_chat_invite_link(group_id, name="ALEXA Owner Link")
-            link = invite.invite_link
+            link = group.invite_link
+        if not link:
+            member = await bot.get_chat_member(group_id, bot.id)
+            if str(getattr(member.status, "value", member.status)) == "administrator" and getattr(member, "can_invite_users", False):
+                invite = await bot.create_chat_invite_link(group_id, name="ALEXA Owner Link")
+                link = invite.invite_link
+        if not link:
+            raise RuntimeError("No public or stored invite link and Alexa cannot create one")
         group.invite_link = link
         text = f"🔗 <b>{escape(group.title)}</b>\n\n{escape(link)}"
         await callback.message.edit_text(
@@ -1883,17 +1986,21 @@ async def emergency_controls(callback: CallbackQuery, _: callable, db_session: A
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
-    groups = await _active_groups(db_session)
-    await callback.message.edit_text(
-        "🚨 <b>EMERGENCY LOCKDOWN</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "Choose a group to activate or disable lockdown.\n\n"
-        "🔴 <b>ON</b> — non-admin messages are deleted\n"
-        "🟢 <b>OFF</b> — normal group messages\n\n"
-        "⚠️ ALEXA needs <b>Delete Messages</b> permission in each group.",
-        parse_mode="HTML",
-        reply_markup=await _emergency_groups_kb(groups, db_session) if groups else back_button_kb(_, "owner:menu")
-    )
+    await _show_owner_group_list_page(callback, db_session, "emergency")
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("owner:emergency:page:"))
+async def owner_emergency_groups_page(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    if not is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    try:
+        page = int(callback.data.rsplit(":", 1)[1])
+    except (TypeError, ValueError):
+        await callback.answer("Invalid page.", show_alert=True)
+        return
+    await _show_owner_group_list_page(callback, db_session, "emergency", page)
     await callback.answer()
 
 
@@ -2005,11 +2112,7 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
         await message.answer("📣 Global group message cancelled.")
         return
 
-    groups = (await db_session.scalars(
-        select(Group)
-        .where(Group.is_active.is_(True))
-        .order_by(Group.title.asc())
-    )).all()
+    groups = await get_live_groups(db_session, bot)
     if not groups:
         await state.clear()
         await message.answer("Alexa is not currently recorded in any active groups.")
