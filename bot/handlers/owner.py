@@ -17,7 +17,7 @@ from bot.keyboards.main_menu import back_button_kb
 from bot.config import settings
 from bot.services.ai_chat_switch import set_chat_enabled
 from bot.services.economy_service import add_coins
-from bot.services.group_registry import get_live_groups
+from bot.services.group_registry import get_live_groups, paginate_groups
 from bot.utils.helpers import format_number, format_money, parse_money
 import structlog
 from html import escape
@@ -135,10 +135,8 @@ def owner_kb(_=None) -> object:
 
 # NOTE: this function is intentionally called only by the bot owner.
 async def _active_groups(session: AsyncSession):
-    result = await session.execute(
-        select(Group).where(Group.is_active.is_(True)).order_by(Group.title.asc())
-    )
-    return result.scalars().all()
+    """Use the shared live-group registry for every owner control."""
+    return await get_live_groups(session)
 
 
 
@@ -176,9 +174,7 @@ async def _show_owner_group_registry_page(callback: CallbackQuery, db_session: A
             reply_markup=back_button_kb(None, "owner:menu"),
         )
         return
-    page_count = max(1, (len(groups) + _GROUP_REGISTRY_PAGE_SIZE - 1) // _GROUP_REGISTRY_PAGE_SIZE)
-    page = max(0, min(page, page_count - 1))
-    visible = groups[page * _GROUP_REGISTRY_PAGE_SIZE:(page + 1) * _GROUP_REGISTRY_PAGE_SIZE]
+    visible, page, page_count = paginate_groups(groups, page, _GROUP_REGISTRY_PAGE_SIZE)
     await callback.message.edit_text(
         f"📈 <b>{label}</b>\n\nLive groups: <b>{len(groups)}</b>\\n"
         f"Page: <b>{page + 1}/{page_count}</b>\n\nSelect a group below.",
@@ -202,10 +198,7 @@ def _group_list_kb(groups, action: str, page: int = 0, page_count: int = 1):
 
 async def _show_owner_group_list_page(callback: CallbackQuery, session: AsyncSession, action: str, page: int = 0):
     groups = await _active_groups(session)
-    page_size = _GROUP_REGISTRY_PAGE_SIZE
-    page_count = max(1, (len(groups) + page_size - 1) // page_size)
-    page = max(0, min(page, page_count - 1))
-    visible = groups[page * page_size:(page + 1) * page_size]
+    visible, page, page_count = paginate_groups(groups, page, _GROUP_REGISTRY_PAGE_SIZE)
     labels = {"group": "Active Groups", "banall": "BAN ALL"}
     label = labels.get(action, "Active Groups")
     if action == "emergency":
