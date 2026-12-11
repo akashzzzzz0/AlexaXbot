@@ -365,18 +365,34 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(_welcome._channelguard_is_join_flagged(bot, -100116, 116))
         warning.assert_not_awaited()
 
-    async def test_channelguard_notice_uses_20_second_cleanup_helper(self):
+    async def test_first_two_warning_notices_use_20_second_cleanup(self):
         bot = FakeBot({})
         bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=991))
 
         with patch.object(
             _welcome, "_delete_after_20_seconds", new=AsyncMock()
         ) as cleanup, patch.object(_welcome.asyncio, "create_task") as create_task:
-            await _welcome._channelguard_send_notice(bot, -100991, "Warning", None)
+            await _welcome._channelguard_send_notice(
+                bot, -100991, "Warning", None, warning_count=2
+            )
 
         cleanup.assert_called_once_with(bot, -100991, 991)
         create_task.assert_called_once()
         create_task.call_args.args[0].close()
+
+    async def test_third_strike_final_action_notice_is_not_auto_deleted(self):
+        bot = FakeBot({})
+        bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=992))
+
+        with patch.object(
+            _welcome, "_delete_after_20_seconds", new=AsyncMock()
+        ) as cleanup, patch.object(_welcome.asyncio, "create_task") as create_task:
+            await _welcome._channelguard_send_notice(
+                bot, -100992, "Permanent mute", None, warning_count=3
+            )
+
+        cleanup.assert_not_awaited()
+        create_task.assert_not_called()
 
     async def test_temporary_notice_cleanup_waits_exactly_20_seconds(self):
         bot = SimpleNamespace(delete_message=AsyncMock())
