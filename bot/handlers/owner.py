@@ -176,7 +176,7 @@ async def _show_owner_group_registry_page(callback: CallbackQuery, db_session: A
         return
     visible, page, page_count = paginate_groups(groups, page, _GROUP_REGISTRY_PAGE_SIZE)
     await callback.message.edit_text(
-        f"📈 <b>{label}</b>\n\nLive groups: <b>{len(groups)}</b>\\n"
+        f"📈 <b>{label}</b>\n\nLive groups: <b>{len(groups)}</b>\n"
         f"Page: <b>{page + 1}/{page_count}</b>\n\nSelect a group below.",
         parse_mode="HTML",
         reply_markup=_owner_group_page_kb(visible, action, page, page_count),
