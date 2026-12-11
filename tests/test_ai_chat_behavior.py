@@ -612,7 +612,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertEqual(ai_chat._classify_social_intent(message), "confident_banter")
         guidance = ai_chat._social_context_instruction(message)
         self.assertIn("one fresh, short, witty comeback", guidance)
-        self.assertIn("Do not insult", guidance)
+        self.assertIn("do not insult", guidance)
 
     def test_social_intent_recognizes_general_feedback_on_previous_reply(self):
         examples = (
