@@ -213,7 +213,7 @@ async def _show_owner_group_list_page(callback: CallbackQuery, session: AsyncSes
     else:
         markup = _group_list_kb(visible, action, page, page_count)
     await callback.message.edit_text(
-        f"📋 <b>{label}</b>\\n\\nRegistered active groups: <b>{len(groups)}</b>\\nPage: <b>{page + 1}/{page_count}</b>\\n\\nSelect a group below.",
+        f"📋 <b>{label}</b>\n\nRegistered active groups: <b>{len(groups)}</b>\nPage: <b>{page + 1}/{page_count}</b>\n\nSelect a group below.",
         parse_mode="HTML",
         reply_markup=markup,
     )
