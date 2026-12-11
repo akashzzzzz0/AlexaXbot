@@ -69,6 +69,29 @@ def _alexa_sender_and_time_context(message: Message) -> str:
         "Never guess or use stale conversation time.]"
     )
 
+def _is_playful_banter_exchange(text: str, history=None) -> bool:
+    """Detect an ongoing light teasing exchange without mistaking real conflict for a joke."""
+    value = re.sub(r"\s+", " ", (text or "").casefold()).strip()
+    if not value:
+        return False
+    banter_pattern = (
+        r"\b(?:aunty|oversmart|aukat\s+mein|sudhr(?:na|o|enge)|"
+        r"block\s+(?:kar(?:\s+dungi|\s+do|\s+karo)?|karo)|"
+        r"pagal\s+ho\s+gaye|maz+[za]\s+aa)\b"
+    )
+    if not re.search(banter_pattern, value):
+        return False
+    recent = list(history or [])[-6:]
+    playful_signals = (
+        "😂", "🤣", "😜", "🤪", "🌚", "haha", "hehe", "mazza",
+        "maza aa", "aunty", "oversmart", "sudhrenge", "block kar",
+    )
+    return any(
+        any(signal in str(body).casefold() for signal in playful_signals)
+        for _, body in recent
+    ) or any(signal in value for signal in ("😂", "🤣", "😜", "🤪", "🌚", "haha", "hehe"))
+
+
 def _classify_social_intent(text: str, history=None) -> str:
     """Classify the conversational job of a message without calling an extra model."""
     value = re.sub(r"\s+", " ", (text or "").casefold()).strip()
@@ -109,6 +132,10 @@ def _classify_social_intent(text: str, history=None) -> str:
         return "response_feedback"
     if re.search(r"\b(?:i mean|mera matlab|matlab ye|correction|galat|nahi,? mera)\b", value):
         return "correction"
+    if _is_playful_banter_exchange(value, recent):
+        return "playful_banter"
+    if re.search(r"\b(?:aukat\s+mein|block\s+kar(?:\s+dungi|\s+do|\s+karo)?)\b", value):
+        return "confident_banter"
     # Confident, playful pushback is different from genuine anger or distress.
     # Keep the reply self-assured without mirroring insults or escalating conflict.
     if re.search(
@@ -127,6 +154,8 @@ def _classify_social_intent(text: str, history=None) -> str:
         return "joking"
     if re.search(r"\b(?:sad|dukhi|udaas|udas|pareshan|takleef|mushkil|tension|upset|cry)\b|😢|😭|🥺|💔", value):
         return "seeking_support"
+    if _is_playful_banter_exchange(value, recent):
+        return "playful"
     if re.search(r"\b(?:gussa|ghussa|naraz|angry|irritated|frustrated)\b|😡|🤬|😤", value):
         return "frustration"
     if re.match(r"^(?:hi+|hello+|helo+|hey+|gm|gn|good morning|good afternoon|good evening|good night)\b", value):
@@ -191,10 +220,18 @@ def _social_context_instruction(text: str, history=None) -> str:
         if intent == "attention_call" else ""
     )
     confident_banter_guidance = (
-        "The sender is using a taunt, attitude, or overconfident challenge. Reply with calm self-respect, "
-        "a little wit, and clear confidence when appropriate. Do not become submissive, but do not insult, "
-        "threaten, shame, or escalate; if the message contains a genuine request for help, answer it directly. "
+        "The sender is using a taunt, attitude, or overconfident challenge. Reply with calm self-respect "
+        "and one fresh, short, witty comeback that fits the exact words. Do not sound offended or give a "
+        "generic lecture. Do not insult, threaten, shame, or escalate; if the message is genuinely serious, "
+        "drop the banter and answer respectfully. "
         if intent == "confident_banter" else ""
+    )
+    playful_banter_guidance = (
+        "This is an ongoing light teasing exchange. Read the last few turns and answer the exact joke with "
+        "a fresh, natural comeback—playful, confident, and brief. Do not repeat the same block warning, "
+        "scolding, or stock line. Keep it friendly and non-romantic; never insult, threaten, or escalate. "
+        "If the sender shows real discomfort or sets a serious boundary, stop teasing immediately. "
+        if intent == "playful_banter" else ""
     )
     response_repair_guidance = (
         "The sender is giving feedback that your previous response was wrong, irrelevant, repetitive, "
@@ -210,6 +247,7 @@ def _social_context_instruction(text: str, history=None) -> str:
         f"Detected intent: {intent}. Suggested emotional tone: {emotion}. "
         f"{attention_call_guidance}"
         f"{confident_banter_guidance}"
+        f"{playful_banter_guidance}"
         f"{response_repair_guidance}"
         "Use the full message and recent turns to verify these hints; they are not facts. "
         "Answer the actual intent, preserve the topic, and resolve short references from context. "
@@ -246,6 +284,8 @@ def _conversation_context_instruction(text: str, history=None) -> str:
         lines.append("Resolve this short follow-up or compact question against the immediately preceding sender message and Alexa reply; do not invent a new topic.")
     elif intent == "correction":
         lines.append("Prefer the newest corrected detail and acknowledge the actual correction.")
+    elif intent == "playful_banter":
+        lines.append("This is a playful back-and-forth. Use the previous turns for one fresh, context-specific witty reply; do not repeat a warning or turn the joke into a lecture.")
     elif intent == "response_feedback":
         lines.append(
             "The newest message evaluates Alexa's previous reply. Re-read the previous sender message "
@@ -1116,7 +1156,7 @@ def _looks_like_smart_reply_candidate(text: str, history=None) -> bool:
         return False
     return intent in {
         "question", "seeking_support", "frustration", "celebration",
-        "joking", "personal_update", "general_conversation", "follow_up",
+        "joking", "playful_banter", "personal_update", "general_conversation", "follow_up",
     }
 
 
@@ -1642,6 +1682,14 @@ async def _ask_ai(
         "When asked what you meant by a phrase such as 'sun rahi hoon', explain that you meant the messages being typed in this chat; do not claim to hear anything or name a topic the sender never mentioned. "
         "Use the immediately preceding user message and Alexa reply to resolve a follow-up. The latest message takes priority over old context. "
     )
+    system_instruction += (
+        "PLAYFUL BANTER QUALITY: When recent turns clearly show mutual joking or teasing, answer like a "
+        "socially fluent chat character: notice the joke, respond to its specific setup, and use a fresh "
+        "one-line comeback or playful observation. Do not repeatedly threaten to block, scold, say 'aukat "
+        "mein raho', or recycle a fixed punchline. A teasing challenge is not automatically real anger; "
+        "use the recent exchange to tell the difference. If the sender is genuinely angry, uncomfortable, "
+        "or setting a boundary, stop the banter and respond calmly. Keep all banter friendly and non-romantic. "
+    )
     # Preserve the full persisted conversation for continuity and recovery, but
     # send only the newest twenty user/assistant messages to every AI provider.
     recent_history = list(history)[-_AI_CONTEXT_LIMIT:]
@@ -1654,7 +1702,7 @@ async def _ask_ai(
         answer = await ai_chat_completion(
             messages,
             system=system_instruction,
-            temperature=0.58,
+            temperature=0.68,
             max_tokens=350,
             conversation_id=conversation_id,
         )
