@@ -35,7 +35,6 @@ def _cloudflare_api_token() -> str:
 
 
 _cloudflare_duplicate_account_logged = False
-_cloudflare_rotation_index = 0
 
 
 def _cloudflare_accounts() -> list[tuple[str, str]]:
@@ -397,16 +396,6 @@ def _xai_api_key() -> str:
         or getattr(settings, "GROK_API_KEY", "")
         or os.getenv("GROK_API_KEY", "")
     ).strip()
-
-
-_groq_rotation_index = 0
-
-
-def _rotated_keys(keys: list[str], offset: int) -> list[str]:
-    if not keys:
-        return []
-    start = offset % len(keys)
-    return keys[start:] + keys[:start]
 
 
 async def _xai_chat(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False) -> str:
@@ -845,26 +834,14 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     reserve = []
     cloudflare_accounts = _cloudflare_accounts()
     cloudflare_missing = not cloudflare_accounts
-    indexed_accounts = list(enumerate(cloudflare_accounts, start=1))
-    global _cloudflare_rotation_index
-    if indexed_accounts:
-        offset = _cloudflare_rotation_index % len(indexed_accounts)
-        _cloudflare_rotation_index += 1
-        ordered_cloudflare_accounts = indexed_accounts[offset:] + indexed_accounts[:offset]
-    else:
-        ordered_cloudflare_accounts = []
+    ordered_cloudflare_accounts = list(enumerate(cloudflare_accounts, start=1))
     for account_number, (account_id, api_token) in ordered_cloudflare_accounts:
         provider_name = "cloudflare" if account_number == 1 else f"cloudflare_account_{account_number}"
         account_timeout = 15.0
         primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, _timeout=account_timeout, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, timeout_seconds=_timeout, **kwargs)))
 
     groq_keys = _groq_api_keys()
-    global _groq_rotation_index
-    groq_offset = _groq_rotation_index % len(groq_keys) if groq_keys else 0
-    if groq_keys:
-        _groq_rotation_index += 1
-    ordered_groq_keys = _rotated_keys(groq_keys, groq_offset)
-    for index, api_key in enumerate(ordered_groq_keys, start=1):
+    for index, api_key in enumerate(groq_keys, start=1):
         primary.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
 
     gemini_keys = _gemini_api_keys()
