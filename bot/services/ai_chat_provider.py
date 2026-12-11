@@ -15,9 +15,8 @@ from bot.services.ollama_ai import get_ollama_api_key, ollama_chat
 _provider_events: list[str] = []
 _provider_chain_logged = False
 
-# Rotate the first Cloudflare account per chat request so both independent
-# accounts receive normal traffic; failures still fall through to the other.
-_cloudflare_rotation_index = 0
+# Provider accounts are attempted in configured numeric order before moving
+# to the next provider family.
 
 
 
@@ -46,6 +45,9 @@ def _cloudflare_accounts() -> list[tuple[str, str]]:
     third_id = (getattr(settings, "CLOUDFLARE_ACCOUNT_ID_3", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID_3", "")).strip()
     third_token = (getattr(settings, "CLOUDFLARE_API_TOKEN_3", "") or os.getenv("CLOUDFLARE_API_TOKEN_3", "")).strip()
     candidates.append((third_id, third_token))
+    fourth_id = (getattr(settings, "CLOUDFLARE_ACCOUNT_ID_4", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID_4", "")).strip()
+    fourth_token = (getattr(settings, "CLOUDFLARE_API_TOKEN_4", "") or os.getenv("CLOUDFLARE_API_TOKEN_4", "")).strip()
+    candidates.append((fourth_id, fourth_token))
     accounts = []
     seen_account_ids = set()
     global _cloudflare_duplicate_account_logged
@@ -822,32 +824,27 @@ def _provider_attempt_timeout(provider_name: str) -> float:
 
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
     """Try all available primary providers, then reserve providers in the same turn."""
-    # Keep the user's two five-provider groups explicit. Groq keys are
-    # multiple credentials for one provider family and stay inside the
-    # Primary group rather than shifting OpenAI/Ollama into Reserve.
+    # Strict family priority: every configured Cloudflare account, then every
+    # Groq key, then every Gemini key, followed by the existing primary and
+    # reserve providers. Do not rotate the first account: fallback order is
+    # deterministic and quota exhaustion advances to the next credential.
     primary = []
     reserve = []
     cloudflare_accounts = _cloudflare_accounts()
     cloudflare_missing = not cloudflare_accounts
-    # Keep stable account labels while alternating which independent account
-    # gets the first attempt on successive messages.
-    cloudflare_order = list(enumerate(cloudflare_accounts, start=1))
-    global _cloudflare_rotation_index
-    if len(cloudflare_order) > 1:
-        offset = _cloudflare_rotation_index % len(cloudflare_order)
-        _cloudflare_rotation_index += 1
-        cloudflare_order = cloudflare_order[offset:] + cloudflare_order[:offset]
-    for index, (account_id, api_token) in cloudflare_order:
+    for index, (account_id, api_token) in enumerate(cloudflare_accounts, start=1):
         provider_name = "cloudflare" if index == 1 else f"cloudflare_account_{index}"
-        # Give both accounts the same inference window; the account identity
-        # and quota remain independent, and a failure immediately falls through.
         account_timeout = 15.0
         primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, _timeout=account_timeout, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, timeout_seconds=_timeout, **kwargs)))
-    if _gemini_api_key():
-        primary.append(("gemini", _gemini_chat))
+
     groq_keys = _groq_api_keys()
     for index, api_key in enumerate(groq_keys, start=1):
         primary.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
+
+    gemini_keys = _gemini_api_keys()
+    if gemini_keys:
+        primary.append(("gemini", _gemini_chat))
+
     if _openai_api_key():
         primary.append(("openai", _openai_chat))
     if get_ollama_api_key():
