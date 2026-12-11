@@ -450,10 +450,11 @@ def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: 
     return None, None
 
 
-async def _channelguard_send_notice(bot, group_id: int, notice: str, markup):
+async def _channelguard_send_notice(bot, group_id: int, notice: str, markup, *, warning_count: int | None = None):
+    """Auto-delete warning 1–2 notices; keep the third-strike final-action notice visible."""
     sent = await bot.send_message(group_id, notice, parse_mode="HTML", reply_markup=markup)
     message_id = getattr(sent, "message_id", None)
-    if message_id is not None:
+    if message_id is not None and warning_count is not None and warning_count < 3:
         asyncio.create_task(_delete_after_20_seconds(bot, group_id, message_id))
     return sent
 
@@ -510,7 +511,9 @@ async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: 
     )
     if notice:
         try:
-            await _channelguard_send_notice(bot, group_id, notice, markup)
+            await _channelguard_send_notice(
+                bot, group_id, notice, markup, warning_count=count
+            )
         except Exception as exc:
             logger.warning(
                 "ChannelGuard warning notice could not be sent",
