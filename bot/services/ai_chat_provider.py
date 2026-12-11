@@ -43,6 +43,9 @@ def _cloudflare_accounts() -> list[tuple[str, str]]:
     second_id = (getattr(settings, "CLOUDFLARE_ACCOUNT_ID_2", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID_2", "")).strip()
     second_token = (getattr(settings, "CLOUDFLARE_API_TOKEN_2", "") or os.getenv("CLOUDFLARE_API_TOKEN_2", "")).strip()
     candidates.append((second_id, second_token))
+    third_id = (getattr(settings, "CLOUDFLARE_ACCOUNT_ID_3", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID_3", "")).strip()
+    third_token = (getattr(settings, "CLOUDFLARE_API_TOKEN_3", "") or os.getenv("CLOUDFLARE_API_TOKEN_3", "")).strip()
+    candidates.append((third_id, third_token))
     accounts = []
     seen_account_ids = set()
     global _cloudflare_duplicate_account_logged
@@ -57,7 +60,7 @@ def _cloudflare_accounts() -> list[tuple[str, str]]:
             if not _cloudflare_duplicate_account_logged:
                 print(
                     "Alexa Cloudflare configuration warning: duplicate account ID "
-                    "detected; second credential skipped because both tokens share one quota."
+                    "detected; duplicate credential skipped because tokens for one account share one quota."
                 )
                 _cloudflare_duplicate_account_logged = True
             continue
