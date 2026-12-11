@@ -46,6 +46,9 @@ def _cloudflare_accounts() -> list[tuple[str, str]]:
     third_id = (getattr(settings, "CLOUDFLARE_ACCOUNT_ID_3", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID_3", "")).strip()
     third_token = (getattr(settings, "CLOUDFLARE_API_TOKEN_3", "") or os.getenv("CLOUDFLARE_API_TOKEN_3", "")).strip()
     candidates.append((third_id, third_token))
+    fourth_id = (getattr(settings, "CLOUDFLARE_ACCOUNT_ID_4", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID_4", "")).strip()
+    fourth_token = (getattr(settings, "CLOUDFLARE_API_TOKEN_4", "") or os.getenv("CLOUDFLARE_API_TOKEN_4", "")).strip()
+    candidates.append((fourth_id, fourth_token))
     accounts = []
     seen_account_ids = set()
     global _cloudflare_duplicate_account_logged
