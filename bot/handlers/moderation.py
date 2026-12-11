@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, delete, func
 from sqlalchemy.exc import IntegrityError
 from bot.database.models import User, GroupMember, GroupSettings, Warning, SecuritySettings, BioLinkProtectionSetting, BioLinkProtectionConfig
-from bot.keyboards.moderation import moderation_menu_kb, bio_link_protection_kb, bio_link_action_kb, mute_duration_kb, warn_actions_kb
+from bot.keyboards.moderation import moderation_menu_kb, bio_link_protection_kb, bio_link_mute_duration_kb, bio_link_action_kb, mute_duration_kb, warn_actions_kb
 from bot.keyboards.main_menu import back_button_kb
 from bot.services.moderation_service import (
     ban_user, unban_user, kick_user, mute_user, unmute_user,
@@ -351,15 +351,19 @@ async def open_bio_link_protection(callback: CallbackQuery, db_session: AsyncSes
         select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == chat.id)
     )
     action = config.action if config and config.action in {"warn_mute", "warn_ban", "mute", "ban"} else "warn_mute"
+    duration = int(config.mute_duration) if config and config.mute_duration is not None else 86400
+    if duration == 0:
+        duration = 86400  # Legacy value written by the old final-action toggle; new default is one day.
     await callback.message.edit_text(
         "🛡️ <b>Bio+Channel Analyser</b>\n\n"
-        "Checks member bio links and flags any profile-connected personal channel and links in its exposed content. "
-        "Warnings 1–2 remove the violating message and mute the member until verification. "
+        "Checks member bio links and profile-connected personal channels, including exposed links. "
+        "The first violating message is deleted immediately. Warnings 1–2 apply the selected mute duration. "
         "The selected permanent action applies on warning 3.\n\n"
         f"Analyser: <b>{'ON' if enabled else 'OFF'}</b>\n"
+        f"Warning mute: <b>{'Permanent Mute' if duration == -1 else '1 Hour' if duration == 3600 else '1 Day'}</b>\n"
         f"After 3 warnings: <b>{'Ban' if action in {'warn_ban', 'ban'} else 'Permanent Mute'}</b>",
         parse_mode="HTML",
-        reply_markup=bio_link_protection_kb(enabled, action),
+        reply_markup=bio_link_protection_kb(enabled, action, duration),
     )
     await callback.answer()
 
@@ -391,12 +395,11 @@ async def toggle_bio_link_final_action(callback: CallbackQuery, db_session: Asyn
     if config is None:
         config = await _insert_or_get(
             db_session,
-            BioLinkProtectionConfig(group_id=chat.id, action="warn_mute", mute_duration=0),
+            BioLinkProtectionConfig(group_id=chat.id, action="warn_mute", mute_duration=86400),
             BioLinkProtectionConfig,
             BioLinkProtectionConfig.group_id == chat.id,
         )
     config.action = "warn_mute" if config.action in {"warn_ban", "ban"} else "warn_ban"
-    config.mute_duration = 0
     try:
         await db_session.commit()
     except Exception as exc:
@@ -405,8 +408,97 @@ async def toggle_bio_link_final_action(callback: CallbackQuery, db_session: Asyn
         await callback.answer("Could not save this setting. Try again.", show_alert=True)
         return
     enabled = await _bio_link_protection_enabled(db_session, chat.id)
-    await callback.message.edit_reply_markup(reply_markup=bio_link_protection_kb(enabled, config.action))
+    duration = int(config.mute_duration) if config.mute_duration is not None else 86400
+    if duration == 0:
+        duration = 86400
+    await callback.message.edit_reply_markup(reply_markup=bio_link_protection_kb(enabled, config.action, duration))
     await callback.answer("After 3 warnings: " + ("Ban" if config.action == "warn_ban" else "Permanent Mute"))
+
+
+@router.callback_query(F.data == "mod:bio_mute_duration")
+async def open_bio_mute_duration(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    chat = callback.message.chat
+    if chat.type not in ("group", "supergroup"):
+        await callback.answer("Open this setting inside the group.", show_alert=True)
+        return
+    try:
+        actor = await callback.bot.get_chat_member(chat.id, callback.from_user.id)
+        status = str(getattr(actor.status, "value", actor.status))
+        if status not in {"administrator", "creator", "owner"}:
+            await callback.answer("Only group admins can change this setting.", show_alert=True)
+            return
+    except Exception:
+        await callback.answer("Could not verify your group-admin permissions.", show_alert=True)
+        return
+    config = await db_session.scalar(
+        select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == chat.id)
+    )
+    duration = int(config.mute_duration) if config and config.mute_duration is not None else 86400
+    if duration == 0:
+        duration = 86400
+    await callback.message.edit_text(
+        "⏱️ <b>Bio+Channel Warning Mute</b>\n\n"
+        "Choose how long warnings 1–2 mute the member. A clean profile verification can unmute them earlier. "
+        "Warning 3 still uses the separate permanent Ban/Mute setting.",
+        parse_mode="HTML",
+        reply_markup=bio_link_mute_duration_kb(duration),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("mod:bio_mute_duration_set:"))
+async def set_bio_mute_duration(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    chat = callback.message.chat
+    if chat.type not in ("group", "supergroup"):
+        await callback.answer("Open this setting inside the group.", show_alert=True)
+        return
+    try:
+        actor = await callback.bot.get_chat_member(chat.id, callback.from_user.id)
+        status = str(getattr(actor.status, "value", actor.status))
+        if status not in {"administrator", "creator", "owner"}:
+            await callback.answer("Only group admins can change this setting.", show_alert=True)
+            return
+        duration = int(callback.data.rsplit(":", 1)[-1])
+    except (ValueError, TypeError):
+        await callback.answer("Invalid mute duration.", show_alert=True)
+        return
+    except Exception:
+        await callback.answer("Could not verify your group-admin permissions.", show_alert=True)
+        return
+    if duration not in {3600, 86400, -1}:
+        await callback.answer("Invalid mute duration.", show_alert=True)
+        return
+    config = await db_session.scalar(
+        select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == chat.id)
+    )
+    if config is None:
+        config = await _insert_or_get(
+            db_session,
+            BioLinkProtectionConfig(group_id=chat.id, action="warn_mute", mute_duration=86400),
+            BioLinkProtectionConfig,
+            BioLinkProtectionConfig.group_id == chat.id,
+        )
+    config.mute_duration = duration
+    try:
+        await db_session.commit()
+    except Exception as exc:
+        await db_session.rollback()
+        logger.warning("Could not save Bio+Channel warning mute duration", group_id=chat.id, error=str(exc))
+        await callback.answer("Could not save this setting. Try again.", show_alert=True)
+        return
+    enabled = await _bio_link_protection_enabled(db_session, chat.id)
+    action = config.action if config.action in {"warn_mute", "warn_ban", "mute", "ban"} else "warn_mute"
+    await callback.message.edit_text(
+        "🛡️ <b>Bio+Channel Analyser</b>\n\n"
+        "The first violating message is deleted immediately. Warnings 1–2 use the selected mute duration. "
+        "The selected permanent action applies on warning 3.\n\n"
+        f"Analyser: <b>{'ON' if enabled else 'OFF'}</b>\n"
+        f"Warning mute: <b>{'Permanent Mute' if duration == -1 else '1 Hour' if duration == 3600 else '1 Day'}</b>\n"
+        f"After 3 warnings: <b>{'Ban' if action in {'warn_ban', 'ban'} else 'Permanent Mute'}</b>",
+        parse_mode="HTML",
+        reply_markup=bio_link_protection_kb(enabled, action, duration),
+    )
+    await callback.answer("Warning mute duration saved.")
 
 
 @router.callback_query(F.data == "mod:bio_link_settings")
@@ -554,12 +646,16 @@ async def _set_bio_link_protection(callback: CallbackQuery, db_session: AsyncSes
         select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == chat.id)
     )
     action = config.action if config and config.action in {"warn_mute", "warn_ban", "mute", "ban"} else "warn_mute"
+    duration = int(config.mute_duration) if config and config.mute_duration is not None else 86400
+    if duration == 0:
+        duration = 86400
     await callback.message.edit_text(
         "🛡️ <b>Bio+Channel Analyser</b>\n\n"
         f"Analyser: <b>{'ON' if enabled else 'OFF'}</b>\n"
+        f"Warning mute: <b>{'Permanent Mute' if duration == -1 else '1 Hour' if duration == 3600 else '1 Day'}</b>\n"
         f"After 3 warnings: <b>{'Ban' if action in {'warn_ban', 'ban'} else 'Permanent Mute'}</b>",
         parse_mode="HTML",
-        reply_markup=bio_link_protection_kb(enabled, action),
+        reply_markup=bio_link_protection_kb(enabled, action, duration),
     )
     await callback.answer("Bio+Channel Analyser " + ("enabled." if enabled else "disabled."))
 
