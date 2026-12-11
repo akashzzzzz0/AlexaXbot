@@ -39,3 +39,32 @@ def test_group_list_returns_all_active_database_records_without_telegram_checks(
 
     assert len(result) == 180
     assert result == groups
+
+
+
+def test_paginate_groups_covers_every_record_once():
+    from bot.services.group_registry import paginate_groups
+
+    groups = list(range(179))
+    collected = []
+    page = 0
+    while True:
+        visible, normalized_page, page_count = paginate_groups(groups, page, 8)
+        assert normalized_page == page
+        collected.extend(visible)
+        if page + 1 >= page_count:
+            break
+        page += 1
+
+    assert page_count == 23
+    assert collected == groups
+    assert len(collected) == len(set(collected))
+
+
+def test_paginate_groups_clamps_out_of_range_pages():
+    from bot.services.group_registry import paginate_groups
+
+    visible, page, page_count = paginate_groups(list(range(9)), 99, 8)
+    assert visible == [8]
+    assert page == 1
+    assert page_count == 2
