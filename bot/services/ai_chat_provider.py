@@ -15,8 +15,8 @@ from bot.services.ollama_ai import get_ollama_api_key, ollama_chat
 _provider_events: list[str] = []
 _provider_chain_logged = False
 
-# Provider accounts are attempted in configured numeric order before moving
-# to the next provider family.
+# Cloudflare requests are distributed round-robin across distinct accounts.
+# If the selected account fails, the remaining accounts are tried in that order.
 
 
 
@@ -34,6 +34,7 @@ def _cloudflare_api_token() -> str:
 
 
 _cloudflare_duplicate_account_logged = False
+_cloudflare_rotation_index = 0
 
 
 def _cloudflare_accounts() -> list[tuple[str, str]]:
@@ -824,16 +825,23 @@ def _provider_attempt_timeout(provider_name: str) -> float:
 
 async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False, conversation_id=""):
     """Try all available primary providers, then reserve providers in the same turn."""
-    # Strict family priority: every configured Cloudflare account, then every
-    # Groq key, then every Gemini key, followed by the existing primary and
-    # reserve providers. Do not rotate the first account: fallback order is
-    # deterministic and quota exhaustion advances to the next credential.
+    # Strict family priority: Cloudflare accounts first, then Groq, Gemini,
+    # and the existing primary/reserve providers. Rotate the starting account
+    # per request so successful traffic is shared instead of exhausting slot 1.
     primary = []
     reserve = []
     cloudflare_accounts = _cloudflare_accounts()
     cloudflare_missing = not cloudflare_accounts
-    for index, (account_id, api_token) in enumerate(cloudflare_accounts, start=1):
-        provider_name = "cloudflare" if index == 1 else f"cloudflare_account_{index}"
+    indexed_accounts = list(enumerate(cloudflare_accounts, start=1))
+    global _cloudflare_rotation_index
+    if indexed_accounts:
+        offset = _cloudflare_rotation_index % len(indexed_accounts)
+        _cloudflare_rotation_index += 1
+        ordered_cloudflare_accounts = indexed_accounts[offset:] + indexed_accounts[:offset]
+    else:
+        ordered_cloudflare_accounts = []
+    for account_number, (account_id, api_token) in ordered_cloudflare_accounts:
+        provider_name = "cloudflare" if account_number == 1 else f"cloudflare_account_{account_number}"
         account_timeout = 15.0
         primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, _timeout=account_timeout, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, timeout_seconds=_timeout, **kwargs)))
 
