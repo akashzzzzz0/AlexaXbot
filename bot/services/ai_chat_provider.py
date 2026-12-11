@@ -14,6 +14,7 @@ from bot.services.ollama_ai import get_ollama_api_key, ollama_chat
 # provider is retried on the next message; no cooldown state is kept.
 _provider_events: list[str] = []
 _provider_chain_logged = False
+_provider_rotation_index = 0
 
 # Cloudflare requests are distributed round-robin across distinct accounts.
 # If the selected account fails, the remaining accounts are tried in that order.
@@ -891,6 +892,14 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
         reserve.append(("together", _together_chat))
 
     providers = primary + reserve
+
+    # Balance successful traffic across the complete configured provider pool.
+    # On failure, continue through every remaining provider and wrap once.
+    global _provider_rotation_index
+    if providers:
+        provider_offset = _provider_rotation_index % len(providers)
+        _provider_rotation_index += 1
+        providers = providers[provider_offset:] + providers[:provider_offset]
 
     global _provider_chain_logged
     configured_names = [name for name, _provider in providers]
