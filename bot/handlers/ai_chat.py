@@ -222,7 +222,7 @@ def _social_context_instruction(text: str, history=None) -> str:
     confident_banter_guidance = (
         "The sender is using a taunt, attitude, or overconfident challenge. Reply with calm self-respect "
         "and one fresh, short, witty comeback that fits the exact words. Do not sound offended or give a "
-        "generic lecture. Do not insult, threaten, shame, or escalate; if the message is genuinely serious, "
+        "generic lecture. do not insult, threaten, shame, or escalate; if the message is genuinely serious, "
         "drop the banter and answer respectfully. "
         if intent == "confident_banter" else ""
     )
