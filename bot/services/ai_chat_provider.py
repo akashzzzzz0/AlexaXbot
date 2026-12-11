@@ -876,13 +876,15 @@ class AIProvidersUnavailable(RuntimeError):
 
 
 def _provider_attempt_timeout(provider_name: str) -> float:
-    """Outer timeout aligned with adapter HTTP read/connect limits plus a margin."""
+    """Outer timeout aligned with adapter HTTP limits and every key in a family."""
     if provider_name == "cloudflare" or provider_name.startswith("cloudflare_account_"):
-        # Both Cloudflare accounts use a 15s adapter timeout plus 5s connect.
-        # Keep the outer guard above that combined window for either account.
+        # Cloudflare adapter: 15s read + 5s connect, plus outer scheduling margin.
         return 22.0
     if provider_name == "gemini":
-        return 19.0  # 11.5s read + 5s connect + margin
+        # Gemini tries configured keys sequentially inside one adapter call.
+        # Give each key its own full HTTP window instead of cutting the chain
+        # off after the first key when earlier keys time out.
+        return 19.0 * max(1, len(_gemini_api_keys()))
     if provider_name.startswith("groq_key_"):
         return 21.0  # 14s read + 5s connect + margin
     if provider_name == "openai":
@@ -905,13 +907,33 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     reserve = []
     cloudflare_accounts = _cloudflare_accounts()
     cloudflare_missing = not cloudflare_accounts
-    ordered_cloudflare_accounts = list(enumerate(cloudflare_accounts, start=1))
+    groq_keys = _groq_api_keys()
+
+    # Rotate credentials only inside their own provider family. Rotating the
+    # complete list can put a reserve provider ahead of healthy primary
+    # providers and silently defeat the documented primary/reserve priority.
+    global _provider_rotation_index
+    rotation_offset = _provider_rotation_index
+    if cloudflare_accounts:
+        ordered_cloudflare_accounts = list(enumerate(cloudflare_accounts, start=1))
+        cloudflare_offset = rotation_offset % len(ordered_cloudflare_accounts)
+        ordered_cloudflare_accounts = (
+            ordered_cloudflare_accounts[cloudflare_offset:]
+            + ordered_cloudflare_accounts[:cloudflare_offset]
+        )
+    else:
+        ordered_cloudflare_accounts = []
+    if groq_keys:
+        groq_offset = rotation_offset % len(groq_keys)
+        groq_keys = groq_keys[groq_offset:] + groq_keys[:groq_offset]
+    if cloudflare_accounts or groq_keys:
+        _provider_rotation_index += 1
+
     for account_number, (account_id, api_token) in ordered_cloudflare_accounts:
         provider_name = "cloudflare" if account_number == 1 else f"cloudflare_account_{account_number}"
         account_timeout = 15.0
         primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, _timeout=account_timeout, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, timeout_seconds=_timeout, **kwargs)))
 
-    groq_keys = _groq_api_keys()
     for index, api_key in enumerate(groq_keys, start=1):
         primary.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
 
@@ -941,13 +963,8 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
 
     providers = primary + reserve
 
-    # Balance successful traffic across the complete configured provider pool.
-    # On failure, continue through every remaining provider and wrap once.
-    global _provider_rotation_index
-    if providers:
-        provider_offset = _provider_rotation_index % len(providers)
-        _provider_rotation_index += 1
-        providers = providers[provider_offset:] + providers[:provider_offset]
+    # Keep family priority fixed (Cloudflare -> Groq -> Gemini -> OpenAI ->
+    # Ollama -> reserves). Only credential order within Cloudflare/Groq rotates.
 
     global _provider_chain_logged
     configured_names = [name for name, _provider in providers]
@@ -977,8 +994,8 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     if not providers:
         raise AIProvidersUnavailable("no_chat_providers_configured")
 
-    # Always walk the configured chain in priority order. A failed provider
-    # is not disabled for later messages and cannot block the next provider.
+    # Always walk the configured chain in family priority order. A failed
+    # provider/key is retried on the next message; no persistent cooldown blocks it.
     ordered_available = providers
 
     loop = asyncio.get_running_loop()
