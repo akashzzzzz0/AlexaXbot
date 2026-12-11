@@ -594,6 +594,26 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("calm self-respect", guidance)
         self.assertIn("do not insult", guidance)
 
+    def test_playful_banter_uses_recent_context_for_fresh_non_escalating_comebacks(self):
+        history = [
+            ("user", "Kar do block aunty 🤣"),
+            ("model", "Chal hat, ab zyada oversmart mat ban!"),
+        ]
+        self.assertTrue(ai_chat._is_playful_banter_exchange("Hm nhi sudhrenge 🌚", history))
+        self.assertEqual(ai_chat._classify_social_intent("Hm nhi sudhrenge 🌚", history), "playful_banter")
+        self.assertEqual(ai_chat._classify_conversation_emotion("Hm nhi sudhrenge 🌚", history), "playful")
+        guidance = ai_chat._social_context_instruction("Hm nhi sudhrenge 🌚", history)
+        self.assertIn("fresh, natural comeback", guidance)
+        self.assertIn("non-romantic", guidance)
+        self.assertFalse(ai_chat._is_playful_banter_exchange("Please block this account", []))
+
+    def test_block_threat_taunts_get_confident_not_aggressive_guidance(self):
+        message = "Aukat mein reh kar baat karo warna block kar dungi!"
+        self.assertEqual(ai_chat._classify_social_intent(message), "confident_banter")
+        guidance = ai_chat._social_context_instruction(message)
+        self.assertIn("one fresh, short, witty comeback", guidance)
+        self.assertIn("Do not insult", guidance)
+
     def test_social_intent_recognizes_general_feedback_on_previous_reply(self):
         examples = (
             "Tum ghlt jaa rhi ho",
@@ -809,7 +829,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("Roman Urdu", system)
         self.assertIn("Roman Punjabi", system)
         self.assertEqual(provider.await_args.kwargs["max_tokens"], 350)
-        self.assertEqual(provider.await_args.kwargs["temperature"], 0.58)
+        self.assertEqual(provider.await_args.kwargs["temperature"], 0.68)
         self.assertIn("ALWAYS reply in Roman letters", system)
         self.assertIn("Avoid chatbot clichés", system)
         self.assertNotIn("Sirf casual Roman Hindi/Hinglish", system)
@@ -824,6 +844,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("consistently feminine", system)
         self.assertIn("THOUGHTFUL CONTEXT UNDERSTANDING", system)
         self.assertIn("EMOTIONAL CONTINUITY", system)
+        self.assertIn("PLAYFUL BANTER QUALITY", system)
         self.assertIn("CRITICAL SELF-GENDER RULE", system)
         self.assertIn("NEVER use masculine self-forms", system)
         self.assertIn("de deta hoon", system)
