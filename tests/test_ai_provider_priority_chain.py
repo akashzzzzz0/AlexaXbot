@@ -59,6 +59,42 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
             "gemini",
         ])
 
+    async def test_primary_family_stays_first_while_credentials_rotate(self):
+        calls = []
+
+        async def cloudflare(*args, account_id=None, **kwargs):
+            calls.append("cloudflare:" + account_id)
+            return "Cloudflare reply"
+
+        async def groq(*args, api_key=None, **kwargs):
+            calls.append("groq:" + api_key)
+            return "Groq reply"
+
+        with (
+            patch.object(ai, "_cloudflare_accounts", return_value=[
+                ("cf-1", "cf-token-1"), ("cf-2", "cf-token-2")
+            ]),
+            patch.object(ai, "_groq_api_keys", return_value=["groq-1", "groq-2"]),
+            patch.object(ai, "_cloudflare_chat", side_effect=cloudflare),
+            patch.object(ai, "_groq_chat", side_effect=groq),
+            patch.object(ai, "_gemini_api_keys", return_value=[]),
+            patch.object(ai, "_gemini_api_key", return_value=""),
+            patch.object(ai, "_openai_api_key", return_value=""),
+            patch.object(ai, "get_ollama_api_key", return_value=""),
+            patch.object(ai, "_env", return_value=""),
+            patch.object(ai, "_openrouter_api_key", return_value=""),
+        ):
+            first = await ai.ai_chat_completion([{"role": "user", "content": "first"}])
+            second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
+
+        self.assertEqual(first, "Cloudflare reply")
+        self.assertEqual(second, "Cloudflare reply")
+        self.assertEqual(calls, ["cloudflare:cf-1", "cloudflare:cf-2"])
+
+    def test_gemini_outer_timeout_scales_to_all_configured_keys(self):
+        with patch.object(ai, "_gemini_api_keys", return_value=["key-1", "key-2", "key-3"]):
+            self.assertEqual(ai._provider_attempt_timeout("gemini"), 57.0)
+
     def test_fourth_cloudflare_account_credentials_are_loaded(self):
         with (
             patch.object(ai, "_cloudflare_account_id", return_value="cf-1"),
