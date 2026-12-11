@@ -1643,7 +1643,7 @@ async def _ask_ai(
         "Use the immediately preceding user message and Alexa reply to resolve a follow-up. The latest message takes priority over old context. "
     )
     # Preserve the full persisted conversation for continuity and recovery, but
-    # send only the newest eight user/assistant messages to every AI provider.
+    # send only the newest twenty user/assistant messages to every AI provider.
     recent_history = list(history)[-_AI_CONTEXT_LIMIT:]
     messages = [
         {"role": role, "content": old_text}
@@ -1897,9 +1897,9 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
 
     # Clarify the phrase Alexa herself used; never invent a topic to explain it.
     if (
-        re.search(r"\\b(?:konsi|kaunsi|kis)\\s+baat\\b", value)
+        re.search(r"\b(?:konsi|kaunsi|kis)\s+baat\b", value)
         and re.search(
-            r"\\b(?:sun\\s+(?:rhi|rahi|rahee)\\s+hoon|baat\\s+kar\\s+(?:rhi|rahi)\\s+hoon)\\b",
+            r"\b(?:sun\s+(?:rhi|rahi|rahee)\s+hoon|baat\s+kar\s+(?:rhi|rahi)\s+hoon)\b",
             previous_reply,
             re.IGNORECASE,
         )
