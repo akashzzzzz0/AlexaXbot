@@ -382,6 +382,35 @@ class GeminiKeyRotationTests(unittest.IsolatedAsyncioTestCase):
             ["key-a", "key-b"],
         )
 
+    def test_gemini_keys_load_all_eight_individual_runtime_slots(self):
+        values = {
+            "GEMINI_API_KEY": "",
+            "GEMINI_API_KEY_1": "key-1",
+            "GEMINI_API_KEY_2": "key-2",
+            "GEMINI_API_KEY_3": "key-3",
+            "GEMINI_API_KEY_4": "key-4",
+            "GEMINI_API_KEY_5": "key-5",
+            "GEMINI_API_KEY_6": "key-6",
+            "GEMINI_API_KEY_7": "key-7",
+            "GEMINI_API_KEY_8": "key-8",
+        }
+        with (
+            patch.dict("os.environ", values, clear=True),
+            patch.object(ai.settings, "GEMINI_API_KEYS", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY_1", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY_2", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY_3", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY_4", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY_5", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY_6", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY_7", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY_8", "", create=True),
+            patch.object(ai.settings, "API_KEY", "", create=True),
+            patch.object(ai, "get_gemini_api_key", return_value=""),
+        ):
+            self.assertEqual(ai._gemini_api_keys(), [f"key-{i}" for i in range(1, 9)])
+
     async def test_gemini_key_failure_falls_back_to_next_key_in_same_call(self):
         client = self._client_with_responses([
             self._rate_limited(),

@@ -54,7 +54,14 @@ class Settings(BaseSettings):
 
     # Gemini key is loaded from private runtime config; never commit a real key.
     GEMINI_API_KEY: str = ""
+    GEMINI_API_KEY_1: str = ""
     GEMINI_API_KEY_2: str = ""
+    GEMINI_API_KEY_3: str = ""
+    GEMINI_API_KEY_4: str = ""
+    GEMINI_API_KEY_5: str = ""
+    GEMINI_API_KEY_6: str = ""
+    GEMINI_API_KEY_7: str = ""
+    GEMINI_API_KEY_8: str = ""
     # Optional comma-separated Gemini API keys; each key is tried on quota/errors.
     GEMINI_API_KEYS: str = ""
     API_KEY: str = ""
