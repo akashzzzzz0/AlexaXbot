@@ -48,6 +48,17 @@ class CloudflareThirdAccountConfigurationTests(unittest.TestCase):
         ):
             self.assertEqual(ai._gemini_api_keys(), ["gemini-key-one", "gemini-key-two"])
 
+    def test_explicit_second_gemini_key_is_loaded(self):
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY_2": "gemini-key-two"}),
+            patch.object(ai.settings, "GEMINI_API_KEYS", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY", "gemini-key-one", create=True),
+            patch.object(ai.settings, "API_KEY", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY_2", "", create=True),
+            patch.object(ai, "get_gemini_api_key", return_value="gemini-key-one"),
+        ):
+            self.assertEqual(ai._gemini_api_keys(), ["gemini-key-one", "gemini-key-two"])
+
     def test_duplicate_third_account_id_is_not_counted_as_new_quota(self):
         with (
             patch.object(ai, "_cloudflare_account_id", return_value="account-one"),
