@@ -1088,5 +1088,52 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         asyncio.run(scenario())
 
 
+    def test_persona_blocks_service_desk_language_and_unverified_memories(self):
+        async def scenario():
+            with patch(
+                "bot.handlers.ai_chat.ai_chat_completion",
+                new_callable=AsyncMock,
+                return_value="Mera matlab tumhari abhi wali baat hai.",
+            ) as completion:
+                await ai_chat._ask_ai(
+                    "Konsi baat sun rhi ho?",
+                    deque([("user", "Tum kar kya rahi ho?"), ("model", "Main yahin chat kar rahi hoon.")]),
+                )
+            system = completion.await_args.kwargs["system"]
+            self.assertIn("FINAL PERSONA AND FACT-GROUNDING OVERRIDE", system)
+            self.assertIn("A previous Alexa-generated sentence is not proof", system)
+            self.assertIn("Never turn a guess", system)
+            self.assertNotIn("Main yahan tumhari baat sunne aur madad karne ke liye hoon.", system)
+            self.assertEqual(completion.await_args.kwargs["temperature"], 0.58)
+        asyncio.run(scenario())
+
+    def test_which_talk_followup_explains_previous_phrase_without_inventing_topic(self):
+        history = deque([
+            ("user", "Tum kar kya rahi ho Alexa baby"),
+            ("model", "Main yahan tumhare saath baat kar rahi hoon."),
+        ])
+        self.assertEqual(
+            ai_chat._deterministic_context_reply("Konsi baat sun rhi ho?", history),
+            "Mera matlab tumhari abhi wali baat—jo tum yahin keh rahe ho 😅",
+        )
+
+    def test_concurrent_history_hydration_loads_once_per_chat_sender(self):
+        async def scenario():
+            key = (-100123, 456)
+            history = deque(maxlen=40)
+            ai_chat._history_loaded.discard(key)
+            ai_chat._history_load_locks.pop(key, None)
+            with patch(
+                "bot.handlers.ai_chat._history_db_load",
+                return_value=[("user", "Pehla message"), ("model", "Pehla jawab")],
+            ) as load:
+                await asyncio.gather(
+                    ai_chat._load_conversation_history_once(key, key[0], key[1], history),
+                    ai_chat._load_conversation_history_once(key, key[0], key[1], history),
+                )
+            load.assert_called_once_with(key[0], key[1])
+            self.assertEqual(list(history), [("user", "Pehla message"), ("model", "Pehla jawab")])
+        asyncio.run(scenario())
+
 if __name__ == "__main__":
     unittest.main()
