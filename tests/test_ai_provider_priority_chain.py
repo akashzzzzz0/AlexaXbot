@@ -10,7 +10,7 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
         ai._provider_events.clear()
         ai._provider_rotation_index = 0
 
-    async def test_all_cloudflare_accounts_then_groq_then_gemini(self):
+    async def test_all_cloudflare_accounts_then_gemini_then_groq(self):
         calls = []
 
         async def cloudflare(*args, account_id=None, api_token=None, **kwargs):
@@ -19,11 +19,13 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
 
         async def groq(*args, api_key=None, **kwargs):
             calls.append("groq:" + api_key)
-            raise RuntimeError("quota exhausted")
+            if api_key == "groq-1":
+                raise RuntimeError("first Groq key unavailable")
+            return "Groq fallback reply"
 
         async def gemini(*args, **kwargs):
             calls.append("gemini")
-            return "Gemini fallback reply"
+            raise RuntimeError("Gemini quota exhausted")
 
         with (
             patch.object(ai, "_cloudflare_accounts", return_value=[
@@ -46,17 +48,15 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
                 [{"role": "user", "content": "hello"}]
             )
 
-        self.assertEqual(answer, "Gemini fallback reply")
+        self.assertEqual(answer, "Groq fallback reply")
         self.assertEqual(calls, [
             "cloudflare:cf-1",
             "cloudflare:cf-2",
             "cloudflare:cf-3",
             "cloudflare:cf-4",
+            "gemini",
             "groq:groq-1",
             "groq:groq-2",
-            "groq:groq-3",
-            "groq:groq-4",
-            "gemini",
         ])
 
     async def test_primary_family_stays_first_while_credentials_rotate(self):
