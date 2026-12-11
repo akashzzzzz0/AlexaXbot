@@ -8,13 +8,34 @@ def moderation_menu_kb(_, is_group=False, bio_link_enabled=False):
     status = "🟢" if bio_link_enabled else "🔴"
     b.button(text="🔎 Bio+Channel Analyser", callback_data="mod:bio_link_protection")
     b.adjust(2,2,2,2,2,2,2,1); return b.as_markup()
-def bio_link_protection_kb(enabled=False, action="warn_mute"):
+def bio_link_protection_kb(enabled=False, action="warn_mute", mute_duration=86400):
     b = InlineKeyboardBuilder()
     status = "ON" if enabled else "OFF"
-    action_label = "Ban" if action in {"warn_ban", "ban"} else "Mute"
+    action_label = "Ban" if action in {"warn_ban", "ban"} else "Permanent Mute"
+    if mute_duration == -1:
+        duration_label = "Permanent Mute"
+    elif mute_duration == 3600:
+        duration_label = "1 Hour"
+    else:
+        duration_label = "1 Day"
     b.button(text=f"🔄 Analyser: {status}", callback_data="mod:bio_toggle")
     b.button(text=f"⚡ After 3 Warnings: {action_label}", callback_data="mod:bio_action_toggle")
+    b.button(text=f"⏱️ Warning Mute: {duration_label}", callback_data="mod:bio_mute_duration")
     b.button(text="🔙 Back", callback_data="mod:menu")
+    b.adjust(1)
+    return b.as_markup()
+
+
+def bio_link_mute_duration_kb(mute_duration=86400):
+    b = InlineKeyboardBuilder()
+    for value, label in (
+        (3600, "1 Hour"),
+        (86400, "1 Day"),
+        (-1, "Permanent Mute"),
+    ):
+        prefix = "✅ " if mute_duration == value else ""
+        b.button(text=prefix + label, callback_data=f"mod:bio_mute_duration_set:{value}")
+    b.button(text="◀️ Back", callback_data="mod:bio_link_protection")
     b.adjust(1)
     return b.as_markup()
 

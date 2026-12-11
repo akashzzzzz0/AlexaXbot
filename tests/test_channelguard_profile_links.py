@@ -284,6 +284,71 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(bot.sent_messages), 1)
         self.assertEqual(bot.sent_messages[0][0], -100123)
 
+    async def test_join_scan_evidence_still_deletes_first_message_if_profile_lookup_temporarily_fails(self):
+        bot = FakeBot({})
+        bot.sent_messages = []
+        bot.send_message = AsyncMock()
+
+        class FakeMessage:
+            chat = SimpleNamespace(id=-100117)
+            message_id = 58
+            deleted = False
+
+            async def delete(self):
+                self.deleted = True
+
+        message = FakeMessage()
+        user = SimpleNamespace(id=117, full_name="First Message Member", first_name="First")
+        _welcome._channelguard_mark_join_flag(
+            bot, -100117, 117, [("bio", "https://example.com")]
+        )
+
+        with patch.object(
+            _welcome, "_channelguard_profile_links",
+            new=AsyncMock(return_value=([], False)),
+        ), patch.object(
+            _welcome, "_channelguard_warn_and_mute",
+            new=AsyncMock(return_value=("warned", 1, 79)),
+        ), patch.object(
+            _welcome, "_channelguard_notice",
+            return_value=("Warning issued", None),
+        ):
+            flagged = await _welcome._channelguard_enforce_message(
+                bot, object(), message, -100117, user, "First Message Member"
+            )
+
+        self.assertTrue(flagged)
+        self.assertTrue(message.deleted)
+
+    async def test_first_two_warnings_use_the_selected_mute_duration(self):
+        for configured, expected in ((3600, 3600), (86400, 86400), (-1, None), (0, 86400)):
+            with self.subTest(configured=configured):
+                member = SimpleNamespace(is_whitelisted=False, warn_count=0)
+                config = SimpleNamespace(action="warn_ban", mute_duration=configured)
+                session = SimpleNamespace(
+                    get=AsyncMock(return_value=SimpleNamespace()),
+                    scalar=AsyncMock(side_effect=[member, config]),
+                    add=lambda _item: None,
+                    flush=AsyncMock(),
+                    commit=AsyncMock(),
+                )
+                bot = SimpleNamespace(id=999, _redis_client=None)
+                user = SimpleNamespace(id=118, first_name="Test", last_name=None, username=None)
+                mute = AsyncMock(return_value=True)
+
+                with patch(
+                    "bot.services.channelguard.next_channelguard_warning_count",
+                    new=AsyncMock(return_value=1),
+                ), patch.object(_welcome, "mute_user", new=mute), patch.object(
+                    _welcome, "log_action", new=AsyncMock()
+                ):
+                    state, count, _warning_id = await _welcome._channelguard_warn_and_mute(
+                        bot, session, -100118, user, "Test"
+                    )
+
+                self.assertEqual((state, count), ("warned", 1))
+                self.assertEqual(mute.await_args.args[5], expected)
+
     async def test_join_scan_only_prefetches_and_defers_warning_until_first_message(self):
         bot = FakeBot({
             116: SimpleNamespace(bio="https://example.com", personal_chat=None),
@@ -297,6 +362,7 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(flagged)
         self.assertEqual(bot.calls, 1)
+        self.assertTrue(_welcome._channelguard_is_join_flagged(bot, -100116, 116))
         warning.assert_not_awaited()
 
     async def test_channelguard_notice_uses_20_second_cleanup_helper(self):
@@ -434,21 +500,55 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(warning_labels, ["🔄 Verify", "❌ Close"])
         self.assertEqual(final_labels, ["✅ Approve & Reset", "❌ Close"])
 
-    def test_existing_bio_analyser_submenu_has_exactly_three_controls(self):
+    def test_bio_analyser_menu_exposes_toggle_final_action_and_warning_mute_duration(self):
         from bot.keyboards.moderation import bio_link_protection_kb
-        markup = bio_link_protection_kb(True, "warn_ban")
+        markup = bio_link_protection_kb(True, "warn_ban", 86400)
         labels = [button.text for row in markup.inline_keyboard for button in row]
         callbacks = [button.callback_data for row in markup.inline_keyboard for button in row]
         self.assertEqual(labels, [
             "🔄 Analyser: ON",
             "⚡ After 3 Warnings: Ban",
+            "⏱️ Warning Mute: 1 Day",
             "🔙 Back",
         ])
         self.assertEqual(callbacks, [
             "mod:bio_toggle",
             "mod:bio_action_toggle",
+            "mod:bio_mute_duration",
             "mod:menu",
         ])
+
+    def test_warning_mute_duration_menu_offers_hour_day_and_permanent(self):
+        from bot.keyboards.moderation import bio_link_mute_duration_kb
+        markup = bio_link_mute_duration_kb(86400)
+        labels = [button.text for row in markup.inline_keyboard for button in row]
+        callbacks = [button.callback_data for row in markup.inline_keyboard for button in row]
+        self.assertEqual(labels, ["1 Hour", "✅ 1 Day", "Permanent Mute", "◀️ Back"])
+        self.assertEqual(callbacks, [
+            "mod:bio_mute_duration_set:3600",
+            "mod:bio_mute_duration_set:86400",
+            "mod:bio_mute_duration_set:-1",
+            "mod:bio_link_protection",
+        ])
+
+    def test_join_flag_allows_first_message_enforcement_if_role_lookup_fails(self):
+        self.assertTrue(_welcome._channelguard_should_enforce_message(
+            sender_role_verified=False, sender_is_admin=False, join_flagged=True
+        ))
+        self.assertFalse(_welcome._channelguard_should_enforce_message(
+            sender_role_verified=True, sender_is_admin=True, join_flagged=True
+        ))
+        self.assertTrue(_welcome._channelguard_should_enforce_message(
+            sender_role_verified=True, sender_is_admin=False, join_flagged=False
+        ))
+
+    def test_warning_mute_duration_defaults_to_one_day_and_supports_permanent(self):
+        self.assertEqual(_welcome._channelguard_configured_mute_seconds(None), 86400)
+        self.assertEqual(_welcome._channelguard_configured_mute_seconds(SimpleNamespace(mute_duration=3600)), 3600)
+        self.assertEqual(_welcome._channelguard_configured_mute_seconds(SimpleNamespace(mute_duration=86400)), 86400)
+        self.assertIsNone(_welcome._channelguard_configured_mute_seconds(SimpleNamespace(mute_duration=-1)))
+        # Zero was written by the previous final-action toggle, not by a duration selector.
+        self.assertEqual(_welcome._channelguard_configured_mute_seconds(SimpleNamespace(mute_duration=0)), 86400)
 
     async def test_successful_profile_reads_are_cached_for_repeated_messages(self):
         bot = FakeBot({
