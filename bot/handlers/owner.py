@@ -148,14 +148,19 @@ _GROUP_REGISTRY_PAGE_SIZE = 8
 
 def _owner_group_page_kb(groups, action: str, page: int, page_count: int):
     builder = InlineKeyboardBuilder()
-    page_action = "activities" if action == "activity" else "links"
     for group in groups:
-        title = (group.title or str(group.id)).replace("\n", " ")[:42]
+        title = (group.title or str(group.id)).replace("\\n", " ")[:42]
         builder.button(text=f"👥 {title}", callback_data=f"owner:{action}:{group.id}")
     if page > 0:
-        builder.button(text="⬅️ Previous", callback_data=f"owner:{page_action}:page:{page - 1}")
+        if action == "activity":
+            builder.button(text="⬅️ Previous", callback_data=f"owner:activities:page:{page - 1}")
+        else:
+            builder.button(text="⬅️ Previous", callback_data=f"owner:links:page:{page - 1}")
     if page + 1 < page_count:
-        builder.button(text="Next ➡️", callback_data=f"owner:{page_action}:page:{page + 1}")
+        if action == "activity":
+            builder.button(text="Next ➡️", callback_data=f"owner:activities:page:{page + 1}")
+        else:
+            builder.button(text="Next ➡️", callback_data=f"owner:links:page:{page + 1}")
     builder.button(text="◀️ Owner Panel", callback_data="owner:menu")
     builder.adjust(1)
     return builder.as_markup()
@@ -174,7 +179,6 @@ async def _show_owner_group_registry_page(callback: CallbackQuery, db_session: A
     page_count = max(1, (len(groups) + _GROUP_REGISTRY_PAGE_SIZE - 1) // _GROUP_REGISTRY_PAGE_SIZE)
     page = max(0, min(page, page_count - 1))
     visible = groups[page * _GROUP_REGISTRY_PAGE_SIZE:(page + 1) * _GROUP_REGISTRY_PAGE_SIZE]
-    page_action = "activities" if action == "activity" else "links"
     await callback.message.edit_text(
         f"📈 <b>{label}</b>\n\nLive groups: <b>{len(groups)}</b>\\n"
         f"Page: <b>{page + 1}/{page_count}</b>\n\nSelect a group below.",
