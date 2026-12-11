@@ -384,7 +384,8 @@ class GeminiKeyRotationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_gemini_keys_load_all_eight_individual_runtime_slots(self):
         values = {
-            "GEMINI_API_KEY": "key-1",
+            "GEMINI_API_KEY": "",
+            "GEMINI_API_KEY_1": "key-1",
             "GEMINI_API_KEY_2": "key-2",
             "GEMINI_API_KEY_3": "key-3",
             "GEMINI_API_KEY_4": "key-4",
@@ -397,6 +398,7 @@ class GeminiKeyRotationTests(unittest.IsolatedAsyncioTestCase):
             patch.dict("os.environ", values, clear=True),
             patch.object(ai.settings, "GEMINI_API_KEYS", "", create=True),
             patch.object(ai.settings, "GEMINI_API_KEY", "", create=True),
+            patch.object(ai.settings, "GEMINI_API_KEY_1", "", create=True),
             patch.object(ai.settings, "GEMINI_API_KEY_2", "", create=True),
             patch.object(ai.settings, "GEMINI_API_KEY_3", "", create=True),
             patch.object(ai.settings, "GEMINI_API_KEY_4", "", create=True),
