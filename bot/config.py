@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     # Optional second independent Cloudflare account; configure only in host secrets.
     CLOUDFLARE_ACCOUNT_ID_2: str = ""
     CLOUDFLARE_API_TOKEN_2: str = ""
+    # Optional third independent Cloudflare account; must have its own account ID.
+    CLOUDFLARE_ACCOUNT_ID_3: str = ""
+    CLOUDFLARE_API_TOKEN_3: str = ""
     CLOUDFLARE_AI_MODEL: str = "@cf/google/gemma-4-26b-a4b-it"
 
     # Groq is the third chat provider; keep its key in host environment settings.
@@ -47,6 +50,9 @@ class Settings(BaseSettings):
 
     # Gemini key is loaded from private runtime config; never commit a real key.
     GEMINI_API_KEY: str = ""
+    GEMINI_API_KEY_2: str = ""
+    # Optional comma-separated Gemini API keys; each key is tried on quota/errors.
+    GEMINI_API_KEYS: str = ""
     API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-3.8-flash"
 
