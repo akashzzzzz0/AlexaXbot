@@ -2072,11 +2072,7 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
         await message.answer("📣 Global group message cancelled.")
         return
 
-    groups = (await db_session.scalars(
-        select(Group)
-        .where(Group.is_active.is_(True))
-        .order_by(Group.title.asc())
-    )).all()
+    groups = await get_live_groups(db_session, bot)
     if not groups:
         await state.clear()
         await message.answer("Alexa is not currently recorded in any active groups.")
