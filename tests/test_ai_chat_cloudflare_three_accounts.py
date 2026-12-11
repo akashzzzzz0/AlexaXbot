@@ -74,6 +74,28 @@ class CloudflareThirdAccountConfigurationTests(unittest.TestCase):
             )
 
 
+    def test_fourth_cloudflare_account_is_loaded(self):
+        with (
+            patch.object(ai, "_cloudflare_account_id", return_value="account-one"),
+            patch.object(ai, "_cloudflare_api_token", return_value="token-one"),
+            patch.object(ai.settings, "CLOUDFLARE_ACCOUNT_ID_2", "account-two", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_API_TOKEN_2", "token-two", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_ACCOUNT_ID_3", "account-three", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_API_TOKEN_3", "token-three", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_ACCOUNT_ID_4", "account-four", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_API_TOKEN_4", "token-four", create=True),
+        ):
+            self.assertEqual(
+                ai._cloudflare_accounts(),
+                [
+                    ("account-one", "token-one"),
+                    ("account-two", "token-two"),
+                    ("account-three", "token-three"),
+                    ("account-four", "token-four"),
+                ],
+            )
+
+
 class CloudflareThirdAccountRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         ai._provider_chain_logged = False
@@ -114,6 +136,72 @@ class CloudflareThirdAccountRoutingTests(unittest.IsolatedAsyncioTestCase):
                 ("account-two", "token-two"),
                 ("account-three", "token-three"),
             ],
+        )
+
+
+    async def test_successful_requests_rotate_starting_cloudflare_account(self):
+        calls = []
+
+        async def cloudflare(*args, account_id=None, api_token=None, **kwargs):
+            calls.append(account_id)
+            return "Cloudflare reply"
+
+        with (
+            patch.object(
+                ai, "_cloudflare_accounts",
+                return_value=[
+                    ("account-one", "token-one"),
+                    ("account-two", "token-two"),
+                    ("account-three", "token-three"),
+                    ("account-four", "token-four"),
+                ],
+            ),
+            patch.object(ai, "_cloudflare_chat", side_effect=cloudflare),
+            patch.object(ai, "_gemini_api_key", return_value=""),
+            patch.object(ai, "_groq_api_keys", return_value=[]),
+            patch.object(ai, "_openai_api_key", return_value=""),
+            patch.object(ai, "get_ollama_api_key", return_value=""),
+            patch.object(ai, "_env", return_value=""),
+        ):
+            first = await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
+            second = await ai.ai_chat_completion([{"role": "user", "content": "hello again"}])
+
+        self.assertEqual(first, "Cloudflare reply")
+        self.assertEqual(second, "Cloudflare reply")
+        self.assertEqual(calls, ["account-one", "account-two"])
+
+    async def test_fourth_cloudflare_account_is_reached_after_first_three_fail(self):
+        calls = []
+
+        async def cloudflare(*args, account_id=None, api_token=None, **kwargs):
+            calls.append(account_id)
+            if account_id != "account-four":
+                raise RuntimeError("account unavailable")
+            return "Fourth account reply"
+
+        with (
+            patch.object(
+                ai, "_cloudflare_accounts",
+                return_value=[
+                    ("account-one", "token-one"),
+                    ("account-two", "token-two"),
+                    ("account-three", "token-three"),
+                    ("account-four", "token-four"),
+                ],
+            ),
+            patch.object(ai, "_cloudflare_chat", side_effect=cloudflare),
+            patch.object(ai, "_gemini_api_key", return_value=""),
+            patch.object(ai, "_groq_api_keys", return_value=[]),
+            patch.object(ai, "_openai_api_key", return_value=""),
+            patch.object(ai, "get_ollama_api_key", return_value=""),
+            patch.object(ai, "_env", return_value=""),
+        ):
+            answer = await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
+
+        self.assertEqual(answer, "Fourth account reply")
+        self.assertEqual(
+            calls,
+            ["account-one", "account-two", "account-three", "account-four"],
         )
 
 
