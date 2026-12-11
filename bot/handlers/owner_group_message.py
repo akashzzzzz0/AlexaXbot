@@ -78,8 +78,8 @@ async def selected_group_message_open(callback: CallbackQuery, db_session: Async
         return
     await state.clear()
     await state.update_data(selected_group_ids=[])
+    await callback.answer("Checking live groups…")
     await _show_selection(callback, db_session, state)
-    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("owner:group_message:page:"))
@@ -92,8 +92,8 @@ async def selected_group_message_page(callback: CallbackQuery, db_session: Async
     except (TypeError, ValueError):
         await callback.answer("Invalid page.", show_alert=True)
         return
+    await callback.answer("Checking live groups…")
     await _show_selection(callback, db_session, state, page=page)
-    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("owner:group_message:toggle:"))

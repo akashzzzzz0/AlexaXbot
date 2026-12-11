@@ -150,7 +150,7 @@ def _owner_group_page_kb(groups, action: str, page: int, page_count: int):
     builder = InlineKeyboardBuilder()
     page_action = "activities" if action == "activity" else "links"
     for group in groups:
-        title = (group.title or str(group.id)).replace("\\n", " ")[:42]
+        title = (group.title or str(group.id)).replace("\n", " ")[:42]
         builder.button(text=f"👥 {title}", callback_data=f"owner:{action}:{group.id}")
     if page > 0:
         builder.button(text="⬅️ Previous", callback_data=f"owner:{page_action}:page:{page - 1}")
@@ -166,7 +166,7 @@ async def _show_owner_group_registry_page(callback: CallbackQuery, db_session: A
     label = "Group Activities" if action == "activity" else "Group Links"
     if not groups:
         await callback.message.edit_text(
-            f"📭 <b>{label}</b>\\n\\nNo live groups are currently available.",
+            f"📭 <b>{label}</b>\n\nNo live groups are currently available.",
             parse_mode="HTML",
             reply_markup=back_button_kb(None, "owner:menu"),
         )
@@ -176,8 +176,8 @@ async def _show_owner_group_registry_page(callback: CallbackQuery, db_session: A
     visible = groups[page * _GROUP_REGISTRY_PAGE_SIZE:(page + 1) * _GROUP_REGISTRY_PAGE_SIZE]
     page_action = "activities" if action == "activity" else "links"
     await callback.message.edit_text(
-        f"📈 <b>{label}</b>\\n\\nLive groups: <b>{len(groups)}</b>\\n"
-        f"Page: <b>{page + 1}/{page_count}</b>\\n\\nSelect a group below.",
+        f"📈 <b>{label}</b>\n\nLive groups: <b>{len(groups)}</b>\\n"
+        f"Page: <b>{page + 1}/{page_count}</b>\n\nSelect a group below.",
         parse_mode="HTML",
         reply_markup=_owner_group_page_kb(visible, action, page, page_count),
     )
@@ -1686,8 +1686,8 @@ async def owner_activities_groups(callback: CallbackQuery, _: callable, db_sessi
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
+    await callback.answer("Checking live groups…")
     await _show_owner_group_registry_page(callback, db_session, "activity")
-    await callback.answer()
 
 
 
@@ -1701,8 +1701,8 @@ async def owner_activities_groups_page(callback: CallbackQuery, db_session: Asyn
     except (TypeError, ValueError):
         await callback.answer("Invalid page.", show_alert=True)
         return
+    await callback.answer("Checking live groups…")
     await _show_owner_group_registry_page(callback, db_session, "activity", page)
-    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("owner:links:page:"))
@@ -1715,8 +1715,8 @@ async def owner_links_groups_page(callback: CallbackQuery, db_session: AsyncSess
     except (TypeError, ValueError):
         await callback.answer("Invalid page.", show_alert=True)
         return
+    await callback.answer("Checking live groups…")
     await _show_owner_group_registry_page(callback, db_session, "link", page)
-    await callback.answer()
 
 @router.callback_query(F.data.startswith("owner:activity:"))
 async def owner_activity(callback: CallbackQuery, _: callable, db_session: AsyncSession, **kwargs):
@@ -1763,8 +1763,8 @@ async def owner_links_groups(callback: CallbackQuery, _: callable, db_session: A
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
+    await callback.answer("Checking live groups…")
     await _show_owner_group_registry_page(callback, db_session, "link")
-    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("owner:link:"))
