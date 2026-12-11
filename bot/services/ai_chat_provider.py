@@ -107,6 +107,7 @@ async def _cloudflare_chat(messages, *, system="", temperature=0.7, max_tokens=5
         "model": model,
         "messages": chat_messages,
         "temperature": temperature,
+        "frequency_penalty": 0.15,
         "max_tokens": max_tokens,
         "stream": False,
         # GLM-4.7-Flash enables thinking by default. Disable it for chat
@@ -246,7 +247,7 @@ async def _gemini_chat(messages, *, system="", temperature=0.7, max_tokens=500, 
 
     model = (getattr(settings, "GEMINI_MODEL", "") or os.getenv("GEMINI_MODEL", "") or "gemini-3.8-flash").strip()
     model = model.removeprefix("models/")
-    payload = {"contents": contents, "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens}}
+    payload = {"contents": contents, "generationConfig": {"temperature": temperature, "frequencyPenalty": 0.15, "maxOutputTokens": max_tokens}}
     if system.strip():
         payload["systemInstruction"] = {"parts": [{"text": system.strip()}]}
     if json_mode:
@@ -346,6 +347,7 @@ async def _groq_chat(
         "model": model,
         "messages": chat_messages,
         "temperature": temperature,
+        "frequency_penalty": 0.15,
         "max_completion_tokens": max_tokens,
         "reasoning_effort": "low",
     }
@@ -480,6 +482,7 @@ async def _openai_chat(
         "model": (getattr(settings, "OPENAI_MODEL", "") or os.getenv("OPENAI_MODEL", "") or "gpt-4.1-mini").strip(),
         "messages": chat_messages,
         "temperature": temperature,
+        "frequency_penalty": 0.15,
         "max_tokens": max_tokens,
     }
     if json_mode:
@@ -603,7 +606,7 @@ async def _openrouter_chat(messages, *, system="", temperature=0.7, max_tokens=5
         or os.getenv("OPENROUTER_MODEL", "")
         or "openrouter/auto"
     ).strip()
-    payload = {"model": model, "messages": chat_messages, "temperature": temperature, "max_tokens": max_tokens}
+    payload = {"model": model, "messages": chat_messages, "temperature": temperature, "frequency_penalty": 0.15, "max_tokens": max_tokens}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
@@ -657,7 +660,7 @@ async def _openai_compatible_chat(
             chat_messages.append({"role": role, "content": value})
     if not chat_messages:
         raise ValueError("empty_prompt")
-    payload = {"model": model, "messages": chat_messages, "temperature": temperature, "max_tokens": max_tokens}
+    payload = {"model": model, "messages": chat_messages, "temperature": temperature, "frequency_penalty": 0.15, "max_tokens": max_tokens}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     headers = {"Authorization": "Bearer " + api_key, "Content-Type": "application/json"}
