@@ -696,7 +696,7 @@ async def _openrouter_chat(messages, *, system="", temperature=0.7, max_tokens=5
         or os.getenv("OPENROUTER_MODEL", "")
         or "openrouter/auto"
     ).strip()
-    payload = {"model": model, "messages": chat_messages, "temperature": temperature, "frequency_penalty": 0.15, "max_tokens": max_tokens}
+    payload = {"model": model, "messages": chat_messages, "temperature": temperature, "frequency_penalty": 0.15, "max_tokens": max_tokens, "reasoning": {"effort": "low"}}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}

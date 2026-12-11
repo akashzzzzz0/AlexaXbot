@@ -1342,6 +1342,12 @@ async def _typing_indicator_loop(message: Message) -> None:
                 logger.info("Alexa typing indicator unavailable because Telegram blocks chat writes",
                             extra={"chat_id": message.chat.id, "error": detail})
                 return
+            if "connector is closed" in detail.casefold():
+                logger.info(
+                    "Alexa typing indicator stopped because the Telegram HTTP connector is closed",
+                    extra={"chat_id": message.chat.id},
+                )
+                return
             if first_error:
                 logger.warning(
                     "Alexa typing action failed for chat_id=%s: %s: %s",
@@ -1459,6 +1465,14 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
             typing_allowed = False
             logger.info("Alexa typing indicator unavailable because Telegram blocks chat writes",
                         extra={"chat_id": message.chat.id, "error": detail})
+        elif "connector is closed" in detail.casefold():
+            # A closed aiohttp connector cannot recover by retrying chat actions.
+            # Keep the actual AI reply path running without a typing task.
+            typing_allowed = False
+            logger.info(
+                "Alexa typing indicator skipped because the Telegram HTTP connector is closed",
+                extra={"chat_id": message.chat.id},
+            )
         else:
             logger.warning("Alexa initial typing action failed for chat_id=%s: %s: %s",
                            message.chat.id, type(exc).__name__, detail)
