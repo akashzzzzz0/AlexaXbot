@@ -99,7 +99,7 @@ class CloudflareThirdAccountConfigurationTests(unittest.TestCase):
 class CloudflareThirdAccountRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         ai._provider_chain_logged = False
-        ai._cloudflare_rotation_index = 0
+        ai._provider_rotation_index = 0
 
     async def test_third_cloudflare_account_is_attempted_after_first_two_fail(self):
         calls = []

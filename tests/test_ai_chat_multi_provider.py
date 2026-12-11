@@ -10,6 +10,7 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         ai._provider_events.clear()
         ai._provider_chain_logged = False
+        ai._provider_rotation_index = 0
 
     def _configure_ten(self, mocks):
         credentials = {
@@ -84,10 +85,11 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
                 mocks[name].reset_mock()
             mocks["cloudflare"].side_effect = None
             mocks["cloudflare"].return_value = "Primary recovered"
+            mocks["zai"].side_effect = RuntimeError("reserve unavailable after recovery")
             third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
             self.assertEqual(third, "Primary recovered")
             mocks["cloudflare"].assert_awaited_once()
-            mocks["zai"].assert_not_awaited()
+            mocks["zai"].assert_awaited_once()
         finally:
             for item in reversed(patches):
                 item.stop()
@@ -149,11 +151,13 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         ):
             first = await ai.ai_chat_completion([{"role": "user", "content": "first"}])
             second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
+            third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
 
         self.assertEqual(first, "Gemini fallback")
-        self.assertEqual(second, "Cloudflare recovered")
+        self.assertEqual(second, "Gemini fallback")
+        self.assertEqual(third, "Cloudflare recovered")
         self.assertEqual(cloudflare.await_count, 2)
-        gemini.assert_awaited_once()
+        self.assertEqual(gemini.await_count, 2)
 
     async def test_rate_limit_diagnostics_include_retry_after_without_waiting(self):
         request = httpx.Request("POST", "https://provider.example/chat")
@@ -249,7 +253,7 @@ class CloudflareMultiAccountTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         ai._provider_chain_logged = False
         # Keep account-order assertions deterministic across test cases.
-        ai._cloudflare_rotation_index = 0
+        ai._provider_rotation_index = 0
 
     async def test_second_cloudflare_account_is_used_after_first_fails(self):
         calls = []
