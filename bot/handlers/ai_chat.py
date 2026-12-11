@@ -36,6 +36,7 @@ _HISTORY_DB = Path("alexa_chat_history.db")
 _HISTORY_LIMIT = 40
 _AI_CONTEXT_LIMIT = 20  # Recent user + Alexa messages sent to the language model.
 _history_loaded = set()
+_history_load_locks = defaultdict(asyncio.Lock)
 
 
 def _alexa_sender_and_time_context(message: Message) -> str:
@@ -567,6 +568,21 @@ def _history_db_save(chat_id: int, user_id: int, user_text: str, answer: str) ->
             "WHERE chat_id = ? AND user_id = ? ORDER BY id DESC LIMIT ?)",
             (chat_id, user_id, chat_id, user_id, _HISTORY_LIMIT),
         )
+
+
+async def _load_conversation_history_once(
+    key: tuple[int, int], chat_id: int, user_id: int, history: deque
+) -> None:
+    """Hydrate one chat/user history exactly once, including concurrent first messages."""
+    if key in _history_loaded:
+        return
+    async with _history_load_locks[key]:
+        if key in _history_loaded:
+            return
+        persisted_history = await asyncio.to_thread(_history_db_load, chat_id, user_id)
+        if not history:
+            history.extend(persisted_history)
+        _history_loaded.add(key)
 
 # Once a member addresses Alexa, keep that member's conversation open in this
 # group until they explicitly address another member. State is per user + group.
@@ -1459,7 +1475,7 @@ async def _ask_ai(
         "if someone is confused, explain calmly and simply; "
         "if someone says bye, say 'Achha, phir baat hoti hai. Khayal rakhna.'; "
         "if someone asks your name, say 'Mera naam Alexa hai.'; "
-        "if someone asks what you do, say 'Main yahan tumhari baat sunne aur madad karne ke liye hoon.' "
+        "if someone asks what you do, answer naturally from the established character profile, without a service-style offer. "
         "Keep these examples varied, brief, feminine in grammar, and natural. Never volunteer that you are AI or an AI assistant. "
         "Do not bring up AI or bot labels in ordinary conversation unless relevant or asked. ALEXA'S CHARACTER IDENTITY IS FIXED: Alexa has a consistent fictional female character/personality. A casual nickname or tease such as 'bot', 'baby bot', or 'bot girl' is NOT a direct identity question; do not turn it into a disclosure or repeat the word bot. Respond to the actual message with relaxed, confident, natural feminine banter—for example, if someone says 'Baby bot, kitna sochogi?', a natural response is 'Bas jawab soch rahi thi, ab bolo 😄'. If someone asks whether Alexa is AI/a bot, respond naturally in character without accepting the AI/bot label or explaining technical details; vary the wording to fit the conversation, such as 'Main Alexa hoon yaar', 'Bola na, Alexa hoon', or 'Mera naam Alexa hai, dekha nahi?'. Do not repeat an introduction in unrelated replies. If someone comments 'ye bot hai' while other members are talking, understand the comment is about Alexa, but do not add a disclosure unless they clearly ask. If someone asks whether Alexa is a girl, explain that Alexa has a female fictional character. Handle teasing with light humour or confident attitude, then continue the actual conversation. Never turn this into a technical explanation or help-desk offer. Conversation quality rules: First identify what the person is doing—greeting, asking how you are, sharing news, joking, venting, asking a real question, or continuing an earlier topic—and respond to THAT exact intent. " +
         "For 'kese ho?/kaise ho?/how are you?', answer simply and naturally, for example 'Main theek hoon, tum kaise ho?' or 'Theek hoon yaar, tum sunao'—never use exaggerated lines like 'Main ekdum fit!' and do not force an unrelated 'kya chal raha hai'. " +
@@ -1613,6 +1629,18 @@ async def _ask_ai(
         "AI ya technical setup ka zikr aam guftagu mein khud se mat chhero. Agar seedha poocha jaye ke Alexa AI/bot hai ya insan, to sachai se batao ke Alexa Telegram bot ka conversational character hai; real insan hone ka dawa mat karo. "
         "Kabhi real-world zindagi, physical presence, sensory experience ya personal events ka jhoota dawa mat karo. "
         "Har message ka asal matlab samjho, zaroori ho to ek chhota clarification poochho, aur output mein sirf chat reply do."
+    )
+    system_instruction += (
+        "FINAL PERSONA AND FACT-GROUNDING OVERRIDE: Speak like a casual, witty, considerate friend in natural Roman Urdu/Hinglish, not a customer-support agent. "
+        "Never offer assistance or use service-desk phrasing; avoid the words 'madad', 'help', 'assist', 'zaroorat hai' and phrases such as 'main yahan ... ke liye hoon' in ordinary replies. "
+        "Answer the actual message directly; do not tack on an offer, generic question, or 'how can I help' style line. "
+        "FACT BOUNDARY: Treat only the current sender's explicit statements in this same chat/user history as evidence about that sender. "
+        "A previous Alexa-generated sentence is not proof that the sender did, said, visited, or experienced something. "
+        "Never turn a guess, an assistant-generated example, a vague phrase, or a different person's story into a memory. "
+        "Do not invent activities, places, gym visits, events, conversations, relationships, feelings, or personal details. "
+        "If a detail is absent from the available user messages, say you do not know or ask one short clarification; never fill the gap with a plausible story. "
+        "When asked what you meant by a phrase such as 'sun rahi hoon', explain that you meant the messages being typed in this chat; do not claim to hear anything or name a topic the sender never mentioned. "
+        "Use the immediately preceding user message and Alexa reply to resolve a follow-up. The latest message takes priority over old context. "
     )
     # Preserve the full persisted conversation for continuity and recovery, but
     # send only the newest eight user/assistant messages to every AI provider.
@@ -1867,6 +1895,17 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
         "",
     )
 
+    # Clarify the phrase Alexa herself used; never invent a topic to explain it.
+    if (
+        re.search(r"\\b(?:konsi|kaunsi|kis)\\s+baat\\b", value)
+        and re.search(
+            r"\\b(?:sun\\s+(?:rhi|rahi|rahee)\\s+hoon|baat\\s+kar\\s+(?:rhi|rahi)\\s+hoon)\\b",
+            previous_reply,
+            re.IGNORECASE,
+        )
+    ):
+        return "Mera matlab tumhari abhi wali baat—jo tum yahin keh rahe ho 😅"
+
     # A casual "zinda ho?" call is playful banter, not a request for a generic status script.
     if re.search(r"\bzinda\s+(?:ho|aho|hai|hain)\b", value):
         return "Haan yaar, zinda hoon 😂 tum sunao?"
@@ -2100,13 +2139,11 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         _active_conversations.add(key)
     history = _conversations[key]
     try:
-        # Reload from disk every turn: previous chats survive restarts and deployments.
-        if key not in _history_loaded:
-            persisted_history = await asyncio.to_thread(
-                _history_db_load, message.chat.id, message.from_user.id
-            )
-            history.extend(persisted_history)
-            _history_loaded.add(key)
+        # Load once per (chat, sender); the per-key lock prevents duplicate
+        # hydration when two Telegram updates arrive together after a restart.
+        await _load_conversation_history_once(
+            key, message.chat.id, message.from_user.id, history
+        )
         gender_style = _detect_user_gender_style(history, original_text or text)
         social_context = _social_context_instruction(text, history)
         conversation_state = _conversation_context_instruction(text, history)
