@@ -284,6 +284,71 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(bot.sent_messages), 1)
         self.assertEqual(bot.sent_messages[0][0], -100123)
 
+    async def test_join_scan_evidence_still_deletes_first_message_if_profile_lookup_temporarily_fails(self):
+        bot = FakeBot({})
+        bot.sent_messages = []
+        bot.send_message = AsyncMock()
+
+        class FakeMessage:
+            chat = SimpleNamespace(id=-100117)
+            message_id = 58
+            deleted = False
+
+            async def delete(self):
+                self.deleted = True
+
+        message = FakeMessage()
+        user = SimpleNamespace(id=117, full_name="First Message Member", first_name="First")
+        _welcome._channelguard_mark_join_flag(
+            bot, -100117, 117, [("bio", "https://example.com")]
+        )
+
+        with patch.object(
+            _welcome, "_channelguard_profile_links",
+            new=AsyncMock(return_value=([], False)),
+        ), patch.object(
+            _welcome, "_channelguard_warn_and_mute",
+            new=AsyncMock(return_value=("warned", 1, 79)),
+        ), patch.object(
+            _welcome, "_channelguard_notice",
+            return_value=("Warning issued", None),
+        ):
+            flagged = await _welcome._channelguard_enforce_message(
+                bot, object(), message, -100117, user, "First Message Member"
+            )
+
+        self.assertTrue(flagged)
+        self.assertTrue(message.deleted)
+
+    async def test_first_two_warnings_use_the_selected_mute_duration(self):
+        for configured, expected in ((3600, 3600), (86400, 86400), (-1, None), (0, 86400)):
+            with self.subTest(configured=configured):
+                member = SimpleNamespace(is_whitelisted=False, warn_count=0)
+                config = SimpleNamespace(action="warn_ban", mute_duration=configured)
+                session = SimpleNamespace(
+                    get=AsyncMock(return_value=SimpleNamespace()),
+                    scalar=AsyncMock(side_effect=[member, config]),
+                    add=lambda _item: None,
+                    flush=AsyncMock(),
+                    commit=AsyncMock(),
+                )
+                bot = SimpleNamespace(id=999, _redis_client=None)
+                user = SimpleNamespace(id=118, first_name="Test", last_name=None, username=None)
+                mute = AsyncMock(return_value=True)
+
+                with patch(
+                    "bot.services.channelguard.next_channelguard_warning_count",
+                    new=AsyncMock(return_value=1),
+                ), patch.object(_welcome, "mute_user", new=mute), patch.object(
+                    _welcome, "log_action", new=AsyncMock()
+                ):
+                    state, count, _warning_id = await _welcome._channelguard_warn_and_mute(
+                        bot, session, -100118, user, "Test"
+                    )
+
+                self.assertEqual((state, count), ("warned", 1))
+                self.assertEqual(mute.await_args.args[5], expected)
+
     async def test_join_scan_only_prefetches_and_defers_warning_until_first_message(self):
         bot = FakeBot({
             116: SimpleNamespace(bio="https://example.com", personal_chat=None),
