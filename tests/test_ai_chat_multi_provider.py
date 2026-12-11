@@ -89,7 +89,8 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
             third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
             self.assertEqual(third, "Primary recovered")
             mocks["cloudflare"].assert_awaited_once()
-            mocks["zai"].assert_awaited_once()
+            # A recovered primary must short-circuit the reserve chain.
+            mocks["zai"].assert_not_awaited()
         finally:
             for item in reversed(patches):
                 item.stop()
@@ -151,13 +152,13 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         ):
             first = await ai.ai_chat_completion([{"role": "user", "content": "first"}])
             second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
-            third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
 
         self.assertEqual(first, "Gemini fallback")
-        self.assertEqual(second, "Gemini fallback")
-        self.assertEqual(third, "Cloudflare recovered")
+        # A 429 must not cool down the provider: it is retried on the next
+        # message, and a recovered primary provider wins before Gemini.
+        self.assertEqual(second, "Cloudflare recovered")
         self.assertEqual(cloudflare.await_count, 2)
-        self.assertEqual(gemini.await_count, 2)
+        self.assertEqual(gemini.await_count, 1)
 
     async def test_rate_limit_diagnostics_include_retry_after_without_waiting(self):
         request = httpx.Request("POST", "https://provider.example/chat")
