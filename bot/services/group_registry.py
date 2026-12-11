@@ -31,3 +31,13 @@ async def get_live_groups(session: AsyncSession, bot=None) -> list[Group]:
         .order_by(Group.title.asc(), Group.id.asc())
     )
     return list(result.all())
+
+
+def paginate_groups(groups, page: int = 0, page_size: int = 8):
+    """Return one stable page plus its normalized index and total page count."""
+    if page_size < 1:
+        raise ValueError("page_size must be at least 1")
+    page_count = max(1, (len(groups) + page_size - 1) // page_size)
+    page = max(0, min(int(page), page_count - 1))
+    start = page * page_size
+    return groups[start:start + page_size], page, page_count
