@@ -604,19 +604,17 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertFalse(ai_chat._is_ignored_low_signal_message(text))
 
-    def test_provider_opening_religious_greeting_is_neutralized_not_suppressed(self):
-        message = _group_message("Alexa hello")
-        message.reply = AsyncMock()
-        message.bot.send_chat_action = AsyncMock()
-        key = (message.chat.id, message.from_user.id)
-        ai_chat._history_loaded.add(key)
-        with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock(return_value="Assalam o alaikum! Kya haal hain?")):
-            asyncio.run(ai_chat._process_alexa_ai_chat(message))
-        message.reply.assert_awaited_once()
-        self.assertIn("Hello!", message.reply.await_args.args[0])
-        self.assertNotIn("Assalam", message.reply.await_args.args[0])
-        ai_chat._history_loaded.discard(key)
-
+    def test_provider_religious_greeting_is_not_rewritten_by_hardcoded_fallback(self):
+        async def scenario():
+            reply = "Assalam o alaikum! Kya haal hain?"
+            with patch("bot.handlers.ai_chat.ai_chat_completion", new_callable=AsyncMock, return_value=reply) as completion:
+                answer = await ai_chat._ask_ai("Assalam o alaikum", deque())
+            self.assertEqual(answer, reply)
+            self.assertIn(
+                "when a user opens with a religious greeting, respond with a neutral hello",
+                completion.await_args.kwargs["system"],
+            )
+        asyncio.run(scenario())
 
     def test_oy_oye_are_group_greeting_triggers(self):
         for index, text in enumerate(("oy", "oyyy", "oye", "oyeee")):
