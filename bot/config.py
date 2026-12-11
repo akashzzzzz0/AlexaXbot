@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     # Optional third independent Cloudflare account; must have its own account ID.
     CLOUDFLARE_ACCOUNT_ID_3: str = ""
     CLOUDFLARE_API_TOKEN_3: str = ""
+    # Optional fourth independent Cloudflare account; must have its own account ID.
+    CLOUDFLARE_ACCOUNT_ID_4: str = ""
+    CLOUDFLARE_API_TOKEN_4: str = ""
     CLOUDFLARE_AI_MODEL: str = "@cf/google/gemma-4-26b-a4b-it"
 
     # Groq is the third chat provider; keep its key in host environment settings.
