@@ -20,9 +20,8 @@ def test_restricted_status_uses_is_member_flag():
     assert not membership_is_live(SimpleNamespace(status="restricted", is_member=False))
 
 
-
 def test_group_list_returns_all_active_database_records_without_telegram_checks():
-    groups = [SimpleNamespace(id=-1000000000000 - index, title=f"Group {index}", is_active=True) for index in range(130)]
+    groups = [SimpleNamespace(id=-1000000000000 - index, title=f"Group {index}", is_active=True) for index in range(180)]
 
     class ScalarResult:
         def all(self):
@@ -38,5 +37,5 @@ def test_group_list_returns_all_active_database_records_without_telegram_checks(
 
     result = asyncio.run(get_live_groups(Session(), Bot()))
 
-    assert len(result) == 130
+    assert len(result) == 180
     assert result == groups
