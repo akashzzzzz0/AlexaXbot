@@ -1125,7 +1125,7 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
             self.assertIn("A previous Alexa-generated sentence is not proof", system)
             self.assertIn("Never turn a guess", system)
             self.assertNotIn("Main yahan tumhari baat sunne aur madad karne ke liye hoon.", system)
-            self.assertEqual(completion.await_args.kwargs["temperature"], 0.58)
+            self.assertEqual(completion.await_args.kwargs["temperature"], 0.68)
         asyncio.run(scenario())
 
     def test_which_talk_followup_explains_previous_phrase_without_inventing_topic(self):
