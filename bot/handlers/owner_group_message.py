@@ -10,6 +10,7 @@ from html import escape
 
 from bot.config import settings
 from bot.database.models import Group
+from bot.services.group_registry import get_live_groups
 
 router = Router()
 
@@ -44,9 +45,7 @@ def _selection_keyboard(groups, selected_ids: set[int], page: int, page_count: i
 
 
 async def _show_selection(callback: CallbackQuery, session: AsyncSession, state: FSMContext, page: int = 0):
-    groups = (await session.scalars(
-        select(Group).where(Group.is_active.is_(True)).order_by(Group.title.asc())
-    )).all()
+    groups = await get_live_groups(session, callback.bot)
     data = await state.get_data()
     selected_ids = set(data.get("selected_group_ids", []))
     if not groups:
@@ -196,9 +195,8 @@ async def selected_group_message_send(callback: CallbackQuery, db_session: Async
         await state.clear()
         await callback.answer("Message draft expired. Start again.", show_alert=True)
         return
-    groups = (await db_session.scalars(
-        select(Group).where(Group.id.in_(selected_ids), Group.is_active.is_(True))
-    )).all()
+    live_groups = await get_live_groups(db_session, callback.bot)
+    groups = [group for group in live_groups if group.id in selected_ids]
     await callback.answer("Sending message…")
     sent, failed = [], []
     for group in groups:

@@ -17,6 +17,7 @@ from bot.keyboards.main_menu import back_button_kb
 from bot.config import settings
 from bot.services.ai_chat_switch import set_chat_enabled
 from bot.services.economy_service import add_coins
+from bot.services.group_registry import get_live_groups
 from bot.utils.helpers import format_number, format_money, parse_money
 import structlog
 from html import escape
@@ -138,6 +139,48 @@ async def _active_groups(session: AsyncSession):
         select(Group).where(Group.is_active.is_(True)).order_by(Group.title.asc())
     )
     return result.scalars().all()
+
+
+
+
+_GROUP_REGISTRY_PAGE_SIZE = 8
+
+
+def _owner_group_page_kb(groups, action: str, page: int, page_count: int):
+    builder = InlineKeyboardBuilder()
+    page_action = "activities" if action == "activity" else "links"
+    for group in groups:
+        title = (group.title or str(group.id)).replace("\\n", " ")[:42]
+        builder.button(text=f"👥 {title}", callback_data=f"owner:{action}:{group.id}")
+    if page > 0:
+        builder.button(text="⬅️ Previous", callback_data=f"owner:{page_action}:page:{page - 1}")
+    if page + 1 < page_count:
+        builder.button(text="Next ➡️", callback_data=f"owner:{page_action}:page:{page + 1}")
+    builder.button(text="◀️ Owner Panel", callback_data="owner:menu")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+async def _show_owner_group_registry_page(callback: CallbackQuery, db_session: AsyncSession, action: str, page: int = 0):
+    groups = await get_live_groups(db_session, callback.bot)
+    label = "Group Activities" if action == "activity" else "Group Links"
+    if not groups:
+        await callback.message.edit_text(
+            f"📭 <b>{label}</b>\\n\\nNo live groups are currently available.",
+            parse_mode="HTML",
+            reply_markup=back_button_kb(None, "owner:menu"),
+        )
+        return
+    page_count = max(1, (len(groups) + _GROUP_REGISTRY_PAGE_SIZE - 1) // _GROUP_REGISTRY_PAGE_SIZE)
+    page = max(0, min(page, page_count - 1))
+    visible = groups[page * _GROUP_REGISTRY_PAGE_SIZE:(page + 1) * _GROUP_REGISTRY_PAGE_SIZE]
+    page_action = "activities" if action == "activity" else "links"
+    await callback.message.edit_text(
+        f"📈 <b>{label}</b>\\n\\nLive groups: <b>{len(groups)}</b>\\n"
+        f"Page: <b>{page + 1}/{page_count}</b>\\n\\nSelect a group below.",
+        parse_mode="HTML",
+        reply_markup=_owner_group_page_kb(visible, action, page, page_count),
+    )
 
 
 def _group_list_kb(groups, action: str):
@@ -1643,14 +1686,37 @@ async def owner_activities_groups(callback: CallbackQuery, _: callable, db_sessi
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
-    groups = await _active_groups(db_session)
-    await callback.message.edit_text(
-        "📈 <b>Group Activities</b>\n\nSelect a group.",
-        parse_mode="HTML",
-        reply_markup=_group_list_kb(groups, "activity"),
-    )
+    await _show_owner_group_registry_page(callback, db_session, "activity")
     await callback.answer()
 
+
+
+@router.callback_query(F.data.startswith("owner:activities:page:"))
+async def owner_activities_groups_page(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    if not is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    try:
+        page = int(callback.data.rsplit(":", 1)[1])
+    except (TypeError, ValueError):
+        await callback.answer("Invalid page.", show_alert=True)
+        return
+    await _show_owner_group_registry_page(callback, db_session, "activity", page)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("owner:links:page:"))
+async def owner_links_groups_page(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    if not is_owner(callback.from_user.id) or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Not available.", show_alert=True)
+        return
+    try:
+        page = int(callback.data.rsplit(":", 1)[1])
+    except (TypeError, ValueError):
+        await callback.answer("Invalid page.", show_alert=True)
+        return
+    await _show_owner_group_registry_page(callback, db_session, "link", page)
+    await callback.answer()
 
 @router.callback_query(F.data.startswith("owner:activity:"))
 async def owner_activity(callback: CallbackQuery, _: callable, db_session: AsyncSession, **kwargs):
@@ -1697,12 +1763,7 @@ async def owner_links_groups(callback: CallbackQuery, _: callable, db_session: A
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
-    groups = await _active_groups(db_session)
-    await callback.message.edit_text(
-        "🔗 <b>Group Links</b>\n\nSelect a group.",
-        parse_mode="HTML",
-        reply_markup=_group_list_kb(groups, "link"),
-    )
+    await _show_owner_group_registry_page(callback, db_session, "link")
     await callback.answer()
 
 
@@ -1722,8 +1783,14 @@ async def owner_link(callback: CallbackQuery, _: callable, db_session: AsyncSess
         if not link and group.username:
             link = f"https://t.me/{group.username.lstrip('@')}"
         if not link:
-            invite = await bot.create_chat_invite_link(group_id, name="ALEXA Owner Link")
-            link = invite.invite_link
+            link = group.invite_link
+        if not link:
+            member = await bot.get_chat_member(group_id, bot.id)
+            if str(getattr(member.status, "value", member.status)) == "administrator" and getattr(member, "can_invite_users", False):
+                invite = await bot.create_chat_invite_link(group_id, name="ALEXA Owner Link")
+                link = invite.invite_link
+        if not link:
+            raise RuntimeError("No public or stored invite link and Alexa cannot create one")
         group.invite_link = link
         text = f"🔗 <b>{escape(group.title)}</b>\n\n{escape(link)}"
         await callback.message.edit_text(
