@@ -420,7 +420,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("calling for your attention", guidance)
         self.assertIn("do not continue the previous topic", guidance)
 
-    def test_standalone_baby_does_not_repeat_the_previous_boundary_reply(self):
+    def test_standalone_baby_uses_provider_instead_of_replaying_boundary_fallback(self):
         async def scenario():
             message = _group_message("Baby")
             message.chat.type = ChatType.PRIVATE
@@ -433,14 +433,13 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
                 ("user", "Mat pucho"),
                 ("model", "Achha, nahi poochti. Jab mann ho bata dena."),
             ])
-            with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock()) as provider, \
+            with patch.object(ai_chat, "_ask_ai_with_typing", AsyncMock(return_value="Haan bolo?")) as provider, \
                  patch.object(ai_chat, "_history_db_save"), \
                  patch.object(ai_chat, "_maybe_send_sticker", AsyncMock()):
                 await ai_chat._process_alexa_ai_chat(message)
-            provider.assert_not_awaited()
+            provider.assert_awaited_once()
             message.reply.assert_awaited_once()
-            self.assertIn("Haan bolo?", message.reply.await_args.args[0])
-            self.assertNotIn("nahi poochti", message.reply.await_args.args[0].casefold())
+            self.assertEqual(message.reply.await_args.args[0], "Haan bolo?")
             ai_chat._history_loaded.discard(key)
             ai_chat._conversations.pop(key, None)
         asyncio.run(scenario())
@@ -849,7 +848,7 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
             self.assertEqual(answer, "Acha, samajh gayi. Koi jaldi nahi.")
             system = completion.await_args.kwargs["system"]
             self.assertIn("Respect boundaries such as 'mat pucho'", system)
-            self.assertIn("friendly and non-romantic", system)
+            self.assertIn("without simulating romance", system)
             self.assertIn("Do not recycle openings", system)
         asyncio.run(scenario())
 
