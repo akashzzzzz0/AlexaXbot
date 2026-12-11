@@ -189,6 +189,8 @@ def _classify_conversation_emotion(text: str, history=None) -> str:
         return "calm_and_respectful"
     if re.search(r"\b(?:haha+|hehe+|lol|lmao|mazak|mazaak|joke|funny)\b|😂|🤣|😹", value):
         return "playful"
+    if _is_playful_banter_exchange(value, recent):
+        return "playful"
     if re.search(r"\b(?:thanks?|thank you|shukriya)\b", value):
         return "warm"
     if re.match(r"^(?:hi+|hello+|helo+|hey+|gm|gn|good morning|good afternoon|good evening|good night)\b", value):
