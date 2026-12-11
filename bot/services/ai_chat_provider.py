@@ -907,12 +907,6 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     reserve = []
     cloudflare_accounts = _cloudflare_accounts()
     cloudflare_missing = not cloudflare_accounts
-    ordered_cloudflare_accounts = list(enumerate(cloudflare_accounts, start=1))
-    for account_number, (account_id, api_token) in ordered_cloudflare_accounts:
-        provider_name = "cloudflare" if account_number == 1 else f"cloudflare_account_{account_number}"
-        account_timeout = 15.0
-        primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, _timeout=account_timeout, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, timeout_seconds=_timeout, **kwargs)))
-
     groq_keys = _groq_api_keys()
 
     # Rotate credentials only inside their own provider family. Rotating the
@@ -921,13 +915,24 @@ async def ai_chat_completion(messages, *, system="", temperature=0.7, max_tokens
     global _provider_rotation_index
     rotation_offset = _provider_rotation_index
     if cloudflare_accounts:
-        cloudflare_offset = rotation_offset % len(cloudflare_accounts)
-        cloudflare_accounts = cloudflare_accounts[cloudflare_offset:] + cloudflare_accounts[:cloudflare_offset]
+        ordered_cloudflare_accounts = list(enumerate(cloudflare_accounts, start=1))
+        cloudflare_offset = rotation_offset % len(ordered_cloudflare_accounts)
+        ordered_cloudflare_accounts = (
+            ordered_cloudflare_accounts[cloudflare_offset:]
+            + ordered_cloudflare_accounts[:cloudflare_offset]
+        )
+    else:
+        ordered_cloudflare_accounts = []
     if groq_keys:
         groq_offset = rotation_offset % len(groq_keys)
         groq_keys = groq_keys[groq_offset:] + groq_keys[:groq_offset]
     if cloudflare_accounts or groq_keys:
         _provider_rotation_index += 1
+
+    for account_number, (account_id, api_token) in ordered_cloudflare_accounts:
+        provider_name = "cloudflare" if account_number == 1 else f"cloudflare_account_{account_number}"
+        account_timeout = 15.0
+        primary.append((provider_name, lambda *args, _account=account_id, _token=api_token, _timeout=account_timeout, **kwargs: _cloudflare_chat(*args, account_id=_account, api_token=_token, timeout_seconds=_timeout, **kwargs)))
 
     for index, api_key in enumerate(groq_keys, start=1):
         primary.append((f"groq_key_{index}", lambda *args, _key=api_key, **kwargs: _groq_chat(*args, api_key=_key, **kwargs)))
