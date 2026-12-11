@@ -336,6 +336,47 @@ def _groq_api_key() -> str:
     return keys[0] if keys else ""
 
 
+# Keep Groq's retry payload comfortably below the observed 8,000 TPM ceiling.
+# This is applied only after Groq explicitly rejects a request with HTTP 413.
+_GROQ_RETRY_INPUT_BUDGET_BYTES = 18_000
+
+
+def _groq_compact_chat_messages(chat_messages, *, max_input_bytes=_GROQ_RETRY_INPUT_BUDGET_BYTES):
+    """Keep the system prompt and newest user turn; drop oldest context on retry."""
+    def size(items):
+        return sum(len(str(item.get("content", "")).encode("utf-8")) for item in items)
+
+    if size(chat_messages) <= max_input_bytes:
+        return list(chat_messages)
+
+    system_messages = [item for item in chat_messages if item.get("role") == "system"]
+    conversation = [item for item in chat_messages if item.get("role") != "system"]
+    if not conversation:
+        return list(chat_messages)
+
+    kept = []
+    remaining = max(0, max_input_bytes - size(system_messages))
+    newest = dict(conversation[-1])
+    newest_content = str(newest.get("content", ""))
+    newest_bytes = newest_content.encode("utf-8")
+    if len(newest_bytes) > remaining:
+        # Preserve the end of the newest turn, where the user's actual request
+        # appears after any contextual notes assembled by the chat handler.
+        newest_content = newest_bytes[-remaining:].decode("utf-8", errors="ignore") if remaining else ""
+        newest["content"] = newest_content
+    kept.append(newest)
+    remaining = max(0, remaining - len(newest_content.encode("utf-8")))
+
+    # Retain as much recent dialogue as fits, without changing the saved memory.
+    for item in reversed(conversation[:-1]):
+        item_size = len(str(item.get("content", "")).encode("utf-8"))
+        if item_size <= remaining:
+            kept.append(item)
+            remaining -= item_size
+
+    return system_messages + list(reversed(kept))
+
+
 async def _groq_chat(
     messages, *, system="", temperature=0.7, max_tokens=500, json_mode=False,
     api_key=None,
@@ -377,14 +418,28 @@ async def _groq_chat(
 
     timeout = httpx.Timeout(14.0, connect=5.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
         response = await client.post(
             "https://api.groq.com/openai/v1/chat/completions",
             json=payload,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
+            headers=headers,
         )
+        if response.status_code == 413:
+            # Groq can reject a request that exceeds the model's per-minute
+            # token ceiling. Retry once with a smaller Groq-only context window;
+            # persisted conversation memory and every other provider stay intact.
+            compacted_messages = _groq_compact_chat_messages(chat_messages)
+            if compacted_messages != chat_messages:
+                retry_payload = dict(payload)
+                retry_payload["messages"] = compacted_messages
+                response = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    json=retry_payload,
+                    headers=headers,
+                )
         if response.status_code >= 400:
             try:
                 detail = response.json().get("error", {}).get("message", response.text[:300])
