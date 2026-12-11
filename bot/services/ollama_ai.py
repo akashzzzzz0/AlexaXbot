@@ -66,7 +66,7 @@ async def ollama_chat(
         "model": model,
         "messages": chat_messages,
         "stream": False,
-        "options": {"temperature": temperature, "num_predict": max_tokens},
+        "options": {"temperature": temperature, "repeat_penalty": 1.08, "num_predict": max_tokens},
     }
     if json_mode:
         payload["format"] = "json"
