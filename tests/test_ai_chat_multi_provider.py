@@ -151,10 +151,10 @@ class MultiProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
         ):
             first = await ai.ai_chat_completion([{"role": "user", "content": "first"}])
             second = await ai.ai_chat_completion([{"role": "user", "content": "second"}])
+            third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
 
         self.assertEqual(first, "Gemini fallback")
         self.assertEqual(second, "Gemini fallback")
-        third = await ai.ai_chat_completion([{"role": "user", "content": "third"}])
         self.assertEqual(third, "Cloudflare recovered")
         self.assertEqual(cloudflare.await_count, 2)
         self.assertEqual(gemini.await_count, 2)
