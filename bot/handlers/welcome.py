@@ -114,6 +114,45 @@ async def _get_channelguard_personal_messages(bot, user_id: int):
 
 
 _channelguard_profile_cache = {}
+_channelguard_join_flags = {}
+
+
+def _channelguard_join_flag_key(bot, group_id: int, user_id: int):
+    return (getattr(bot, "id", None), int(group_id), int(user_id))
+
+
+def _channelguard_mark_join_flag(bot, group_id: int, user_id: int):
+    _channelguard_join_flags[_channelguard_join_flag_key(bot, group_id, user_id)] = asyncio.get_running_loop().time()
+
+
+def _channelguard_clear_join_flag(bot, group_id: int, user_id: int):
+    _channelguard_join_flags.pop(_channelguard_join_flag_key(bot, group_id, user_id), None)
+
+
+def _channelguard_is_join_flagged(bot, group_id: int, user_id: int) -> bool:
+    now = asyncio.get_running_loop().time()
+    for key, created_at in list(_channelguard_join_flags.items()):
+        if now - created_at > 86400:
+            _channelguard_join_flags.pop(key, None)
+    return _channelguard_join_flag_key(bot, group_id, user_id) in _channelguard_join_flags
+
+
+def _channelguard_should_enforce_message(*, sender_role_verified: bool, sender_is_admin: bool, join_flagged: bool) -> bool:
+    """Enforce known non-admin join flags even if the per-message role lookup flakes."""
+    if sender_role_verified:
+        return not sender_is_admin
+    return bool(join_flagged)
+
+
+def _channelguard_configured_mute_seconds(config) -> int | None:
+    """Resolve 1h/1d/-1 duration; legacy zero values use the new 1-day default."""
+    try:
+        duration = int(getattr(config, "mute_duration", 86400)) if config is not None else 86400
+    except (TypeError, ValueError):
+        duration = 86400
+    if duration == 0 or duration < -1:
+        duration = 86400
+    return None if duration == -1 else duration
 
 
 def _normalize_channelguard_profile_text(value: str) -> str:
@@ -263,9 +302,10 @@ async def _channelguard_profile_links(bot, user_id: int, *, force_refresh: bool 
 
 
 async def _channelguard_scan_join_profile(bot, group_id: int, user):
-    """Pre-scan a joining member; enforce on their first actual group message."""
+    """Pre-scan a joining member and retain a short-lived first-message enforcement flag."""
     evidence, profile_available = await _channelguard_profile_links(bot, user.id)
     if evidence:
+        _channelguard_mark_join_flag(bot, group_id, user.id)
         logger.info(
             "ChannelGuard flagged joining member; first group message will be deleted and warned",
             chat_id=group_id,
@@ -273,6 +313,7 @@ async def _channelguard_scan_join_profile(bot, group_id: int, user):
             evidence_types=sorted({kind for kind, _value in evidence}),
         )
         return True
+    _channelguard_clear_join_flag(bot, group_id, user.id)
     if not profile_available:
         logger.debug(
             "ChannelGuard profile fields unavailable on join",
@@ -320,6 +361,11 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
     if member.is_whitelisted:
         return None, 0, None
 
+    config = await db_session.scalar(
+        select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == group_id)
+    )
+    warning_mute_seconds = _channelguard_configured_mute_seconds(config)
+
     redis_client = redis_client or getattr(bot, "_redis_client", None)
     count = await next_channelguard_warning_count(redis_client, db_session, group_id, user_id)
     warning = Warning(
@@ -342,15 +388,12 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
 
     if count < 3:
         muted = await mute_user(
-            bot, db_session, group_id, user_id, None, None,
+            bot, db_session, group_id, user_id, None, warning_mute_seconds,
             "Bio+Channel Analyser warning",
         )
         await db_session.commit()
         return ("warned" if muted else "mute_failed"), count, warning.id
 
-    config = await db_session.scalar(
-        select(BioLinkProtectionConfig).where(BioLinkProtectionConfig.group_id == group_id)
-    )
     action = (config.action if config else "warn_mute") or "warn_mute"
     if action in {"warn_ban", "ban"}:
         banned = await ban_user(
@@ -410,6 +453,7 @@ async def _channelguard_enforce_message(bot, db_session: AsyncSession, message: 
     """Delete every flagged member message and count each one toward the 3-strike mute."""
     evidence, profile_available = await _channelguard_profile_links(bot, user.id)
     if not evidence:
+        _channelguard_clear_join_flag(bot, group_id, user.id)
         if not profile_available:
             logger.debug(
                 "ChannelGuard could not inspect member profile",
@@ -1537,7 +1581,19 @@ async def group_message_handler(message: Message, db_session: AsyncSession, db_u
     # receives its profile-link warning. Any message from a member whose bio or
     # connected personal channel is flagged, even when
     # their warning is throttled as a duplicate.
-    if message.from_user and not message.from_user.is_bot and sender_role_verified and not sender_is_admin:
+    join_flagged = bool(
+        message.from_user
+        and _channelguard_is_join_flagged(message.bot, db_group.id, message.from_user.id)
+    )
+    if (
+        message.from_user
+        and not message.from_user.is_bot
+        and _channelguard_should_enforce_message(
+            sender_role_verified=sender_role_verified,
+            sender_is_admin=sender_is_admin,
+            join_flagged=join_flagged,
+        )
+    ):
         bio_setting = await db_session.scalar(
             select(BioLinkProtectionSetting).where(
                 BioLinkProtectionSetting.group_id == db_group.id
