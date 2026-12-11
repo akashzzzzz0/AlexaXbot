@@ -197,6 +197,8 @@ def _gemini_api_keys() -> list[str]:
         os.getenv("GEMINI_API_KEYS", ""),
         getattr(settings, "GEMINI_API_KEY", ""),
         os.getenv("GEMINI_API_KEY", ""),
+        getattr(settings, "GEMINI_API_KEY_2", ""),
+        os.getenv("GEMINI_API_KEY_2", ""),
         get_gemini_api_key(),
     ]
     keys = []
