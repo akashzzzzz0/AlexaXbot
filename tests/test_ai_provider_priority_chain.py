@@ -9,6 +9,7 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
         ai._provider_chain_logged = False
         ai._provider_events.clear()
         ai._cloudflare_rotation_index = 0
+        ai._groq_rotation_index = 0
 
     async def test_all_cloudflare_accounts_then_groq_then_gemini(self):
         calls = []
@@ -32,7 +33,7 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
                 ("cf-3", "cf-token-3"),
                 ("cf-4", "cf-token-4"),
             ]),
-            patch.object(ai, "_groq_api_keys", return_value=["groq-1", "groq-2", "groq-3"]),
+            patch.object(ai, "_groq_api_keys", return_value=["groq-1", "groq-2", "groq-3", "groq-4"]),
             patch.object(ai, "_gemini_api_keys", return_value=["gemini-1", "gemini-2"]),
             patch.object(ai, "_cloudflare_chat", side_effect=cloudflare),
             patch.object(ai, "_groq_chat", side_effect=groq),
@@ -55,6 +56,7 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
             "groq:groq-1",
             "groq:groq-2",
             "groq:groq-3",
+            "groq:groq-4",
             "gemini",
         ])
 
@@ -75,6 +77,45 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
                 ("cf-3", "token-3"),
                 ("cf-4", "token-4"),
             ])
+
+
+    def test_fourth_groq_api_key_is_loaded(self):
+        with (
+            patch.object(ai.settings, "GROQ_API_KEY", "groq-key-one", create=True),
+            patch.object(ai.settings, "GROQ_API_KEY_1", "", create=True),
+            patch.object(ai.settings, "GROQ_API_KEY_2", "groq-key-two", create=True),
+            patch.object(ai.settings, "GROQ_API_KEY_3", "groq-key-three", create=True),
+            patch.object(ai.settings, "GROQ_API_KEY_4", "groq-key-four", create=True),
+        ):
+            self.assertEqual(
+                ai._groq_api_keys(),
+                ["groq-key-one", "groq-key-two", "groq-key-three", "groq-key-four"],
+            )
+
+    async def test_successful_requests_rotate_starting_groq_key(self):
+        calls = []
+
+        async def groq(*args, api_key=None, **kwargs):
+            calls.append(api_key)
+            return "Groq reply"
+
+        with (
+            patch.object(ai, "_cloudflare_accounts", return_value=[]),
+            patch.object(ai, "_groq_api_keys", return_value=["groq-1", "groq-2", "groq-3", "groq-4"]),
+            patch.object(ai, "_groq_chat", side_effect=groq),
+            patch.object(ai, "_gemini_api_keys", return_value=[]),
+            patch.object(ai, "_gemini_api_key", return_value=""),
+            patch.object(ai, "_openai_api_key", return_value=""),
+            patch.object(ai, "get_ollama_api_key", return_value=""),
+            patch.object(ai, "_env", return_value=""),
+            patch.object(ai, "_openrouter_api_key", return_value=""),
+        ):
+            first = await ai.ai_chat_completion([{"role": "user", "content": "hello"}])
+            second = await ai.ai_chat_completion([{"role": "user", "content": "hello again"}])
+
+        self.assertEqual(first, "Groq reply")
+        self.assertEqual(second, "Groq reply")
+        self.assertEqual(calls, ["groq-1", "groq-2"])
 
 
 if __name__ == "__main__":
