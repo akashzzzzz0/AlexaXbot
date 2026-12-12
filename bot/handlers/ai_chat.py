@@ -132,7 +132,14 @@ def _classify_social_intent(text: str, history=None) -> str:
         value,
     ):
         return "response_feedback"
-    if re.search(r"\b(?:i mean|mera matlab|matlab ye|correction|galat|nahi,? mera)\b", value):
+    if re.search(
+        r"\b(?:i mean|i meant|i said|i was saying|mera matlab|matlab ye|mera kehna|"
+        r"mera point|correction|galat|nahi,? mera)\b|"
+        r"\bmaine\b.{0,50}\b(?:kaha|bola|likha)\s+tha\b|"
+        r"\bnahi\b.{0,45}\b(?:kaha|bola|likha)\s+tha\b|"
+        r"\bnot what i said\b",
+        value,
+    ):
         return "correction"
     if _is_playful_banter_exchange(value, recent):
         return "playful_banter"
