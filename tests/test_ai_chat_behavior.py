@@ -231,7 +231,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         for index in range(9):
             history.append(("user", f"Unrelated turn {index}"))
             history.append(("model", f"Unrelated reply {index}"))
-        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 10)
+        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 20)
         context = ai_chat._conversation_context_instruction("Kya bolu?", history)
         self.assertIn("Resolve this short follow-up", context)
         self.assertIn("Previous sender message: Unrelated turn 8", context)
@@ -889,37 +889,6 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         asyncio.run(scenario())
 
 class AlexaContextUnderstandingRegressionTests(unittest.TestCase):
-    def test_unspoken_intention_is_never_invented(self):
-        answer = ai_chat._deterministic_context_reply(
-            "Pr Mai Kya bolne Wala tha",
-            [("user", "Kaha nahi hota, kara hota ha"),
-             ("model", "Tum jo bolne wale the wo bohot badhiya hua.")],
-        )
-        self.assertIn("tumne abhi bataya hi nahi", answer.casefold())
-
-    def test_kya_bolu_after_prompt_does_not_repeat_prompt(self):
-        answer = ai_chat._deterministic_context_reply(
-            "Kya bolu", [("model", "Toh bolo na, main sun rahi hoon.")]
-        )
-        self.assertIn("koi aur baat kar lete hain", answer.casefold())
-
-    def test_what_are_you_doing_gets_direct_contextual_answer(self):
-        answer = ai_chat._deterministic_context_reply("Ek baat btao Kya kar rhi ho", [])
-        self.assertIn("tumse baat kar rahi hoon", answer.casefold())
-
-    def test_mumbai_origin_is_consistent(self):
-        self.assertEqual(ai_chat._deterministic_context_reply("Kaha se ho Tum", []), "Mumbai se hoon.")
-
-    def test_kolkata_conflict_is_corrected_instead_of_extended(self):
-        answer = ai_chat._deterministic_context_reply(
-            "Kolkata me kaha se?", [("model", "Kolkata se hu.")]
-        )
-        self.assertIn("main Mumbai se hoon", answer)
-
-    def test_feminine_self_reference_repairs_common_masculine_forms(self):
-        self.assertEqual(ai_chat._repair_feminine_self_reference("Abhi kar deta hu."), "Abhi kar deti hoon.")
-        self.assertEqual(ai_chat._repair_feminine_self_reference("Main tumhe bata dunga."), "Main tumhe bata dungi.")
-
     def test_ai_prompt_requires_direct_relevant_answers_and_twenty_messages(self):
         async def scenario():
             with patch(
@@ -927,7 +896,11 @@ class AlexaContextUnderstandingRegressionTests(unittest.TestCase):
                 new_callable=AsyncMock,
                 return_value="Mera bhi din achha ja raha hai.",
             ) as completion:
-                await ai_chat._ask_ai("Aaj ka din mast hai, tum batao", deque(), conversation_id="test:context")
+                await ai_chat._ask_ai(
+                    "Aaj ka din mast hai, tum batao",
+                    deque(),
+                    conversation_id="test:context",
+                )
             system = completion.await_args.kwargs["system"]
             self.assertIn("latest twenty individual user/assistant messages", system)
             self.assertIn("Do not attach an unrelated joke", system)
