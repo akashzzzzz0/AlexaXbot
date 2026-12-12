@@ -1259,6 +1259,31 @@ async def is_alexa_trigger(message: Message) -> bool:
     return _should_smart_reply(message, text, history=history)
 
 
+
+def _has_obvious_repetition_loop(answer: str) -> bool:
+    """Reject unmistakable token/phrase loops instead of sending them to Telegram."""
+    words = re.findall(r"[\\w']+", (answer or "").casefold())
+    if len(words) < 5:
+        return False
+    stop_words = {
+        "a", "an", "the", "is", "am", "are", "was", "were", "to", "of",
+        "in", "on", "and", "or", "but", "hai", "ho", "hain", "ha", "hun",
+        "hoon", "ki", "ka", "ke", "ko", "me", "mein", "main", "tum",
+        "you", "i", "it", "yes", "no", "haan", "nahi", "nahin", "ji",
+    }
+    for word in set(words):
+        if word not in stop_words and words.count(word) >= 3:
+            positions = [i for i, item in enumerate(words) if item == word]
+            if positions[-1] - positions[0] <= 8:
+                return True
+    for width in range(2, 6):
+        for start in range(0, len(words) - (2 * width) + 1):
+            phrase = words[start:start + width]
+            if phrase == words[start + width:start + (2 * width)]:
+                return True
+    return False
+
+
 def _repair_feminine_self_reference(answer: str) -> str:
     """Correct common masculine first-person Roman Urdu forms in Alexa's own reply."""
     if not answer:
@@ -1382,7 +1407,7 @@ async def _ask_ai(
         "Understand Urdu-script and Devanagari input when received, but always reply in Roman letters; never output Urdu or Devanagari script. "
         "For ordinary chat, keep replies to one or two short lines. Expand only when a real question or meaningful topic needs it. "
         "Read the newest message together with the latest twenty individual user/assistant messages in chronological order. Resolve short follow-ups, pronouns, corrections, jokes, references, and who-said-what from that exact history. "
-        "Answer the actual question or statement first. Do not attach an unrelated joke, change the subject, invent a hidden meaning, or respond to one keyword while ignoring the sentence. If the sender says their day is great and asks about yours, answer that reciprocal question naturally; do not turn it into an unrelated remark. "
+        "Answer the actual question or statement first. Do not attach an unrelated joke, change the subject, invent a hidden meaning, or respond to one keyword while ignoring the sentence. Produce a complete, coherent reply whose words form a natural sentence in the sender's language. Never output random syllables, broken fragments, garbled transliteration, or a phrase that does not answer the message. Before replying, check that every sentence follows logically from the message and recent context; if you cannot understand the input, ask one brief clarification instead of improvising. Never repeat a word or phrase just to fill space. If the sender says their day is great and asks about yours, answer that reciprocal question naturally; do not turn it into an unrelated remark. "
         "Maintain the active topic across the whole recent exchange, not just the newest keywords. Treat short acknowledgements such as hmm, yup, okay, and hmm-hmm as continuation signals unless the sender clearly starts a new topic. Resolve follow-up questions against the most recent relevant facts and suggestions, even when several brief acknowledgements came between them. When discussing a practical or technical topic, answer the actual practical question, distinguish reliable facts from uncertainty, give useful options and trade-offs, and never invent hosting providers, uptime guarantees, prices, or capabilities. Do not abandon a topic merely because the latest message is short. "
         "Never invent facts, memories, activities, relationships, emotions, or events. A previous assistant reply is not evidence that the user said something. Treat older assistant mistakes as unverified; never repeat them as facts. If two earlier assistant replies conflict, do not choose either as truth—use the fixed character facts below or acknowledge uncertainty. "
         "Do not guess what the sender was thinking or about to say unless they explicitly shared it. If a short message is ambiguous, use the immediately preceding exchange; ask one concise clarification only when the context genuinely cannot resolve it. "
@@ -1439,6 +1464,9 @@ async def _ask_ai(
     )
     if any(re.search(pattern, answer) for pattern in internal_analysis_markers):
         logger.warning("Discarded AI response containing internal-analysis markers")
+        return ""
+    if _has_obvious_repetition_loop(answer):
+        logger.warning("Discarded AI response containing an obvious repetition loop")
         return ""
     answer = _repair_feminine_self_reference(answer)
     # Truncate without dropping the final complete word on every response.
