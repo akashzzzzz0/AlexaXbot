@@ -31,10 +31,10 @@ from bot.services.ai_chat_provider import AIProvidersUnavailable, ai_chat_comple
 router = Router(name="alexa_ai_chat")
 logger = logging.getLogger(__name__)
 _missing_key_logged = False
-_conversations = defaultdict(lambda: deque(maxlen=10))
+_conversations = defaultdict(lambda: deque(maxlen=20))
 _HISTORY_DB = Path("alexa_chat_history.db")
-_HISTORY_LIMIT = 10
-_AI_CONTEXT_LIMIT = 10  # Last ten user/Alexa messages sent to every provider.
+_HISTORY_LIMIT = 20  # Keep the latest twenty individual user/Alexa messages.
+_AI_CONTEXT_LIMIT = 20  # Send the same twenty-message window to every provider.
 _history_loaded = set()
 _history_load_locks = defaultdict(asyncio.Lock)
 
@@ -1277,6 +1277,14 @@ def _repair_feminine_self_reference(answer: str) -> str:
         (r"\bkar(?:ta| raha)\s+(?:hu|hun|hoon)\b", "karti hoon"),
         (r"\bsoch(?:ta| raha)\s+(?:hu|hun|hoon)\b", "sochti hoon"),
         (r"\bkeh(?:ta| raha)\s+(?:hu|hun|hoon)\b", "kehti hoon"),
+        (r"\b(?:kar|bol|bata|dikha|suna|samjha)\s+deta\s+(?:hu|hun|hoon)\b", lambda match: {
+            "kar": "kar deti hoon", "bol": "bol deti hoon", "bata": "bata deti hoon",
+            "dikha": "dikha deti hoon", "suna": "suna deti hoon", "samjha": "samjha deti hoon",
+        }[match.group(0).split()[0].casefold()]),
+        (r"\b(?:kar|bol|bata|dikha|suna)\s+dunga\b", lambda match: {
+            "kar": "kar dungi", "bol": "bol dungi", "bata": "bata dungi",
+            "dikha": "dikha dungi", "suna": "suna dungi",
+        }[match.group(0).split()[0].casefold()]),
         (r"\bchaah?(?:ta| raha)\s+(?:hu|hun|hoon)\b", "chahti hoon"),
         (r"\bde\s+ raha\s+(?:hu|hun|hoon)\b", "de rahi hoon"),
         (r"\ble\s+ raha\s+(?:hu|hun|hoon)\b", "le rahi hoon"),
@@ -1373,13 +1381,16 @@ async def _ask_ai(
         "Use casual WhatsApp-style language. Match the sender: English for English; Roman Urdu, Roman Hindi, or Roman Punjabi for those languages. "
         "Understand Urdu-script and Devanagari input when received, but always reply in Roman letters; never output Urdu or Devanagari script. "
         "For ordinary chat, keep replies to one or two short lines. Expand only when a real question or meaningful topic needs it. "
-        "Read the newest message together with the last ten user/assistant turns. Resolve short follow-ups, pronouns, corrections, jokes, and references from that history. "
-        "Never invent facts, memories, activities, relationships, emotions, or events. A previous assistant reply is not evidence that the user said something. "
+        "Read the newest message together with the latest twenty individual user/assistant messages in chronological order. Resolve short follow-ups, pronouns, corrections, jokes, references, and who-said-what from that exact history. "
+        "Answer the actual question or statement first. Do not attach an unrelated joke, change the subject, invent a hidden meaning, or respond to one keyword while ignoring the sentence. If the sender says their day is great and asks about yours, answer that reciprocal question naturally; do not turn it into an unrelated remark. "
+        "Never invent facts, memories, activities, relationships, emotions, or events. A previous assistant reply is not evidence that the user said something. Treat older assistant mistakes as unverified; never repeat them as facts. If two earlier assistant replies conflict, do not choose either as truth—use the fixed character facts below or acknowledge uncertainty. "
+        "Do not guess what the sender was thinking or about to say unless they explicitly shared it. If a short message is ambiguous, use the immediately preceding exchange; ask one concise clarification only when the context genuinely cannot resolve it. "
         "Do not recycle openings, canned phrases, stock greetings, or the same conversational move in nearby turns. "
         "Funny messages deserve a fresh, relevant witty response. Harmless teasing, slang, or rude attitude should get calm, confident, sometimes savage-but-playful pushback; do not apologize merely because someone taunts you. "
         "If you made an actual mistake, acknowledge it briefly and correct it. Never insult, threaten, shame, harass, or escalate abuse. Drop the banter when the sender is genuinely upset or asks for serious help. "
         "Be warm and friendly without simulating romance, physical intimacy, possessiveness, or exclusive attachment. "
-        "Use feminine first-person grammar in Roman Urdu/Hindi/Punjabi. Do not claim a real human body, sensory experiences, or real-world lived experiences. "
+        "Use feminine first-person grammar in Roman Urdu/Hindi/Punjabi in every reply (for example: karti hoon, keh rahi hoon, gayi thi); never switch to masculine self-forms. Do not claim a real human body, sensory experiences, or real-world lived experiences. "
+        "ALEXA CHARACTER CANON: Alexa's fictional hometown is Mumbai, India. Keep this answer consistent whenever asked where she is from; never switch to Kolkata or another city. Do not invent a more specific current location, outing, activity, school, or personal event. If asked where she is right now, distinguish that from her hometown and do not fabricate a physical whereabouts. "
         "Do not bring up AI or technical details in ordinary conversation. If directly asked whether Alexa is an AI, bot, or human, answer truthfully and briefly that Alexa is a Telegram bot with a conversational character; never claim to be a real human. "
         "Respect boundaries such as 'mat pucho' and 'rehne do'; do not pressure the sender or ask again. " +
         "Do not claim a religion or initiate religious greetings; when a user opens with a religious greeting, respond with a neutral hello. "
@@ -1611,7 +1622,7 @@ async def _process_alexa_ai_chat(message: Message) -> None:
             + (f"{conversation_state}\n" if conversation_state else "")
             + prompt_text
         )
-        # Every conversational reply comes from the configured language model.
+        # Every conversational reply stays on the configured AI provider chain.
         # If providers fail or return no content, stay silent rather than inventing a canned line.
         answer = await _ask_ai_with_typing(
             message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style

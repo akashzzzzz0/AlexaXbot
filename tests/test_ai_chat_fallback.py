@@ -5,9 +5,9 @@ from bot.handlers import ai_chat
 
 
 class AlexaChatFallbackRemovalTests(unittest.TestCase):
-    def test_chat_uses_a_ten_message_memory_window(self):
-        self.assertEqual(ai_chat._HISTORY_LIMIT, 10)
-        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 10)
+    def test_chat_uses_a_twenty_message_memory_window(self):
+        self.assertEqual(ai_chat._HISTORY_LIMIT, 20)
+        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 20)
 
     def test_no_local_canned_reply_helpers_remain(self):
         for name in (

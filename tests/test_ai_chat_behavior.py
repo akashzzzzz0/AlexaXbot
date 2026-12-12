@@ -231,7 +231,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         for index in range(9):
             history.append(("user", f"Unrelated turn {index}"))
             history.append(("model", f"Unrelated reply {index}"))
-        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 10)
+        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 20)
         context = ai_chat._conversation_context_instruction("Kya bolu?", history)
         self.assertIn("Resolve this short follow-up", context)
         self.assertIn("Previous sender message: Unrelated turn 8", context)
@@ -718,14 +718,15 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         ai_chat._history_initialized = self.previous_initialized
         self.temp_dir.cleanup()
 
-    def test_chat_keeps_and_persists_only_ten_recent_messages(self):
-        self.assertEqual(ai_chat._HISTORY_LIMIT, 10)
-        self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 10)
+    def test_chat_keeps_and_persists_only_twenty_recent_messages(self):
+        self.assertEqual(ai_chat._HISTORY_LIMIT, 20)
+        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 20)
+        self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 20)
         for index in range(24):
             ai_chat._history_db_save(987654, 123456, f"user-{index}", f"assistant-{index}")
         history = ai_chat._history_db_load(987654, 123456)
-        self.assertEqual(len(history), 10)
-        self.assertEqual(history[0], ("user", "user-19"))
+        self.assertEqual(len(history), 20)
+        self.assertEqual(history[0], ("user", "user-14"))
         self.assertEqual(history[-1], ("model", "assistant-23"))
 
 
@@ -886,6 +887,26 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
             load.assert_called_once_with(key[0], key[1])
             self.assertEqual(list(history), [("user", "Pehla message"), ("model", "Pehla jawab")])
         asyncio.run(scenario())
+
+class AlexaContextUnderstandingRegressionTests(unittest.TestCase):
+    def test_ai_prompt_requires_direct_relevant_answers_and_twenty_messages(self):
+        async def scenario():
+            with patch(
+                "bot.handlers.ai_chat.ai_chat_completion",
+                new_callable=AsyncMock,
+                return_value="Mera bhi din achha ja raha hai.",
+            ) as completion:
+                await ai_chat._ask_ai(
+                    "Aaj ka din mast hai, tum batao",
+                    deque(),
+                    conversation_id="test:context",
+                )
+            system = completion.await_args.kwargs["system"]
+            self.assertIn("latest twenty individual user/assistant messages", system)
+            self.assertIn("Do not attach an unrelated joke", system)
+            self.assertIn("ALEXA CHARACTER CANON", system)
+        asyncio.run(scenario())
+
 
 if __name__ == "__main__":
     unittest.main()
