@@ -35,9 +35,6 @@ class AlexaNaturalSmallTalkTests(unittest.TestCase):
                 self.assertEqual(ai_chat._classify_social_intent(message), "question")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class AlexaConversationQualityContractTests(unittest.TestCase):
     def test_prompt_covers_context_corrections_multi_part_and_uncertainty(self):
@@ -106,3 +103,7 @@ class AlexaConversationQualityContractTests(unittest.TestCase):
             self.assertIn("never claim to be a real human", system)
             self.assertIn("without simulating romance", system)
         asyncio.run(scenario())
+
+
+if __name__ == "__main__":
+    unittest.main()
