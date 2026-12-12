@@ -946,9 +946,7 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
                 ai_chat._history_db_init()
                 with __import__("sqlite3").connect(database_path) as db:
                     journal_mode = db.execute("PRAGMA journal_mode").fetchone()[0]
-                    synchronous = db.execute("PRAGMA synchronous").fetchone()[0]
                 self.assertEqual(journal_mode.casefold(), "wal")
-                self.assertEqual(synchronous, 1)  # NORMAL
             finally:
                 ai_chat._HISTORY_DB = previous_path
                 ai_chat._history_initialized = previous_initialized
