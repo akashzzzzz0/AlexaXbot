@@ -915,10 +915,75 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
             self.assertEqual(completion.await_args.kwargs["temperature"], 0.9)
         asyncio.run(scenario())
 
+    def test_history_hydration_merges_persisted_and_newer_memory(self):
+        async def scenario():
+            key = (-100321, 654)
+            ai_chat._history_loaded.discard(key)
+            ai_chat._history_load_locks.pop(key, None)
+            history = deque([("user", "new in-memory turn"), ("model", "new reply")], maxlen=20)
+            with patch(
+                "bot.handlers.ai_chat._history_db_load",
+                return_value=[("user", "older persisted turn"), ("model", "older reply")],
+            ):
+                await ai_chat._load_conversation_history_once(key, key[0], key[1], history)
+            self.assertEqual(list(history), [
+                ("user", "older persisted turn"),
+                ("model", "older reply"),
+                ("user", "new in-memory turn"),
+                ("model", "new reply"),
+            ])
+            ai_chat._history_loaded.discard(key)
+        asyncio.run(scenario())
+
+    def test_conversation_history_is_isolated_by_chat_and_sender(self):
+        ai_chat._history_db_save(7001, 101, "chat one user one", "reply one")
+        ai_chat._history_db_save(7001, 202, "chat one user two", "reply two")
+        ai_chat._history_db_save(7002, 101, "chat two user one", "reply three")
+        self.assertEqual(ai_chat._history_db_load(7001, 101), [
+            ("user", "chat one user one"), ("model", "reply one")
+        ])
+        self.assertEqual(ai_chat._history_db_load(7001, 202), [
+            ("user", "chat one user two"), ("model", "reply two")
+        ])
+        self.assertEqual(ai_chat._history_db_load(7002, 101), [
+            ("user", "chat two user one"), ("model", "reply three")
+        ])
+
+    def test_concurrent_turns_for_same_sender_are_serialized(self):
+        async def scenario():
+            message = SimpleNamespace(
+                chat=SimpleNamespace(id=-100987),
+                from_user=SimpleNamespace(id=654321),
+            )
+            key = (message.chat.id, message.from_user.id)
+            ai_chat._conversation_turn_locks.pop(key, None)
+            active = 0
+            max_active = 0
+            events = []
+
+            async def fake_turn(_message):
+                nonlocal active, max_active
+                active += 1
+                max_active = max(max_active, active)
+                events.append("start")
+                await asyncio.sleep(0)
+                events.append("end")
+                active -= 1
+
+            with patch.object(ai_chat, "_process_alexa_ai_chat_turn", side_effect=fake_turn):
+                await asyncio.gather(
+                    ai_chat._process_alexa_ai_chat(message),
+                    ai_chat._process_alexa_ai_chat(message),
+                )
+            self.assertEqual(max_active, 1)
+            self.assertEqual(events, ["start", "end", "start", "end"])
+            ai_chat._conversation_turn_locks.pop(key, None)
+        asyncio.run(scenario())
+
     def test_concurrent_history_hydration_loads_once_per_chat_sender(self):
         async def scenario():
             key = (-100123, 456)
-            history = deque(maxlen=10)
+            history = deque(maxlen=20)
             ai_chat._history_loaded.discard(key)
             ai_chat._history_load_locks.pop(key, None)
             with patch(
