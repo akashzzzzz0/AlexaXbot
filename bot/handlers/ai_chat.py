@@ -1663,19 +1663,19 @@ async def _process_alexa_ai_chat(message: Message) -> None:
 
 def _deterministic_whereabouts_reply(user_text: str, history=None) -> str | None:
     """Answer casual whereabouts questions without inventing physical activities."""
-    value = re.sub(r"\\s+", " ", (user_text or "").casefold()).strip()
+    value = re.sub(r"\s+", " ", (user_text or "").casefold()).strip()
     is_whereabouts = bool(
         re.fullmatch(
-            r"(?:tum|tu|aap)\\s+(?:kahan|kha|kidhar)\\s+(?:thi|the|thay|thii)[.!?\\s]*",
+            r"(?:tum|tu|aap)\s+(?:kahan|kha|kidhar)\s+(?:thi|the|thay|thii)[.!?\s]*",
             value,
         )
-        or re.fullmatch(r"(?:where\\s+were\\s+you|where\\s+have\\s+you\\s+been)[.!?\\s]*", value)
+        or re.fullmatch(r"(?:where\s+were\s+you|where\s+have\s+you\s+been)[.!?\s]*", value)
     )
     if not is_whereabouts:
         return None
 
     recent_replies = {
-        re.sub(r"[^\\w]+", " ", str(body).casefold()).strip()
+        re.sub(r"[^\w]+", " ", str(body).casefold()).strip()
         for role, body in list(history or [])[-8:]
         if role == "model"
     }
@@ -1685,7 +1685,7 @@ def _deterministic_whereabouts_reply(user_text: str, history=None) -> str | None
         "Yahin hoon chat par. Tum batao, kya kehna tha?",
     )
     for choice in choices:
-        normalized = re.sub(r"[^\\w]+", " ", choice.casefold()).strip()
+        normalized = re.sub(r"[^\w]+", " ", choice.casefold()).strip()
         if normalized not in recent_replies:
             return choice
     return choices[0]
