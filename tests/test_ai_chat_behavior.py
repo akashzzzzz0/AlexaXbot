@@ -1056,5 +1056,28 @@ class AlexaContextUnderstandingRegressionTests(unittest.TestCase):
         asyncio.run(scenario())
 
 
+
+class AlexaWhereaboutsNaturalnessTests(unittest.TestCase):
+    def test_roman_urdu_typo_for_kahan_thi_does_not_trigger_fake_eating_story(self):
+        answer = ai_chat._deterministic_whereabouts_reply("Tum kha thii")
+        self.assertIsNotNone(answer)
+        self.assertIn("chat", answer.casefold())
+        self.assertNotIn("khana", answer.casefold())
+        self.assertNotIn("kha ke", answer.casefold())
+
+    def test_clear_whereabouts_question_uses_chat_context_not_physical_location(self):
+        answer = ai_chat._deterministic_whereabouts_reply("Tum kahan thi?")
+        self.assertIsNotNone(answer)
+        self.assertIn("chat", answer.casefold())
+
+    def test_whereabouts_reply_avoids_recent_exact_wording(self):
+        history = [("model", "Yahin chat par available thi—tumhara message ab dekha. 😄")]
+        answer = ai_chat._deterministic_whereabouts_reply("Tum kahan thi?", history)
+        self.assertNotEqual(answer, history[-1][1])
+
+    def test_unrelated_question_still_uses_ai_provider(self):
+        self.assertIsNone(ai_chat._deterministic_whereabouts_reply("Aaj kya plan hai?"))
+
+
 if __name__ == "__main__":
     unittest.main()

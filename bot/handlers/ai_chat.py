@@ -1661,6 +1661,36 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         await _process_alexa_ai_chat_turn(message)
 
 
+def _deterministic_whereabouts_reply(user_text: str, history=None) -> str | None:
+    """Answer casual whereabouts questions without inventing physical activities."""
+    value = re.sub(r"\s+", " ", (user_text or "").casefold()).strip()
+    is_whereabouts = bool(
+        re.fullmatch(
+            r"(?:tum|tu|aap)\s+(?:kahan|kha|kidhar)\s+(?:thi|the|thay|thii)[.!?\s]*",
+            value,
+        )
+        or re.fullmatch(r"(?:where\s+were\s+you|where\s+have\s+you\s+been)[.!?\s]*", value)
+    )
+    if not is_whereabouts:
+        return None
+
+    recent_replies = {
+        re.sub(r"[^\w]+", " ", str(body).casefold()).strip()
+        for role, body in list(history or [])[-8:]
+        if role == "model"
+    }
+    choices = (
+        "Yahin chat par available thi—tumhara message ab dekha. 😄",
+        "Chat mein hi thi; bolo, kya baat thi?",
+        "Yahin hoon chat par. Tum batao, kya kehna tha?",
+    )
+    for choice in choices:
+        normalized = re.sub(r"[^\w]+", " ", choice.casefold()).strip()
+        if normalized not in recent_replies:
+            return choice
+    return choices[0]
+
+
 async def _process_alexa_ai_chat_turn(message: Message) -> None:
     original_text = _incoming_message_text(message)
     text = original_text
@@ -1755,11 +1785,15 @@ async def _process_alexa_ai_chat_turn(message: Message) -> None:
             + (f"{conversation_state}\n" if conversation_state else "")
             + prompt_text
         )
-        # Every conversational reply stays on the configured AI provider chain.
-        # If providers fail or return no content, stay silent rather than inventing a canned line.
-        answer = await _ask_ai_with_typing(
-            message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
-        )
+        # Do not let a generative provider invent physical whereabouts or activities
+        # when the sender is asking a simple "where were you?" question.
+        answer = _deterministic_whereabouts_reply(text, history)
+        if answer is None:
+            # Every other conversational reply stays on the configured AI provider chain.
+            # If providers fail or return no content, stay silent rather than inventing a canned line.
+            answer = await _ask_ai_with_typing(
+                message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
+            )
     except AIProvidersUnavailable as exc:
         # No AI provider is currently usable (quota/cooldown/outage). Stay
         # completely silent instead of sending a canned failure reply on every
