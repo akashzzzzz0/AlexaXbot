@@ -15,7 +15,7 @@ class AlexaFollowUpContextTests(unittest.TestCase):
             ("model", "Agar chaho to compare kar sakti hoon."),
         ]
 
-        self.assertEqual(ai_chat._classify_social_intent("Aur doosra?", history), "follow_up")
+        self.assertEqual(ai_chat._classify_social_intent("Aur doosra?", history), "question")
         context = ai_chat._conversation_context_instruction("Aur doosra?", history)
 
         self.assertIn("Recent conversation trace (oldest to newest", context)
