@@ -241,7 +241,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             self.assertEqual(messages[0], {"role": "model", "content": "Earlier Alexa reply 0"})
             self.assertEqual(messages[-1], {"role": "user", "content": "Current question"})
             system = provider.await_args.kwargs["system"]
-            self.assertIn("latest explicit message has priority", system)
+            self.assertIn("newest explicit message has priority", system)
             self.assertIn("previous assistant messages as conversation history", system)
             self.assertIn("never invent live/current information", system)
         asyncio.run(scenario())
