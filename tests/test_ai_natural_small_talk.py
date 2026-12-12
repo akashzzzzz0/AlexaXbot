@@ -37,3 +37,72 @@ class AlexaNaturalSmallTalkTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AlexaConversationQualityContractTests(unittest.TestCase):
+    def test_prompt_covers_context_corrections_multi_part_and_uncertainty(self):
+        async def scenario():
+            with patch(
+                "bot.handlers.ai_chat.ai_chat_completion",
+                new_callable=AsyncMock,
+                return_value="Haan, pehle wali baat ke mutabiq.",
+            ) as completion:
+                await ai_chat._ask_ai(
+                    "Aur doosra option?",
+                    deque([("user", "Mujhe free hosting chahiye."), ("model", "Do options hain.")]),
+                    conversation_id="test:quality-contract",
+                )
+            system = completion.await_args.kwargs["system"]
+            for rule in (
+                "newest explicit message has priority",
+                "latest user correction overrides older details",
+                "For multi-part requests, address every part",
+                "lead with the answer",
+                "never invent live/current information",
+                "ask one precise clarification",
+                "Match the sender's language",
+                "previous assistant messages as conversation history, not proof",
+            ):
+                with self.subTest(rule=rule):
+                    self.assertIn(rule, system)
+        asyncio.run(scenario())
+
+    def test_provider_receives_nineteen_prior_messages_plus_current_message(self):
+        async def scenario():
+            history = deque(
+                [("user" if i % 2 == 0 else "assistant", f"old-{i}") for i in range(25)],
+                maxlen=20,
+            )
+            with patch(
+                "bot.handlers.ai_chat.ai_chat_completion",
+                new_callable=AsyncMock,
+                return_value="Samajh gayi.",
+            ) as completion:
+                await ai_chat._ask_ai(
+                    "Current question",
+                    history,
+                    conversation_id="test:twenty-message-window",
+                )
+            messages = completion.await_args.args[0]
+            self.assertEqual(len(messages), 20)
+            self.assertEqual(messages[-1], {"role": "user", "content": "Current question"})
+            self.assertEqual(messages[:-1], [
+                {"role": role, "content": body}
+                for role, body in list(history)[-19:]
+            ])
+        asyncio.run(scenario())
+
+    def test_persona_and_identity_truthfulness_are_both_present(self):
+        async def scenario():
+            with patch(
+                "bot.handlers.ai_chat.ai_chat_completion",
+                new_callable=AsyncMock,
+                return_value="Main Alexa hoon.",
+            ) as completion:
+                await ai_chat._ask_ai("Tum kaun ho?", deque())
+            system = completion.await_args.kwargs["system"]
+            self.assertIn("consistent feminine conversational character", system)
+            self.assertIn("answer truthfully and briefly", system)
+            self.assertIn("never claim to be a real human", system)
+            self.assertIn("without simulating romance", system)
+        asyncio.run(scenario())
