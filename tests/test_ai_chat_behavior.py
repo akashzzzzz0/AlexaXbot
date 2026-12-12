@@ -719,13 +719,14 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_chat_keeps_and_persists_only_ten_recent_messages(self):
-        self.assertEqual(ai_chat._HISTORY_LIMIT, 10)
-        self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 10)
+        self.assertEqual(ai_chat._HISTORY_LIMIT, 20)
+        self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 20)
+        self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 20)
         for index in range(24):
             ai_chat._history_db_save(987654, 123456, f"user-{index}", f"assistant-{index}")
         history = ai_chat._history_db_load(987654, 123456)
-        self.assertEqual(len(history), 10)
-        self.assertEqual(history[0], ("user", "user-19"))
+        self.assertEqual(len(history), 20)
+        self.assertEqual(history[0], ("user", "user-14"))
         self.assertEqual(history[-1], ("model", "assistant-23"))
 
 
@@ -889,3 +890,50 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AlexaContextUnderstandingRegressionTests(unittest.TestCase):
+    def test_unspoken_intention_is_never_invented(self):
+        answer = ai_chat._deterministic_context_reply(
+            "Pr Mai Kya bolne Wala tha",
+            [("user", "Kaha nahi hota, kara hota ha"),
+             ("model", "Tum jo bolne wale the wo bohot badhiya hua.")],
+        )
+        self.assertIn("tumne abhi bataya hi nahi", answer.casefold())
+
+    def test_kya_bolu_after_prompt_does_not_repeat_prompt(self):
+        answer = ai_chat._deterministic_context_reply(
+            "Kya bolu", [("model", "Toh bolo na, main sun rahi hoon.")]
+        )
+        self.assertIn("koi aur baat kar lete hain", answer.casefold())
+
+    def test_what_are_you_doing_gets_direct_contextual_answer(self):
+        answer = ai_chat._deterministic_context_reply("Kya kar rhi ho Tum", [])
+        self.assertIn("tumse baat kar rahi hoon", answer.casefold())
+
+    def test_mumbai_origin_is_consistent(self):
+        self.assertEqual(ai_chat._deterministic_context_reply("Kaha se ho Tum", []), "Mumbai se hoon.")
+
+    def test_kolkata_conflict_is_corrected_instead_of_extended(self):
+        answer = ai_chat._deterministic_context_reply(
+            "Kolkata me kaha se?", [("model", "Kolkata se hu.")]
+        )
+        self.assertIn("main Mumbai se hoon", answer)
+
+    def test_feminine_self_reference_repairs_common_masculine_forms(self):
+        self.assertEqual(ai_chat._repair_feminine_self_reference("Abhi kar deta hu."), "Abhi kar deti hoon.")
+        self.assertEqual(ai_chat._repair_feminine_self_reference("Main tumhe bata dunga."), "Main tumhe bata dungi.")
+
+    def test_ai_prompt_requires_direct_relevant_answers_and_twenty_messages(self):
+        async def scenario():
+            with patch(
+                "bot.handlers.ai_chat.ai_chat_completion",
+                new_callable=AsyncMock,
+                return_value="Mera bhi din achha ja raha hai.",
+            ) as completion:
+                await ai_chat._ask_ai("Aaj ka din mast hai, tum batao", deque(), conversation_id="test:context")
+            system = completion.await_args.kwargs["system"]
+            self.assertIn("latest twenty individual user/assistant messages", system)
+            self.assertIn("Do not attach an unrelated joke", system)
+            self.assertIn("ALEXA CHARACTER CANON", system)
+        asyncio.run(scenario())
