@@ -303,7 +303,7 @@ def _conversation_context_instruction(text: str, history=None) -> str:
         lines.append("Recent conversation trace (oldest to newest; use only when relevant):")
         for role, body in recent_trace:
             speaker = "Sender" if role == "user" else "Alexa"
-            normalized_body = re.sub(r"\\s+", " ", str(body or "")).strip()
+            normalized_body = re.sub(r"\s+", " ", str(body or "")).strip()
             if normalized_body:
                 lines.append(f"{speaker}: {normalized_body[:220]}")
         lines.append(
