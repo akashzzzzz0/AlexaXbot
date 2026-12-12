@@ -227,8 +227,9 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
     def test_provider_receives_exactly_twenty_messages_including_current_turn(self):
         async def scenario():
             history = deque()
-            for index in range(20):
+            for index in range(10):
                 history.append(("user", f"Earlier user message {index}"))
+                history.append(("model", f"Earlier Alexa reply {index}"))
             provider = AsyncMock(return_value="A natural answer.")
             with patch.object(ai_chat, "ai_chat_completion", provider):
                 answer = await ai_chat._ask_ai(
@@ -237,7 +238,7 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
             self.assertEqual(answer, "A natural answer.")
             messages = provider.await_args.args[0]
             self.assertEqual(len(messages), 20)
-            self.assertEqual(messages[0]["content"], "Earlier user message 1")
+            self.assertEqual(messages[0], {"role": "model", "content": "Earlier Alexa reply 0"})
             self.assertEqual(messages[-1], {"role": "user", "content": "Current question"})
             system = provider.await_args.kwargs["system"]
             self.assertIn("latest explicit message has priority", system)
