@@ -1262,7 +1262,7 @@ async def is_alexa_trigger(message: Message) -> bool:
 
 def _has_obvious_repetition_loop(answer: str) -> bool:
     """Reject unmistakable token/phrase loops instead of sending them to Telegram."""
-    words = re.findall(r"[\\w']+", (answer or "").casefold())
+    words = re.findall(r"[\w']+", (answer or "").casefold())
     if len(words) < 5:
         return False
     stop_words = {
