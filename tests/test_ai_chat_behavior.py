@@ -645,6 +645,10 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("Never invent facts, memories", system)
         self.assertIn("Do not recycle openings, canned phrases", system)
         self.assertIn("Answer factual questions directly and honestly", system)
+        self.assertIn("Maintain the active topic across the whole recent exchange", system)
+        self.assertIn("Treat short acknowledgements such as hmm, yup, okay", system)
+        self.assertIn("never become submissive, call the sender boss", system)
+        self.assertIn("assess it on its merits instead of dismissing it", system)
 
     def test_ai_prompt_uses_natural_multilingual_chat_style_and_creativity(self):
         provider = AsyncMock(return_value="Haan, samajh gayi.")
