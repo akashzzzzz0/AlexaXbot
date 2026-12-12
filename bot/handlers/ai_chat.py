@@ -1314,9 +1314,9 @@ def _deterministic_context_reply(user_text: str, history=None) -> str | None:
     if re.fullmatch(r"(?:kya\s+)?(?:bolu|boloon|bataun|btaun|kahu|kahun)[.!?\s]*", value):
         if re.search(r"\b(?:bolo|bolna|batao|kehna|sun\s+rahi)\b", previous_reply, re.IGNORECASE):
             return "Jo mann mein aaye keh do—warna koi aur baat kar lete hain."
-    if re.fullmatch(
-        r"(?:tum\s+)?(?:kya|kia)\s+(?:kar|kr)\s+(?:rhi|rahi|rahee|ri)\s+ho(?:\s+tum)?[.!?]*|"
-        r"what\s+(?:are|r)\s+you\s+doing[.!?]*",
+    if re.search(
+        r"\b(?:kya|kia)\s+(?:kar|kr)\s+(?:rhi|rahi|rahee|ri)\s+ho\b|"
+        r"\bwhat\s+(?:are|r)\s+you\s+doing\b",
         value,
     ):
         return "Bas yahin chat mein hoon, tumse baat kar rahi hoon."
