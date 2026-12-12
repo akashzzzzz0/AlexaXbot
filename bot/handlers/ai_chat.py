@@ -293,6 +293,25 @@ def _conversation_context_instruction(text: str, history=None) -> str:
         lines.append(f"Previous sender message: {previous_user[:350]}")
     if previous_alexa:
         lines.append(f"Previous Alexa reply: {previous_alexa[:350]}")
+
+    # A short acknowledgement can sit between a real request and its follow-up.
+    # Preserve a compact chronological trace so the model can reconnect the
+    # follow-up to the relevant earlier question instead of treating "hmm/okay"
+    # as a new subject. The full message history is still sent separately.
+    recent_trace = recent[-6:]
+    if len(recent_trace) >= 4:
+        lines.append("Recent conversation trace (oldest to newest; use only when relevant):")
+        for role, body in recent_trace:
+            speaker = "Sender" if role == "user" else "Alexa"
+            normalized_body = re.sub(r"\\s+", " ", str(body or "")).strip()
+            if normalized_body:
+                lines.append(f"{speaker}: {normalized_body[:220]}")
+        lines.append(
+            "For a compact follow-up, reconnect it to the nearest relevant earlier sender request "
+            "and Alexa answer, even if brief acknowledgements intervened. Do not mistake an "
+            "acknowledgement for a topic change. A newer explicit correction always overrides "
+            "the older detail; if the reference still has two plausible meanings, ask one concise clarification."
+        )
     if intent == "attention_call":
         lines.append("This is a fresh call for attention. Acknowledge briefly; do not continue the previous topic unless a new question or detail is included.")
     elif intent == "follow_up" or (
