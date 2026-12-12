@@ -935,6 +935,24 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
             ai_chat._history_loaded.discard(key)
         asyncio.run(scenario())
 
+    def test_history_database_uses_wal_for_concurrent_chat_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "history.sqlite3"
+            previous_path = ai_chat._HISTORY_DB
+            previous_initialized = ai_chat._history_initialized
+            try:
+                ai_chat._HISTORY_DB = database_path
+                ai_chat._history_initialized = False
+                ai_chat._history_db_init()
+                with __import__("sqlite3").connect(database_path) as db:
+                    journal_mode = db.execute("PRAGMA journal_mode").fetchone()[0]
+                    synchronous = db.execute("PRAGMA synchronous").fetchone()[0]
+                self.assertEqual(journal_mode.casefold(), "wal")
+                self.assertEqual(synchronous, 1)  # NORMAL
+            finally:
+                ai_chat._HISTORY_DB = previous_path
+                ai_chat._history_initialized = previous_initialized
+
     def test_conversation_history_is_isolated_by_chat_and_sender(self):
         ai_chat._history_db_save(7001, 101, "chat one user one", "reply one")
         ai_chat._history_db_save(7001, 202, "chat one user two", "reply two")
