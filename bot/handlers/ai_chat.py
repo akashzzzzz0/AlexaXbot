@@ -1296,39 +1296,6 @@ def _repair_feminine_self_reference(answer: str) -> str:
     return answer
 
 
-def _deterministic_context_reply(user_text: str, history=None) -> str | None:
-    """Handle clear conversational facts/follow-ups without model guesswork."""
-    value = re.sub(r"\s+", " ", (user_text or "").casefold()).strip()
-    recent = list(history or [])
-    previous_reply = next(
-        (str(body).strip() for role, body in reversed(recent) if role == "model"),
-        "",
-    )
-    if re.search(
-        r"\b(?:what\s+was\s+i\s+(?:going\s+to|about\s+to)\s+say|"
-        r"(?:pr|par|phir)\s+mai\s+kya\s+(?:bolne|kehne)\s+wala\s+tha|"
-        r"mai\s+kya\s+(?:bolne|kehne)\s+wali\s+thi)\b",
-        value,
-    ):
-        return "Mujhe kaise pata 😂 tumne abhi bataya hi nahi ke kya kehna tha."
-    if re.fullmatch(r"(?:kya\s+)?(?:bolu|boloon|bataun|btaun|kahu|kahun)[.!?\s]*", value):
-        if re.search(r"\b(?:bolo|bolna|batao|kehna|sun\s+rahi)\b", previous_reply, re.IGNORECASE):
-            return "Jo mann mein aaye keh do—warna koi aur baat kar lete hain."
-    if re.search(
-        r"\b(?:kya|kia)\s+(?:kar|kr)\s+(?:rhi|rahi|rahee|ri)\s+ho\b|"
-        r"\bwhat\s+(?:are|r)\s+you\s+doing\b",
-        value,
-    ):
-        return "Bas yahin chat mein hoon, tumse baat kar rahi hoon."
-    if re.search(r"\b(?:kahan|kaha|kahaan|where)\s+(?:se|from)\s+(?:ho|hai|are\s+you)\b|\bwhere\s+are\s+you\s+from\b", value):
-        return "Mumbai se hoon."
-    if re.search(r"\b(?:kolkata|calcutta)\b", value) and re.search(
-        r"\b(?:kahan|kaha|where|kis\s+area)\b", value
-    ) and re.search(r"\b(?:kolkata|calcutta)\b", previous_reply, re.IGNORECASE):
-        return "Meri pehli baat galat thi—main Mumbai se hoon, Kolkata se nahi."
-    return None
-
-
 async def _ask_ai_with_typing(
     message: Message, user_text: str, history: deque, *, smart_mode: bool = False,
     gender_style: str = "neutral"
@@ -1655,14 +1622,11 @@ async def _process_alexa_ai_chat(message: Message) -> None:
             + (f"{conversation_state}\n" if conversation_state else "")
             + prompt_text
         )
-        # Deterministic handling is limited to clear facts/follow-ups; all other
-        # messages continue through the existing configured provider chain.
-        answer = _deterministic_context_reply(original_text or text, history)
-        if answer is None:
-            # If providers fail or return no content, stay silent rather than inventing a canned line.
-            answer = await _ask_ai_with_typing(
-                message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
-            )
+        # Every conversational reply stays on the configured AI provider chain.
+        # If providers fail or return no content, stay silent rather than inventing a canned line.
+        answer = await _ask_ai_with_typing(
+            message, contextual_prompt, history, smart_mode=smart_mode, gender_style=gender_style
+        )
     except AIProvidersUnavailable as exc:
         # No AI provider is currently usable (quota/cooldown/outage). Stay
         # completely silent instead of sending a canned failure reply on every
