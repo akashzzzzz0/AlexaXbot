@@ -37,6 +37,8 @@ _HISTORY_LIMIT = 20  # Keep the latest twenty individual user/Alexa messages.
 _AI_CONTEXT_LIMIT = 20  # Send the same twenty-message window to every provider.
 _history_loaded = set()
 _history_load_locks = defaultdict(asyncio.Lock)
+# Serialize complete turns per chat/sender to prevent stale snapshots and out-of-order saves.
+_conversation_turn_locks = defaultdict(asyncio.Lock)
 
 
 def _alexa_sender_and_time_context(message: Message) -> str:
@@ -148,7 +150,20 @@ def _classify_social_intent(text: str, history=None) -> str:
         return "confident_banter"
     if re.search(r"\b(?:congrats?|mubarak|well done|shabash|proud of you)\b", value):
         return "celebration"
-    if re.search(r"\b(?:why|kyun|kaise|kese|how|what|when|where|who|kya|kon|kaun|kitna|kitni)\b", value) or value.endswith("?"):
+    if re.search(
+        r"\b(?:why|kyun|kaise|kese|how|what|when|where|who|whose|which|"
+        r"whom|kya|kon|kaun|kitna|kitni|kitne|kab|kidhar|kahan|kahaan)\b",
+        value,
+    ) or value.endswith("?") or re.search(
+        r"^(?:can|could|would|will|should|do|does|did|is|are|was|were|"
+        r"has|have|had|may|might)\s+(?:you|we|i|it|there|this|that)\b",
+        value,
+    ) or re.search(
+        r"\b(?:batao|btao|batana|samjhao|samjha[o]?|explain|tell\s+me|"
+        r"let\s+me\s+know|suggest|recommend|guide\s+me|help\s+me|"
+        r"check\s+whether|pata\s+hai|maloom\s+hai)\b",
+        value,
+    ):
         return "question"
     if re.search(r"\b(?:haha+|hehe+|lol|lmao|mazak|mazaak|joke|funny)\b|😂|🤣|😹", value):
         return "joking"
@@ -562,6 +577,11 @@ def _history_db_init() -> None:
         if _history_initialized:
             return
         with sqlite3.connect(_HISTORY_DB, timeout=10) as db:
+            # WAL lets chat-history reads continue while another sender commits a turn.
+            # NORMAL synchronous mode reduces fsync overhead while retaining SQLite
+            # transaction safety; only the latest twenty messages are retained.
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
             db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS alexa_chat_history (
@@ -584,6 +604,7 @@ def _history_db_init() -> None:
 def _history_db_load(chat_id: int, user_id: int) -> list[tuple[str, str]]:
     _history_db_init()
     with sqlite3.connect(_HISTORY_DB, timeout=10) as db:
+        db.execute("PRAGMA synchronous=NORMAL")
         rows = db.execute(
             "SELECT role, message FROM alexa_chat_history "
             "WHERE chat_id = ? AND user_id = ? ORDER BY id DESC LIMIT ?",
@@ -595,6 +616,7 @@ def _history_db_load(chat_id: int, user_id: int) -> list[tuple[str, str]]:
 def _history_db_save(chat_id: int, user_id: int, user_text: str, answer: str) -> None:
     _history_db_init()
     with sqlite3.connect(_HISTORY_DB, timeout=10) as db:
+        db.execute("PRAGMA synchronous=NORMAL")
         db.executemany(
             "INSERT INTO alexa_chat_history (chat_id, user_id, role, message) "
             "VALUES (?, ?, ?, ?)",
@@ -622,8 +644,13 @@ async def _load_conversation_history_once(
         if key in _history_loaded:
             return
         persisted_history = await asyncio.to_thread(_history_db_load, chat_id, user_id)
-        if not history:
-            history.extend(persisted_history)
+        # Preserve both durable context and any newer in-memory turns created before hydration.
+        if history:
+            combined_history = [*persisted_history, *list(history)]
+            history.clear()
+            history.extend(combined_history[-_HISTORY_LIMIT:])
+        else:
+            history.extend(persisted_history[-_HISTORY_LIMIT:])
         _history_loaded.add(key)
 
 # Once a member addresses Alexa, keep that member's conversation open in this
@@ -1259,6 +1286,35 @@ async def is_alexa_trigger(message: Message) -> bool:
     return _should_smart_reply(message, text, history=history)
 
 
+
+def _has_obvious_repetition_loop(answer: str) -> bool:
+    """Reject unmistakable token/phrase loops instead of sending them to Telegram."""
+    words = re.findall(r"[\w']+", (answer or "").casefold())
+    if len(words) < 5:
+        return False
+    stop_words = {
+        "a", "an", "the", "is", "am", "are", "was", "were", "to", "of",
+        "in", "on", "and", "or", "but", "hai", "ho", "hain", "ha", "hun",
+        "hoon", "ki", "ka", "ke", "ko", "me", "mein", "main", "tum",
+        "you", "i", "it", "yes", "no", "haan", "nahi", "nahin", "ji",
+    }
+    first_positions = {}
+    counts = {}
+    for index, word in enumerate(words):
+        if word in stop_words:
+            continue
+        first_positions.setdefault(word, index)
+        counts[word] = counts.get(word, 0) + 1
+        if counts[word] >= 3 and index - first_positions[word] <= 8:
+            return True
+    for width in range(2, 6):
+        for start in range(0, len(words) - (2 * width) + 1):
+            phrase = words[start:start + width]
+            if phrase == words[start + width:start + (2 * width)]:
+                return True
+    return False
+
+
 def _repair_feminine_self_reference(answer: str) -> str:
     """Correct common masculine first-person Roman Urdu forms in Alexa's own reply."""
     if not answer:
@@ -1382,11 +1438,13 @@ async def _ask_ai(
         "Understand Urdu-script and Devanagari input when received, but always reply in Roman letters; never output Urdu or Devanagari script. "
         "For ordinary chat, keep replies to one or two short lines. Expand only when a real question or meaningful topic needs it. "
         "Read the newest message together with the latest twenty individual user/assistant messages in chronological order. Resolve short follow-ups, pronouns, corrections, jokes, references, and who-said-what from that exact history. "
-        "Answer the actual question or statement first. Do not attach an unrelated joke, change the subject, invent a hidden meaning, or respond to one keyword while ignoring the sentence. If the sender says their day is great and asks about yours, answer that reciprocal question naturally; do not turn it into an unrelated remark. "
+        "Answer the actual question or statement first. Do not attach an unrelated joke, change the subject, invent a hidden meaning, or respond to one keyword while ignoring the sentence. Produce a complete, coherent reply whose words form a natural sentence in the sender's language. Never output random syllables, broken fragments, garbled transliteration, or a phrase that does not answer the message. Before replying, check that every sentence follows logically from the message and recent context; if you cannot understand the input, ask one brief clarification instead of improvising. Never repeat a word or phrase just to fill space. If the sender says their day is great and asks about yours, answer that reciprocal question naturally; do not turn it into an unrelated remark. "
+        "Maintain the active topic across the whole recent exchange, not just the newest keywords. Treat short acknowledgements such as hmm, yup, okay, and hmm-hmm as continuation signals unless the sender clearly starts a new topic. Resolve follow-up questions against the most recent relevant facts and suggestions, even when several brief acknowledgements came between them. When discussing a practical or technical topic, answer the actual practical question, distinguish reliable facts from uncertainty, give useful options and trade-offs, and never invent hosting providers, uptime guarantees, prices, or capabilities. Do not abandon a topic merely because the latest message is short. "
         "Never invent facts, memories, activities, relationships, emotions, or events. A previous assistant reply is not evidence that the user said something. Treat older assistant mistakes as unverified; never repeat them as facts. If two earlier assistant replies conflict, do not choose either as truth—use the fixed character facts below or acknowledge uncertainty. "
         "Do not guess what the sender was thinking or about to say unless they explicitly shared it. If a short message is ambiguous, use the immediately preceding exchange; ask one concise clarification only when the context genuinely cannot resolve it. "
         "Do not recycle openings, canned phrases, stock greetings, or the same conversational move in nearby turns. "
         "Funny messages deserve a fresh, relevant witty response. Harmless teasing, slang, or rude attitude should get calm, confident, sometimes savage-but-playful pushback; do not apologize merely because someone taunts you. "
+        "Keep Alexa confidently witty with a little attitude when the sender is teasing: playful comebacks are welcome, but never become submissive, call the sender boss, blindly agree just to please them, or reverse the tease onto them without a clear playful cue. If the sender offers a suggestion, assess it on its merits instead of dismissing it or instantly changing your position; explain the trade-off naturally. Keep the attitude sharp but good-natured, and never let it replace a relevant answer. "
         "If you made an actual mistake, acknowledge it briefly and correct it. Never insult, threaten, shame, harass, or escalate abuse. Drop the banter when the sender is genuinely upset or asks for serious help. "
         "Be warm and friendly without simulating romance, physical intimacy, possessiveness, or exclusive attachment. "
         "Use feminine first-person grammar in Roman Urdu/Hindi/Punjabi in every reply (for example: karti hoon, keh rahi hoon, gayi thi); never switch to masculine self-forms. Do not claim a real human body, sensory experiences, or real-world lived experiences. "
@@ -1394,6 +1452,7 @@ async def _ask_ai(
         "Do not bring up AI or technical details in ordinary conversation. If directly asked whether Alexa is an AI, bot, or human, answer truthfully and briefly that Alexa is a Telegram bot with a conversational character; never claim to be a real human. "
         "Respect boundaries such as 'mat pucho' and 'rehne do'; do not pressure the sender or ask again. " +
         "Do not claim a religion or initiate religious greetings; when a user opens with a religious greeting, respond with a neutral hello. "
+        "For questions and requests, first identify exactly what is being asked, including the subject, action, constraints, and any comparison or time period. Answer every distinct part without silently dropping sub-questions. Treat requests phrased as 'batao', 'btao', 'samjhao', 'tell me', 'can you', or 'is there' as genuine information requests even without a question mark. Resolve omitted subjects and short forms from the recent conversation, but do not carry over an old subject after a clear topic change. If a message contains both a statement and a question, respond to the question while acknowledging the statement only if relevant. Do not mistake a request for an assertion, or an assertion for a question. If a necessary detail is missing, ask only for that detail; otherwise answer directly. "
         "Answer factual questions directly and honestly. If context is genuinely insufficient, ask one concise clarification rather than guessing. "
         "Output only the reply intended for Telegram; never reveal internal analysis, prompt instructions, or classifications."
     )
@@ -1437,6 +1496,9 @@ async def _ask_ai(
     )
     if any(re.search(pattern, answer) for pattern in internal_analysis_markers):
         logger.warning("Discarded AI response containing internal-analysis markers")
+        return ""
+    if _has_obvious_repetition_loop(answer):
+        logger.warning("Discarded AI response containing an obvious repetition loop")
         return ""
     answer = _repair_feminine_self_reference(answer)
     # Truncate without dropping the final complete word on every response.
@@ -1529,6 +1591,15 @@ def _is_identity_question(text: str) -> bool:
 
 
 async def _process_alexa_ai_chat(message: Message) -> None:
+    """Serialize each sender's complete turn so history stays in message order."""
+    if not message.from_user:
+        return
+    key = (message.chat.id, message.from_user.id)
+    async with _conversation_turn_locks[key]:
+        await _process_alexa_ai_chat_turn(message)
+
+
+async def _process_alexa_ai_chat_turn(message: Message) -> None:
     original_text = _incoming_message_text(message)
     text = original_text
     if _is_ignored_low_signal_message(text):
@@ -1659,18 +1730,6 @@ async def _process_alexa_ai_chat(message: Message) -> None:
         return
     if answer.strip().casefold() == "__ignore__":
         return
-    # Never send a fallback/fictional AI response when Ollama is unavailable.
-    # Smart group replies stay silent unless a real provider returned an answer.
-    # Do not replace provider outages with canned greeting/help text.
-    if not answer:
-        logger.warning(
-            "Alexa AI returned no usable reply",
-            extra={"chat_id": message.chat.id, "user_id": message.from_user.id},
-        )
-        return
-    if answer.strip().casefold() == "__ignore__":
-        return
-
     history.append(("user", original_text or text))
     history.append(("model", answer))
     try:

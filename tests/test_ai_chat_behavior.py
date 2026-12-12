@@ -460,6 +460,19 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertEqual(ai_chat._classify_social_intent("aur tum?", history), "question")
         self.assertEqual(ai_chat._classify_social_intent("haan", history), "follow_up")
 
+    def test_social_intent_recognizes_natural_information_requests_without_question_marks(self):
+        examples = (
+            "Mujhe free hosting ke options batao",
+            "Isko simple words mein samjhao",
+            "Tell me the difference between polling and webhook",
+            "Can you explain this error",
+            "Kya koi free option available hai",
+            "Alexa suggest a better option",
+        )
+        for message in examples:
+            with self.subTest(message=message):
+                self.assertEqual(ai_chat._classify_social_intent(message), "question")
+
     def test_social_intent_recognizes_correction_and_personal_update(self):
         self.assertEqual(ai_chat._classify_social_intent("Nahi, mera matlab kal tha"), "correction")
         self.assertEqual(ai_chat._classify_social_intent("Aaj mera exam hai"), "personal_update")
@@ -645,6 +658,38 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("Never invent facts, memories", system)
         self.assertIn("Do not recycle openings, canned phrases", system)
         self.assertIn("Answer factual questions directly and honestly", system)
+        self.assertIn("Maintain the active topic across the whole recent exchange", system)
+        self.assertIn("Treat short acknowledgements such as hmm, yup, okay", system)
+        self.assertIn("never become submissive, call the sender boss", system)
+        self.assertIn("assess it on its merits instead of dismissing it", system)
+
+    def test_obvious_generation_loops_are_rejected_but_normal_replies_pass(self):
+        self.assertTrue(ai_chat._has_obvious_repetition_loop(
+            "Hello hello hello, this is a repeated generation loop."
+        ))
+        self.assertTrue(ai_chat._has_obvious_repetition_loop(
+            "That is useful. That is useful. Let's continue."
+        ))
+        self.assertFalse(ai_chat._has_obvious_repetition_loop(
+            "Haan, free hosting try kar sakte ho; bas uptime guaranteed nahi hota."
+        ))
+        self.assertFalse(ai_chat._has_obvious_repetition_loop(
+            "Main samajh gayi, tum free hosting ke options pooch rahe ho."
+        ))
+
+    def test_ai_prompt_explicitly_requires_coherent_non_garbled_output(self):
+        async def scenario():
+            with patch(
+                "bot.handlers.ai_chat.ai_chat_completion",
+                new_callable=AsyncMock,
+                return_value="Samajh gayi.",
+            ) as completion:
+                await ai_chat._ask_ai("Free hosting ka option batao", deque())
+            system = completion.await_args.kwargs["system"]
+            self.assertIn("complete, coherent reply", system)
+            self.assertIn("Never output random syllables", system)
+            self.assertIn("ask one brief clarification instead of improvising", system)
+        asyncio.run(scenario())
 
     def test_ai_prompt_uses_natural_multilingual_chat_style_and_creativity(self):
         provider = AsyncMock(return_value="Haan, samajh gayi.")
@@ -870,10 +915,91 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
             self.assertEqual(completion.await_args.kwargs["temperature"], 0.9)
         asyncio.run(scenario())
 
+    def test_history_hydration_merges_persisted_and_newer_memory(self):
+        async def scenario():
+            key = (-100321, 654)
+            ai_chat._history_loaded.discard(key)
+            ai_chat._history_load_locks.pop(key, None)
+            history = deque([("user", "new in-memory turn"), ("model", "new reply")], maxlen=20)
+            with patch(
+                "bot.handlers.ai_chat._history_db_load",
+                return_value=[("user", "older persisted turn"), ("model", "older reply")],
+            ):
+                await ai_chat._load_conversation_history_once(key, key[0], key[1], history)
+            self.assertEqual(list(history), [
+                ("user", "older persisted turn"),
+                ("model", "older reply"),
+                ("user", "new in-memory turn"),
+                ("model", "new reply"),
+            ])
+            ai_chat._history_loaded.discard(key)
+        asyncio.run(scenario())
+
+    def test_history_database_uses_wal_for_concurrent_chat_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "history.sqlite3"
+            previous_path = ai_chat._HISTORY_DB
+            previous_initialized = ai_chat._history_initialized
+            try:
+                ai_chat._HISTORY_DB = database_path
+                ai_chat._history_initialized = False
+                ai_chat._history_db_init()
+                with __import__("sqlite3").connect(database_path) as db:
+                    journal_mode = db.execute("PRAGMA journal_mode").fetchone()[0]
+                self.assertEqual(journal_mode.casefold(), "wal")
+            finally:
+                ai_chat._HISTORY_DB = previous_path
+                ai_chat._history_initialized = previous_initialized
+
+    def test_conversation_history_is_isolated_by_chat_and_sender(self):
+        ai_chat._history_db_save(7001, 101, "chat one user one", "reply one")
+        ai_chat._history_db_save(7001, 202, "chat one user two", "reply two")
+        ai_chat._history_db_save(7002, 101, "chat two user one", "reply three")
+        self.assertEqual(ai_chat._history_db_load(7001, 101), [
+            ("user", "chat one user one"), ("model", "reply one")
+        ])
+        self.assertEqual(ai_chat._history_db_load(7001, 202), [
+            ("user", "chat one user two"), ("model", "reply two")
+        ])
+        self.assertEqual(ai_chat._history_db_load(7002, 101), [
+            ("user", "chat two user one"), ("model", "reply three")
+        ])
+
+    def test_concurrent_turns_for_same_sender_are_serialized(self):
+        async def scenario():
+            message = SimpleNamespace(
+                chat=SimpleNamespace(id=-100987),
+                from_user=SimpleNamespace(id=654321),
+            )
+            key = (message.chat.id, message.from_user.id)
+            ai_chat._conversation_turn_locks.pop(key, None)
+            active = 0
+            max_active = 0
+            events = []
+
+            async def fake_turn(_message):
+                nonlocal active, max_active
+                active += 1
+                max_active = max(max_active, active)
+                events.append("start")
+                await asyncio.sleep(0)
+                events.append("end")
+                active -= 1
+
+            with patch.object(ai_chat, "_process_alexa_ai_chat_turn", side_effect=fake_turn):
+                await asyncio.gather(
+                    ai_chat._process_alexa_ai_chat(message),
+                    ai_chat._process_alexa_ai_chat(message),
+                )
+            self.assertEqual(max_active, 1)
+            self.assertEqual(events, ["start", "end", "start", "end"])
+            ai_chat._conversation_turn_locks.pop(key, None)
+        asyncio.run(scenario())
+
     def test_concurrent_history_hydration_loads_once_per_chat_sender(self):
         async def scenario():
             key = (-100123, 456)
-            history = deque(maxlen=10)
+            history = deque(maxlen=20)
             ai_chat._history_loaded.discard(key)
             ai_chat._history_load_locks.pop(key, None)
             with patch(
