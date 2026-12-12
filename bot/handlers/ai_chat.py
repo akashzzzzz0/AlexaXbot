@@ -577,6 +577,11 @@ def _history_db_init() -> None:
         if _history_initialized:
             return
         with sqlite3.connect(_HISTORY_DB, timeout=10) as db:
+            # WAL lets chat-history reads continue while another sender commits a turn.
+            # NORMAL synchronous mode reduces fsync overhead while retaining SQLite
+            # transaction safety; only the latest twenty messages are retained.
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
             db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS alexa_chat_history (
@@ -599,6 +604,7 @@ def _history_db_init() -> None:
 def _history_db_load(chat_id: int, user_id: int) -> list[tuple[str, str]]:
     _history_db_init()
     with sqlite3.connect(_HISTORY_DB, timeout=10) as db:
+        db.execute("PRAGMA synchronous=NORMAL")
         rows = db.execute(
             "SELECT role, message FROM alexa_chat_history "
             "WHERE chat_id = ? AND user_id = ? ORDER BY id DESC LIMIT ?",
@@ -610,6 +616,7 @@ def _history_db_load(chat_id: int, user_id: int) -> list[tuple[str, str]]:
 def _history_db_save(chat_id: int, user_id: int, user_text: str, answer: str) -> None:
     _history_db_init()
     with sqlite3.connect(_HISTORY_DB, timeout=10) as db:
+        db.execute("PRAGMA synchronous=NORMAL")
         db.executemany(
             "INSERT INTO alexa_chat_history (chat_id, user_id, role, message) "
             "VALUES (?, ?, ?, ?)",
@@ -1291,11 +1298,15 @@ def _has_obvious_repetition_loop(answer: str) -> bool:
         "hoon", "ki", "ka", "ke", "ko", "me", "mein", "main", "tum",
         "you", "i", "it", "yes", "no", "haan", "nahi", "nahin", "ji",
     }
-    for word in set(words):
-        if word not in stop_words and words.count(word) >= 3:
-            positions = [i for i, item in enumerate(words) if item == word]
-            if positions[-1] - positions[0] <= 8:
-                return True
+    first_positions = {}
+    counts = {}
+    for index, word in enumerate(words):
+        if word in stop_words:
+            continue
+        first_positions.setdefault(word, index)
+        counts[word] = counts.get(word, 0) + 1
+        if counts[word] >= 3 and index - first_positions[word] <= 8:
+            return True
     for width in range(2, 6):
         for start in range(0, len(words) - (2 * width) + 1):
             phrase = words[start:start + width]
@@ -1719,18 +1730,6 @@ async def _process_alexa_ai_chat_turn(message: Message) -> None:
         return
     if answer.strip().casefold() == "__ignore__":
         return
-    # Never send a fallback/fictional AI response when Ollama is unavailable.
-    # Smart group replies stay silent unless a real provider returned an answer.
-    # Do not replace provider outages with canned greeting/help text.
-    if not answer:
-        logger.warning(
-            "Alexa AI returned no usable reply",
-            extra={"chat_id": message.chat.id, "user_id": message.from_user.id},
-        )
-        return
-    if answer.strip().casefold() == "__ignore__":
-        return
-
     history.append(("user", original_text or text))
     history.append(("model", answer))
     try:
