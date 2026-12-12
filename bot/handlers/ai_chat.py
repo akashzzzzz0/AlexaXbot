@@ -159,9 +159,13 @@ def _classify_social_intent(text: str, history=None) -> str:
         r"has|have|had|may|might)\s+(?:you|we|i|it|there|this|that)\b",
         value,
     ) or re.search(
-        r"\b(?:batao|btao|batana|samjhao|samjha[o]?|explain|tell\s+me|"
-        r"let\s+me\s+know|suggest|recommend|guide\s+me|help\s+me|"
-        r"check\s+whether|pata\s+hai|maloom\s+hai)\b",
+        r"\\b(?:batao|btao|batana|bata\\s+do|bta\\s+do|"
+        r"bata\\s+sakti\\s+ho|bata\\s+sakte\\s+ho|bta\\s+sakti\\s+ho|bta\\s+sakte\\s+ho|"
+        r"samjhao|samjha[o]?|samjha\\s+sakti\\s+ho|samjha\\s+sakte\\s+ho|"
+        r"check\\s+kar\\s+sakti\\s+ho|check\\s+kar\\s+sakte\\s+ho|"
+        r"help\\s+kar\\s+sakti\\s+ho|help\\s+kar\\s+sakte\\s+ho|"
+        r"explain|tell\\s+me|let\\s+me\\s+know|suggest|recommend|guide\\s+me|help\\s+me|"
+        r"check\\s+whether|pata\\s+hai|maloom\\s+hai)\\b",
         value,
     ):
         return "question"
