@@ -650,6 +650,34 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertIn("never become submissive, call the sender boss", system)
         self.assertIn("assess it on its merits instead of dismissing it", system)
 
+    def test_obvious_generation_loops_are_rejected_but_normal_replies_pass(self):
+        self.assertTrue(ai_chat._has_obvious_repetition_loop(
+            "Hello hello hello, this is a repeated generation loop."
+        ))
+        self.assertTrue(ai_chat._has_obvious_repetition_loop(
+            "That is useful. That is useful. Let's continue."
+        ))
+        self.assertFalse(ai_chat._has_obvious_repetition_loop(
+            "Haan, free hosting try kar sakte ho; bas uptime guaranteed nahi hota."
+        ))
+        self.assertFalse(ai_chat._has_obvious_repetition_loop(
+            "Main samajh gayi, tum free hosting ke options pooch rahe ho."
+        ))
+
+    def test_ai_prompt_explicitly_requires_coherent_non_garbled_output(self):
+        async def scenario():
+            with patch(
+                "bot.handlers.ai_chat.ai_chat_completion",
+                new_callable=AsyncMock,
+                return_value="Samajh gayi.",
+            ) as completion:
+                await ai_chat._ask_ai("Free hosting ka option batao", deque())
+            system = completion.await_args.kwargs["system"]
+            self.assertIn("complete, coherent reply", system)
+            self.assertIn("Never output random syllables", system)
+            self.assertIn("ask one brief clarification instead of improvising", system)
+        asyncio.run(scenario())
+
     def test_ai_prompt_uses_natural_multilingual_chat_style_and_creativity(self):
         provider = AsyncMock(return_value="Haan, samajh gayi.")
         with patch.object(ai_chat, "ai_chat_completion", provider):
