@@ -224,6 +224,28 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         with patch("bot.handlers.ai_chat.random.random", return_value=0.71):
             self.assertFalse(asyncio.run(ai_chat.is_alexa_trigger(other)))
 
+    def test_provider_receives_exactly_twenty_messages_including_current_turn(self):
+        async def scenario():
+            history = deque()
+            for index in range(10):
+                history.append(("user", f"Earlier user message {index}"))
+                history.append(("model", f"Earlier Alexa reply {index}"))
+            provider = AsyncMock(return_value="A natural answer.")
+            with patch.object(ai_chat, "ai_chat_completion", provider):
+                answer = await ai_chat._ask_ai(
+                    "Current question", history, conversation_id="test-chat"
+                )
+            self.assertEqual(answer, "A natural answer.")
+            messages = provider.await_args.args[0]
+            self.assertEqual(len(messages), 20)
+            self.assertEqual(messages[0], {"role": "model", "content": "Earlier Alexa reply 0"})
+            self.assertEqual(messages[-1], {"role": "user", "content": "Current question"})
+            system = provider.await_args.kwargs["system"]
+            self.assertIn("newest explicit message has priority", system)
+            self.assertIn("previous assistant messages as conversation history", system)
+            self.assertIn("never invent live/current information", system)
+        asyncio.run(scenario())
+
     def test_ai_context_uses_twenty_recent_turns_for_follow_up_resolution(self):
         history = deque()
         history.append(("user", "Earlier question"))
