@@ -718,7 +718,7 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
         ai_chat._history_initialized = self.previous_initialized
         self.temp_dir.cleanup()
 
-    def test_chat_keeps_and_persists_only_ten_recent_messages(self):
+    def test_chat_keeps_and_persists_only_twenty_recent_messages(self):
         self.assertEqual(ai_chat._HISTORY_LIMIT, 20)
         self.assertEqual(ai_chat._AI_CONTEXT_LIMIT, 20)
         self.assertEqual(ai_chat._conversations[(987654, 123456)].maxlen, 20)
@@ -888,10 +888,6 @@ class AlexaChatHistoryWindowTests(unittest.TestCase):
             self.assertEqual(list(history), [("user", "Pehla message"), ("model", "Pehla jawab")])
         asyncio.run(scenario())
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AlexaContextUnderstandingRegressionTests(unittest.TestCase):
     def test_unspoken_intention_is_never_invented(self):
         answer = ai_chat._deterministic_context_reply(
@@ -908,7 +904,7 @@ class AlexaContextUnderstandingRegressionTests(unittest.TestCase):
         self.assertIn("koi aur baat kar lete hain", answer.casefold())
 
     def test_what_are_you_doing_gets_direct_contextual_answer(self):
-        answer = ai_chat._deterministic_context_reply("Kya kar rhi ho Tum", [])
+        answer = ai_chat._deterministic_context_reply("Ek baat btao Kya kar rhi ho", [])
         self.assertIn("tumse baat kar rahi hoon", answer.casefold())
 
     def test_mumbai_origin_is_consistent(self):
@@ -937,3 +933,7 @@ class AlexaContextUnderstandingRegressionTests(unittest.TestCase):
             self.assertIn("Do not attach an unrelated joke", system)
             self.assertIn("ALEXA CHARACTER CANON", system)
         asyncio.run(scenario())
+
+
+if __name__ == "__main__":
+    unittest.main()
