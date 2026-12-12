@@ -36,6 +36,16 @@ class AlexaFollowUpContextTests(unittest.TestCase):
         self.assertIn("Nahi, Android kaha tha.", context)
         self.assertIn("newer explicit correction always overrides", context)
 
+    def test_indirect_roman_urdu_requests_are_classified_as_questions(self):
+        for message in (
+            "Mujhe bata sakti ho ke ye kaise chalega?",
+            "Isko check kar sakti ho",
+            "Ye baat samjha sakti ho?",
+            "Mujhe ek option bata do",
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(ai_chat._classify_social_intent(message), "question")
+
     def test_short_history_does_not_add_redundant_trace(self):
         history = [("user", "Hi"), ("model", "Hello!")]
 
