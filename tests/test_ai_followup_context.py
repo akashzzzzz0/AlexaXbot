@@ -1,8 +1,10 @@
 """Regression tests for context-aware follow-ups across acknowledgements."""
+import unittest
+
 from bot.handlers import ai_chat
 
 
-class AlexaFollowUpContextTests:
+class AlexaFollowUpContextTests(unittest.TestCase):
     def test_follow_up_retains_relevant_topic_across_short_acknowledgements(self):
         history = [
             ("user", "Mujhe free hosting chahiye jo Python bot chala sake."),
@@ -43,5 +45,4 @@ class AlexaFollowUpContextTests:
 
 
 if __name__ == "__main__":
-    import unittest
     unittest.main()
