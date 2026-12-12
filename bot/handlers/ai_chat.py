@@ -634,6 +634,22 @@ def _history_db_save(chat_id: int, user_id: int, user_text: str, answer: str) ->
         )
 
 
+async def _send_reply_and_record_turn(
+    message: Message, history: deque, user_text: str, answer: str, rendered_reply: str
+) -> None:
+    """Commit a turn to memory only after Telegram confirms the reply was sent."""
+    await message.reply(rendered_reply, parse_mode="HTML")
+    history.append(("user", user_text))
+    history.append(("model", answer))
+    try:
+        await asyncio.to_thread(
+            _history_db_save, message.chat.id, message.from_user.id, user_text, answer
+        )
+    except Exception:
+        # Chat should still work if the history file is temporarily unavailable.
+        pass
+
+
 async def _load_conversation_history_once(
     key: tuple[int, int], chat_id: int, user_id: int, history: deque
 ) -> None:
@@ -1746,15 +1762,6 @@ async def _process_alexa_ai_chat_turn(message: Message) -> None:
         return
     if answer.strip().casefold() == "__ignore__":
         return
-    history.append(("user", original_text or text))
-    history.append(("model", answer))
-    try:
-        await asyncio.to_thread(
-            _history_db_save, message.chat.id, message.from_user.id, original_text or text, answer
-        )
-    except Exception:
-        # Chat should still work if the history file is temporarily unavailable.
-        pass
     # Group reactions are handled independently for all suitable messages.
     try:
         # The model sometimes adds ordinary Unicode emojis despite the prompt.
@@ -1785,7 +1792,10 @@ async def _process_alexa_ai_chat_turn(message: Message) -> None:
             )
         # Natural short pause while the typing indicator is active.
         await asyncio.sleep(random.uniform(1.5, 3.0))
-        await message.reply(f"{html.escape(answer)}{mood_suffix}", parse_mode="HTML")
+        await _send_reply_and_record_turn(
+            message, history, original_text or text, answer,
+            f"{html.escape(answer)}{mood_suffix}",
+        )
     except Exception as exc:
         detail = str(exc).replace("\n", " ")[:500]
         if "CHAT_WRITE_FORBIDDEN" in detail or "not enough rights to send text messages" in detail.casefold():
