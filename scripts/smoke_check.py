@@ -167,7 +167,7 @@ for callback in keyboard_callbacks:
 ai_chat_source = (ROOT / "bot" / "handlers" / "ai_chat.py").read_text(encoding="utf-8")
 for needle in (
     "_AI_CONTEXT_LIMIT = 20",
-    "recent_history = list(history)[-_AI_CONTEXT_LIMIT:]",
+    "recent_history = list(history)[-max(0, _AI_CONTEXT_LIMIT - 1):]",
     "latest twenty individual user/assistant messages",
     "always reply in Roman letters",
     "Never invent facts, memories",
