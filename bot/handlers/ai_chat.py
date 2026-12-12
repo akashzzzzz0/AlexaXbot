@@ -37,6 +37,8 @@ _HISTORY_LIMIT = 20  # Keep the latest twenty individual user/Alexa messages.
 _AI_CONTEXT_LIMIT = 20  # Send the same twenty-message window to every provider.
 _history_loaded = set()
 _history_load_locks = defaultdict(asyncio.Lock)
+# Serialize complete turns per chat/sender to prevent stale snapshots and out-of-order saves.
+_conversation_turn_locks = defaultdict(asyncio.Lock)
 
 
 def _alexa_sender_and_time_context(message: Message) -> str:
@@ -635,8 +637,13 @@ async def _load_conversation_history_once(
         if key in _history_loaded:
             return
         persisted_history = await asyncio.to_thread(_history_db_load, chat_id, user_id)
-        if not history:
-            history.extend(persisted_history)
+        # Preserve both durable context and any newer in-memory turns created before hydration.
+        if history:
+            combined_history = [*persisted_history, *list(history)]
+            history.clear()
+            history.extend(combined_history[-_HISTORY_LIMIT:])
+        else:
+            history.extend(persisted_history[-_HISTORY_LIMIT:])
         _history_loaded.add(key)
 
 # Once a member addresses Alexa, keep that member's conversation open in this
@@ -1573,6 +1580,15 @@ def _is_identity_question(text: str) -> bool:
 
 
 async def _process_alexa_ai_chat(message: Message) -> None:
+    """Serialize each sender's complete turn so history stays in message order."""
+    if not message.from_user:
+        return
+    key = (message.chat.id, message.from_user.id)
+    async with _conversation_turn_locks[key]:
+        await _process_alexa_ai_chat_turn(message)
+
+
+async def _process_alexa_ai_chat_turn(message: Message) -> None:
     original_text = _incoming_message_text(message)
     text = original_text
     if _is_ignored_low_signal_message(text):
