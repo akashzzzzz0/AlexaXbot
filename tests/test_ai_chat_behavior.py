@@ -460,6 +460,19 @@ class AlexaGroupChatBehaviorTests(unittest.TestCase):
         self.assertEqual(ai_chat._classify_social_intent("aur tum?", history), "question")
         self.assertEqual(ai_chat._classify_social_intent("haan", history), "follow_up")
 
+    def test_social_intent_recognizes_natural_information_requests_without_question_marks(self):
+        examples = (
+            "Mujhe free hosting ke options batao",
+            "Isko simple words mein samjhao",
+            "Tell me the difference between polling and webhook",
+            "Can you explain this error",
+            "Kya koi free option available hai",
+            "Alexa suggest a better option",
+        )
+        for message in examples:
+            with self.subTest(message=message):
+                self.assertEqual(ai_chat._classify_social_intent(message), "question")
+
     def test_social_intent_recognizes_correction_and_personal_update(self):
         self.assertEqual(ai_chat._classify_social_intent("Nahi, mera matlab kal tha"), "correction")
         self.assertEqual(ai_chat._classify_social_intent("Aaj mera exam hai"), "personal_update")
