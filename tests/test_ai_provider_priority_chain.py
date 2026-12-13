@@ -10,34 +10,37 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
         ai._provider_events.clear()
         ai._provider_rotation_index = 0
 
-    async def test_all_cloudflare_accounts_then_groq_then_gemini(self):
+    async def test_gemini_then_groq_then_cloudflare_then_remaining(self):
         calls = []
 
-        async def cloudflare(*args, account_id=None, api_token=None, **kwargs):
-            calls.append("cloudflare:" + account_id)
+        async def gemini(*args, **kwargs):
+            calls.append("gemini")
             raise RuntimeError("quota exhausted")
 
         async def groq(*args, api_key=None, **kwargs):
             calls.append("groq:" + api_key)
             raise RuntimeError("quota exhausted")
 
-        async def gemini(*args, **kwargs):
-            calls.append("gemini")
-            return "Gemini fallback reply"
+        async def cloudflare(*args, account_id=None, api_token=None, **kwargs):
+            calls.append("cloudflare:" + account_id)
+            raise RuntimeError("quota exhausted")
+
+        async def openai(*args, **kwargs):
+            calls.append("openai")
+            return "OpenAI fallback reply"
 
         with (
             patch.object(ai, "_cloudflare_accounts", return_value=[
                 ("cf-1", "cf-token-1"),
                 ("cf-2", "cf-token-2"),
-                ("cf-3", "cf-token-3"),
-                ("cf-4", "cf-token-4"),
             ]),
-            patch.object(ai, "_groq_api_keys", return_value=["groq-1", "groq-2", "groq-3", "groq-4"]),
+            patch.object(ai, "_groq_api_keys", return_value=["groq-1", "groq-2"]),
             patch.object(ai, "_gemini_api_keys", return_value=["gemini-1", "gemini-2"]),
-            patch.object(ai, "_cloudflare_chat", side_effect=cloudflare),
-            patch.object(ai, "_groq_chat", side_effect=groq),
             patch.object(ai, "_gemini_chat", side_effect=gemini),
+            patch.object(ai, "_groq_chat", side_effect=groq),
+            patch.object(ai, "_cloudflare_chat", side_effect=cloudflare),
             patch.object(ai, "_openai_api_key", return_value="openai-key"),
+            patch.object(ai, "_openai_chat", side_effect=openai),
             patch.object(ai, "get_ollama_api_key", return_value=""),
             patch.object(ai, "_env", return_value=""),
             patch.object(ai, "_openrouter_api_key", return_value=""),
@@ -46,17 +49,14 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
                 [{"role": "user", "content": "hello"}]
             )
 
-        self.assertEqual(answer, "Gemini fallback reply")
+        self.assertEqual(answer, "OpenAI fallback reply")
         self.assertEqual(calls, [
-            "cloudflare:cf-1",
-            "cloudflare:cf-2",
-            "cloudflare:cf-3",
-            "cloudflare:cf-4",
+            "gemini",
             "groq:groq-1",
             "groq:groq-2",
-            "groq:groq-3",
-            "groq:groq-4",
-            "gemini",
+            "cloudflare:cf-1",
+            "cloudflare:cf-2",
+            "openai",
         ])
 
     def test_fourth_cloudflare_account_credentials_are_loaded(self):
