@@ -30,7 +30,7 @@ def _configure_environment() -> None:
     tokens = _parts(os.getenv("CLOUDFLARE_API_TOKENS", ""))
     if not (account_ids and tokens):
         pairs = []
-        for suffix in ("", "_2", "_3", "_4"):
+        for suffix in ("", "_2", "_3", "_4", "_5"):
             account = getattr(settings, f"CLOUDFLARE_ACCOUNT_ID{suffix}", "")
             token = getattr(settings, f"CLOUDFLARE_API_TOKEN{suffix}", "")
             if account and token:
@@ -108,7 +108,7 @@ def _configure_environment() -> None:
         "USER_COOLDOWN": "0",
         "REQUEST_TIMEOUT": "25",
         "REPLY_DEADLINE": "45",
-        "PROVIDER_ORDER": "cloudflare,gemini,groq,openai,ollama,zai,sambanova,huggingface,openrouter,together",
+        "PROVIDER_ORDER": "gemini,groq,cloudflare,openai,ollama,zai,sambanova,huggingface,openrouter,together",
         "DB_PATH": os.getenv("ALEXA_AI_DB_PATH", "alexa_ai_memory.db"),
     })
 
