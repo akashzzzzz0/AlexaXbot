@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     GROQ_API_KEY_5: str = ""
     GROQ_API_KEY_6: str = ""
     GROQ_API_KEY_7: str = ""
+    GROQ_API_KEY_8: str = ""
     GROQ_MODEL: str = "openai/gpt-oss-20b"
 
     # xAI Grok chat credentials are provided only through private host settings.

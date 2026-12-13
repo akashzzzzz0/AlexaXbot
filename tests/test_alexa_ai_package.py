@@ -165,6 +165,48 @@ def test_runtime_collects_all_eight_groq_key_slots():
     runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     config = Path("bot/config.py").read_text(encoding="utf-8")
     assert 'os.getenv("GROQ_API_KEYS", "")' in runtime
-    assert 'getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 8)' in runtime
-    for index in range(1, 8):
+    assert 'getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 9)' in runtime
+    for index in range(1, 9):
         assert f"GROQ_API_KEY_{index}: str = \"\"" in config
+
+
+
+def test_groq_eight_keys_are_loaded_and_failover_reaches_last_key(monkeypatch):
+    _load_package()
+    from alexa_ai.providers import ProviderPool
+
+    keys = [f"groq-key-{index}" for index in range(1, 9)]
+    monkeypatch.setenv("GROQ_API_KEYS", ",".join(keys))
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.setenv("PROVIDER_ORDER", "groq")
+
+    pool = ProviderPool.from_env()
+    try:
+        endpoints = pool.by_provider["groq"]
+        assert len(endpoints) == 8
+        assert [endpoint.key for endpoint in endpoints] == keys
+        assert all(endpoint.model == "openai/gpt-oss-20b" for endpoint in endpoints)
+
+        attempted = []
+
+        async def fake_try(endpoint, messages, max_tokens, temperature):
+            attempted.append(endpoint.key)
+            return "answer-from-key-eight" if endpoint.key == keys[-1] else None
+
+        pool._try = fake_try
+        answer = asyncio.run(pool.chat([{"role": "user", "content": "hello"}]))
+        assert answer == "answer-from-key-eight"
+        assert attempted == keys
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_groq_keys_rotate_between_chat_requests():
+    runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    provider = Path("bot/services/alexa_ai_provider_override.py").read_text(encoding="utf-8")
+    assert 'os.getenv("GROQ_API_KEYS", "")' in runtime
+    assert 'getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 9)' in runtime
+    assert 'by_provider[provider]' in provider
+    assert "self.rr[provider] += 1" in provider
+    assert "endpoints[start:] + endpoints[:start]" in provider
