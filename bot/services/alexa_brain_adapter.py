@@ -128,7 +128,7 @@ def _get_brain():
     global _BRAIN
     if _BRAIN is None:
         if not _PACKAGE_ZIP.is_file():
-            parts = [_ROOT / f"alexa_ai_chat_package.part{index}.b64" for index in range(1, 5)]
+            parts = [_ROOT / "alexa_ai_chat_package.part1.b64", _ROOT / "alexa_ai_chat_package.part1b.b64"] + [_ROOT / f"alexa_ai_chat_package.part{index}.b64" for index in range(2, 5)]
             if not all(part.is_file() for part in parts):
                 raise RuntimeError("Alexa AI chat package files are incomplete")
             encoded = "".join(part.read_text(encoding="ascii").strip() for part in parts)
