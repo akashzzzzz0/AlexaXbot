@@ -5,6 +5,7 @@ inside the supplied alexa_ai package. This module only adapts Telegram updates.
 """
 import asyncio
 import logging
+import random
 import re
 
 from aiogram import F, Router
