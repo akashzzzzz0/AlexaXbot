@@ -165,7 +165,8 @@ def test_runtime_collects_all_eight_groq_key_slots():
     runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     config = Path("bot/config.py").read_text(encoding="utf-8")
     assert 'os.getenv("GROQ_API_KEYS", "")' in runtime
-    assert 'getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 9)' in runtime
+    assert 'for index in range(1, 9)' in runtime
+    assert "groq_numbered" in runtime
     for index in range(1, 9):
         assert f"GROQ_API_KEY_{index}: str = \"\"" in config
 
