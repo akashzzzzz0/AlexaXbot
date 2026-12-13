@@ -173,10 +173,10 @@ for needle in ('"HISTORY_LIMIT": "20"', '"PROVIDER_ORDER": "groq,cloudflare,gemi
     if needle not in runtime_source:
         errors.append(f"Supplied Alexa AI runtime configuration missing {needle!r}")
 persona_contract = (
-    "ANSWER THE LATEST MESSAGE FIRST",
+    "MOST IMPORTANT: answer exactly what the latest message asks",
     "'Kahan se ho?' -> 'Mumbai se hoon.'",
     "'Kya karti ho?' -> 'Main logon se baat karti hoon",
-    "Never answer these with generic English refusals",
+    "Do not answer these with generic English refusal text",
     "do not enter romantic or intimate roleplay",
 )
 for phrase in persona_contract:
