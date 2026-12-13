@@ -99,7 +99,7 @@ def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
 def test_runtime_enforces_clear_casual_roman_urdu_style():
     source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     assert "clear everyday Roman Urdu/Hinglish" in source
-    assert "Answer the latest message directly" in source
+    assert "answer that intent directly" in source
     assert "Never pad replies with explanations" in source
     assert "identify the intent of the latest message" in source
     assert "one short sentence" in source
