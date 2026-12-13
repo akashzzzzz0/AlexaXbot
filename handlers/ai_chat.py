@@ -1,0 +1,546 @@
+"""Telegram integration for the supplied Alexa AI chat package.
+
+All conversation generation, persona, memory, emotion and provider fallback live
+inside the supplied alexa_ai package. This module only adapts Telegram updates.
+"""
+import asyncio
+import logging
+import re
+
+from aiogram import F, Router
+from aiogram.enums import ChatType
+from aiogram.types import Message, MessageEntity, ReplyParameters
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from bot.database.models import GlobalSetting
+from bot.services.alexa_chat_switch import is_chat_enabled
+from bot.services.alexa_ai_runtime import get_brain
+
+router = Router(name="alexa_ai_chat")
+logger = logging.getLogger(__name__)
+_bot_username = None
+_bot_id = None
+
+# Public Telegram packs supplied by the owner. Sticker file IDs are resolved by
+# Telegram at runtime, so no expiring/local file IDs or extra secrets are needed.
+_EMOJI_PACK_NAME = "fotidiki_by_fStikBot"
+_STICKER_PACK_NAME = "video6104468803_by_vzrobot"
+_EMOJI_PACK_LOADED = False
+_STICKER_PACK_LOADED = False
+_PACK_STICKERS = []
+
+
+async def _load_reaction_packs(bot) -> None:
+    """Load the owner's public emoji/sticker packs once per process."""
+    global _EMOJI_PACK_LOADED, _STICKER_PACK_LOADED, _PACK_STICKERS
+    if not _EMOJI_PACK_LOADED:
+        try:
+            emoji_set = await bot.get_sticker_set(name=_EMOJI_PACK_NAME)
+            for sticker in emoji_set.stickers:
+                emoji = getattr(sticker, "emoji", None)
+                custom_id = getattr(sticker, "custom_emoji_id", None)
+                if emoji and custom_id:
+                    ids = _CUSTOM_EMOJI_IDS.setdefault(emoji, [])
+                    custom_id = str(custom_id)
+                    if custom_id not in ids:
+                        ids.append(custom_id)
+            _EMOJI_PACK_LOADED = True
+        except Exception:
+            logger.debug("Could not load Alexa animated emoji pack", exc_info=True)
+    if not _STICKER_PACK_LOADED:
+        try:
+            sticker_set = await bot.get_sticker_set(name=_STICKER_PACK_NAME)
+            _PACK_STICKERS = list(sticker_set.stickers or [])
+            _STICKER_PACK_LOADED = True
+        except Exception:
+            logger.debug("Could not load Alexa video sticker pack", exc_info=True)
+
+
+def _sticker_reaction_emoji(text: str) -> set[str]:
+    """Return emoji themes that fit the current exchange, if any."""
+    value = (text or "").casefold()
+    themes = (
+        (("😂", "🤣", "😆", "😹", "😜"), ("haha", "hehe", "lol", "lmao", "joke", "funny", "😂", "🤣")),
+        (("❤️", "😍", "🥰", "😘", "🫶"), ("thanks", "thank you", "love", "cute", "sweet", "❤️", "🥰", "😘")),
+        (("😭", "😢", "🥺", "😔"), ("sad", "miss", "sorry", "cry", "upset", "😭", "😢", "🥺")),
+        (("🎉", "🥳", "👏", "✨"), ("congrats", "congratulations", "happy birthday", "well done", "yay", "🎉", "🥳")),
+        (("😮", "😳", "😱"), ("really?", "seriously", "shocked", "surprise", "omg", "😮", "😳", "😱")),
+        (("😡", "😠", "🙄"), ("angry", "annoyed", "irritated", "ugh", "😡", "😠", "🙄")),
+    )
+    for emojis, words in themes:
+        if any(word in value for word in words):
+            return set(emojis)
+    return set()
+
+
+async def _maybe_send_pack_sticker(message: Message, items) -> None:
+    """Occasionally add one context-matched pack sticker, never on every reply."""
+    import random
+
+    if not _PACK_STICKERS or not items:
+        return
+    if any(getattr(item, "kind", None) == "sticker" for item in items):
+        return
+    reply_text = " ".join(
+        str(getattr(item, "value", "")) for item in items
+        if getattr(item, "kind", None) == "text"
+    )
+    theme = _sticker_reaction_emoji(
+        (message.text or message.caption or "") + " " + reply_text
+    )
+    if not theme or random.random() >= 0.16:
+        return
+    candidates = [
+        sticker for sticker in _PACK_STICKERS
+        if getattr(sticker, "emoji", None) in theme
+    ]
+    if not candidates:
+        return
+    sticker = random.choice(candidates)
+    try:
+        await message.bot.send_sticker(
+            message.chat.id,
+            sticker.file_id,
+            reply_parameters=ReplyParameters(message_id=message.message_id),
+        )
+    except Exception:
+        logger.debug("Could not send Alexa pack sticker", exc_info=True)
+
+
+
+async def _is_direct_call(message: Message, text: str) -> bool:
+    global _bot_username, _bot_id
+    if message.chat.type == ChatType.PRIVATE:
+        return True
+    if message.reply_to_message and message.reply_to_message.from_user:
+        if message.reply_to_message.from_user.id == message.bot.id:
+            return True
+    if _bot_username is None or _bot_id is None:
+        try:
+            me = await message.bot.get_me()
+            _bot_username = (me.username or "").casefold()
+            _bot_id = me.id
+        except Exception:
+            _bot_username, _bot_id = "", message.bot.id
+    entities = message.entities or message.caption_entities or []
+    for entity in entities:
+        entity_type = getattr(entity.type, "value", entity.type)
+        if entity_type == "text_mention" and entity.user and entity.user.id == message.bot.id:
+            return True
+        if entity_type == "mention" and _bot_username:
+            mention = text[entity.offset:entity.offset + entity.length].casefold()
+            if mention == "@" + _bot_username:
+                return True
+    return bool(
+        re.search(r"(?i)(?<![\w@])alexa(?![\w])", text)
+        or (_bot_username and re.search(
+            rf"(?i)(?<![\w@])@{re.escape(_bot_username)}(?![\w])", text
+        ))
+    )
+
+
+def _clean_direct_text(text: str, username: str) -> str:
+    value = text or ""
+    if username:
+        value = re.sub(rf"(?i)(?<![\w@])@{re.escape(username)}(?![\w])", "", value)
+    value = re.sub(r"(?i)^\s*alexa\b[\s,:;.!?—-]*", "", value)
+    return value.strip() or "Alexa"
+
+
+async def _owner_chat_enabled(db_session: AsyncSession | None) -> bool:
+    if not is_chat_enabled():
+        return False
+    if db_session is None:
+        return True
+    try:
+        setting = await db_session.get(GlobalSetting, "owner_ai_chat_enabled")
+        return setting is None or setting.value != "0"
+    except Exception:
+        logger.warning("Could not read owner AI chat switch; allowing chat", exc_info=True)
+        return True
+
+
+async def _keep_typing(bot, chat_id: int) -> None:
+    """Refresh Telegram's short-lived typing status until generation ends."""
+    while True:
+        try:
+            await bot.send_chat_action(chat_id=chat_id, action="typing")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.debug("Could not refresh Alexa typing status", exc_info=True)
+        await asyncio.sleep(4)
+
+
+
+_CUSTOM_EMOJI_IDS = {
+    "🌸": [
+        "6334598469746952256"
+    ],
+    "🙅‍♀": [
+        "6334771638533359276"
+    ],
+    "😣": [
+        "6334492173601343643"
+    ],
+    "😘": [
+        "6097980951814475221",
+        "6334672948774831861",
+        "6334406334384965287",
+        "6334719188392740438"
+    ],
+    "😴": [
+        "6334517028577085717"
+    ],
+    "🙂": [
+        "6334569891034564332"
+    ],
+    "😀": [
+        "6334331674968458665"
+    ],
+    "💃": [
+        "6334346776073471787"
+    ],
+    "👯‍♀": [
+        "6334338293513062290"
+    ],
+    "📢": [
+        "6334406115341633473"
+    ],
+    "🥁": [
+        "6334529303593617491"
+    ],
+    "🫶": [
+        "6334525760245597578"
+    ],
+    "❤️": [
+        "6334832949191509666"
+    ],
+    "🎊": [
+        "6334381440754517833"
+    ],
+    "✨": [
+        "6334867575217850170"
+    ],
+    "🛴": [
+        "6334681229471779175"
+    ],
+    "🍼": [
+        "6334648089504122382",
+        "6334453153823459140"
+    ],
+    "😎": [
+        "6334696528145286813",
+        "5431737571795302117"
+    ],
+    "🧐": [
+        "6334471179801200139"
+    ],
+    "🥤": [
+        "6332227450231064055"
+    ],
+    "😠": [
+        "6332316673881671142",
+        "6334667726094599941"
+    ],
+    "💪": [
+        "6334426975997789902"
+    ],
+    "🥹": [
+        "6334669809153738968",
+        "6334499483635682210"
+    ],
+    "🍟": [
+        "6334578712897390468"
+    ],
+    "😐": [
+        "6334443421427566103",
+        "5431794853774128339"
+    ],
+    "👷": [
+        "6334528491844798409"
+    ],
+    "👊": [
+        "6334333036473091884"
+    ],
+    "🧋": [
+        "6334789677396002338"
+    ],
+    "🛵": [
+        "6332569548671158159"
+    ],
+    "😭": [
+        "6334647913410463156",
+        "6334754651937703379",
+        "6334693345574520541"
+    ],
+    "😨": [
+        "6334547209312274007"
+    ],
+    "😰": [
+        "6334323261127526515"
+    ],
+    "🌟": [
+        "5429329916208379953",
+        "5429508080041751441",
+        "5431768177732251316",
+        "5431690206895959579",
+        "5431467650280614871",
+        "5431408036134547695"
+    ],
+    "🦕": [
+        "5429213136047597208"
+    ],
+    "🖤": [
+        "5431506068763076885"
+    ],
+    "🌼": [
+        "5431401615158438724",
+        "5431724064123152798"
+    ],
+    "🙄": [
+        "5431494631265169545"
+    ],
+    "😋": [
+        "5431477051964025198"
+    ],
+    "😏": [
+        "5431708834169123919"
+    ],
+    "😆": [
+        "5431667752806934873"
+    ],
+    "😥": [
+        "5431498526800507104"
+    ],
+    "😔": [
+        "5431361998380100160",
+        "5431695545540309542"
+    ],
+    "😍": [
+        "5431534123489456787"
+    ],
+    "🫂": [
+        "5431521152688224283"
+    ],
+    "🦦": [
+        "5431856267511494171"
+    ],
+    "😁": [
+        "5431902597323713199"
+    ],
+    "😪": [
+        "5431368737183791045"
+    ],
+    "🥱": [
+        "5431642571413681487"
+    ],
+    "🥰": [
+        "5431864183136217360",
+        "5431730863056382465"
+    ],
+    "☺️": [
+        "5431811449527757792",
+        "5436151505390434632",
+        "5436017223237923905"
+    ],
+    "😜": [
+        "5431825189128139554"
+    ],
+    "✋": [
+        "5431640806182123285"
+    ],
+    "😳": [
+        "5431519344506990349"
+    ],
+    "😃": [
+        "5431362810128921606"
+    ],
+    "🤩": [
+        "5433825067635077339",
+        "5436039896370279685",
+        "5436147536840648902",
+        "5435918340205863147",
+        "5435920650898275023",
+        "5435976378098939314",
+        "5436015857438321155",
+        "5434144321144127338",
+        "5435907366564424575",
+        "5436073989820674364",
+        "5435977761078409152",
+        "5433870383835018558"
+    ],
+    "💜": [
+        "5434027768616614311"
+    ],
+    "🧠": [
+        "5433661596884825129"
+    ],
+    "🌧": [
+        "5436055912303324345"
+    ],
+    "😛": [
+        "5433660888215221686"
+    ]
+}
+
+def _custom_emoji_id(value: str) -> str | None:
+    normalized = value.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "")
+    ids = (
+        _CUSTOM_EMOJI_IDS.get(value)
+        or _CUSTOM_EMOJI_IDS.get(normalized)
+        or next(
+            (candidate_ids for candidate, candidate_ids in _CUSTOM_EMOJI_IDS.items()
+             if candidate.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "") == normalized),
+            None,
+        )
+    )
+    if not ids:
+        return None
+    import random
+    return random.choice(ids)
+
+
+def _custom_emoji_entities(text: str) -> list[MessageEntity]:
+    """Create Telegram custom-emoji entities for mapped emoji anywhere in a text reply."""
+    variants = set()
+    for emoji in _CUSTOM_EMOJI_IDS:
+        variants.add(emoji)
+        variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
+        variants.add(emoji + chr(0xFE0F))
+        variants.add(emoji + chr(0xFE0E))
+    pattern = re.compile("|".join(re.escape(item) for item in sorted(variants, key=len, reverse=True)))
+    entities = []
+    for match in pattern.finditer(text or ""):
+        emoji_id = _custom_emoji_id(match.group())
+        if not emoji_id:
+            continue
+        prefix = (text or "")[:match.start()]
+        value = match.group()
+        entities.append(MessageEntity(
+            type="custom_emoji",
+            offset=len(prefix.encode("utf-16-le")) // 2,
+            length=len(value.encode("utf-16-le")) // 2,
+            custom_emoji_id=emoji_id,
+        ))
+    return entities
+
+
+async def _send_items(message: Message, items, placeholder: Message | None = None) -> None:
+    first = True
+    await _load_reaction_packs(message.bot)
+    for item in items:
+        if item.kind == "text" and item.value.strip():
+            text_value = item.value[:4000]
+            entities = _custom_emoji_entities(text_value)
+            if first and placeholder is not None:
+                await placeholder.edit_text(text_value, entities=entities or None)
+            elif first:
+                # Anchor Alexa's first visible answer to the exact user message.
+                await message.reply(text_value, entities=entities or None)
+            else:
+                await message.bot.send_message(
+                    message.chat.id,
+                    text_value,
+                    entities=entities or None,
+                    reply_parameters=ReplyParameters(message_id=message.message_id),
+                )
+            first = False
+        elif item.kind == "emoji" and item.value:
+            if first and placeholder is not None:
+                try:
+                    await placeholder.delete()
+                except Exception:
+                    logger.debug("Could not remove temporary chat placeholder", exc_info=True)
+            emoji_id = _custom_emoji_id(item.value)
+            if emoji_id:
+                entity_length = len(item.value.encode('utf-16-le')) // 2
+                await message.bot.send_message(
+                    message.chat.id, item.value,
+                    entities=[MessageEntity(type='custom_emoji', offset=0, length=entity_length, custom_emoji_id=emoji_id)],
+                    reply_parameters=ReplyParameters(message_id=message.message_id),
+                )
+            else:
+                await message.bot.send_message(
+                    message.chat.id,
+                    item.value,
+                    reply_parameters=ReplyParameters(message_id=message.message_id),
+                )
+            first = False
+        elif item.kind == "sticker" and item.value:
+            if first and placeholder is not None:
+                try:
+                    await placeholder.delete()
+                except Exception:
+                    logger.debug("Could not remove temporary chat placeholder", exc_info=True)
+            await message.bot.send_sticker(
+                message.chat.id, item.value,
+                reply_parameters=ReplyParameters(message_id=message.message_id),
+            )
+            first = False
+    if first and placeholder is not None:
+        try:
+            await placeholder.delete()
+        except Exception:
+            logger.debug("Could not remove empty chat placeholder", exc_info=True)
+
+
+@router.message(
+    F.chat.type.in_({ChatType.PRIVATE, ChatType.GROUP, ChatType.SUPERGROUP}),
+    F.text | F.caption,
+)
+async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> None:
+    user = message.from_user
+    if not user or user.is_bot:
+        return
+    text = (message.text or message.caption or "").strip()
+    if not text or text.startswith("/") or not await _owner_chat_enabled(db_session):
+        return
+
+    is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
+    placeholder = None
+    typing_task = None
+    try:
+        direct = await _is_direct_call(message, text)
+        brain = get_brain()
+        # Telegram typing status expires quickly; refresh it until generation ends.
+        typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
+        # Keep Telegram's typing indicator while providers generate. Do not
+        # send an ellipsis placeholder: slow/empty provider responses must not
+        # look like Alexa is replying with "…" to every message.
+        if is_group and not direct:
+            # The supplied package observes group conversation and speaks only
+            # when its own chime rules decide a natural contribution is useful.
+            items = await brain.maybe_chime(
+                message.chat.id, user.id, user.full_name or user.username or "Member", text
+            )
+        else:
+            clean = _clean_direct_text(text, _bot_username or "")
+            if message.reply_to_message and not clean and message.reply_to_message.text:
+                clean = message.reply_to_message.text
+            items = await brain.reply_rich(
+                message.chat.id,
+                user.id,
+                user.full_name or user.username or "Member",
+                clean,
+                is_group=is_group,
+            )
+        if items:
+            await _send_items(message, items, placeholder=placeholder)
+            await _maybe_send_pack_sticker(message, items)
+        elif placeholder is not None:
+            await placeholder.delete()
+    except Exception:
+        if placeholder is not None:
+            try:
+                await placeholder.delete()
+            except Exception:
+                logger.debug("Could not remove failed chat placeholder", exc_info=True)
+        logger.exception("Alexa AI package failed for chat_id=%s; staying silent", message.chat.id)
+    finally:
+        if typing_task is not None:
+            typing_task.cancel()
+            try:
+                await typing_task
+            except asyncio.CancelledError:
+                pass
