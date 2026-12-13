@@ -35,7 +35,7 @@ class CustomEmojiExtractionTests(unittest.TestCase):
             [(entity.type, entity.offset, entity.length, entity.custom_emoji_id) for entity in entities],
             [
                 ("custom_emoji", 3, 2, "6334331674968458665"),
-                ("custom_emoji", 5, 1, "6334598469746952256"),
+                ("custom_emoji", 5, 2, "6334598469746952256"),
             ],
         )
 
@@ -43,7 +43,7 @@ class CustomEmojiExtractionTests(unittest.TestCase):
         entities = _custom_emoji_entities("🌸️")
         self.assertEqual(len(entities), 1)
         self.assertEqual(entities[0].offset, 0)
-        self.assertEqual(entities[0].length, 2)
+        self.assertEqual(entities[0].length, 3)
         self.assertEqual(entities[0].custom_emoji_id, "6334598469746952256")
 
     def test_custom_emoji_matching_ignores_variation_selectors(self):
