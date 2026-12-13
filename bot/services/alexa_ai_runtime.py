@@ -131,7 +131,7 @@ def _configure_environment() -> None:
         "MAX_TOKENS": "220",
         "TEMPERATURE": "0.78",
         "USER_COOLDOWN": "0",
-        "REQUEST_TIMEOUT": "12",
+        "REQUEST_TIMEOUT": "15",
         "REPLY_DEADLINE": "45",
         "PROVIDER_ORDER": "gemini,groq,cloudflare,openai,ollama,zai,sambanova,huggingface,openrouter,together",
         "DB_PATH": os.getenv("ALEXA_AI_DB_PATH", "alexa_ai_memory.db"),
