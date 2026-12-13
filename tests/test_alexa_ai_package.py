@@ -46,8 +46,8 @@ def test_cloudflare_tokens_are_paired_with_distinct_account_ids(monkeypatch):
     _load_package()
     from alexa_ai.providers import ProviderPool
 
-    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_IDS", "account-one,account-two")
-    monkeypatch.setenv("CLOUDFLARE_API_TOKENS", "token-one,token-two")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_IDS", "account-one,account-two,account-three,account-four,account-five")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKENS", "token-one,token-two,token-three,token-four,token-five")
     monkeypatch.setenv("CLOUDFLARE_API_KEYS", "")
     monkeypatch.setenv("CLOUDFLARE_API_KEY", "")
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "")
@@ -55,10 +55,9 @@ def test_cloudflare_tokens_are_paired_with_distinct_account_ids(monkeypatch):
     pool = ProviderPool.from_env()
     try:
         endpoints = pool.by_provider["cloudflare"]
-        assert len(endpoints) == 2
-        assert [item.key for item in endpoints] == ["token-one", "token-two"]
-        assert "account-one" in endpoints[0].base
-        assert "account-two" in endpoints[1].base
+        assert len(endpoints) == 5
+        assert [item.key for item in endpoints] == ["token-one", "token-two", "token-three", "token-four", "token-five"]
+        assert all(f"account-{name}" in endpoint.base for name, endpoint in zip(("one", "two", "three", "four", "five"), endpoints))
     finally:
         asyncio.run(pool.client.aclose())
 
