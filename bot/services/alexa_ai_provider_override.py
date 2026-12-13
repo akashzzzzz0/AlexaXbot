@@ -44,6 +44,16 @@ class ProviderPool:
             base = os.getenv(f"{name.upper()}_BASE_URL", base)
             model = os.getenv(f"{name.upper()}_MODEL", model)
             keys = get_keys(name)
+            if name == "cloudflare":
+                # The runtime keeps account-matched Cloudflare credentials in this
+                # dedicated variable; include it explicitly in provider discovery.
+                token_keys = [
+                    token.strip()
+                    for token in os.getenv("CLOUDFLARE_API_TOKENS", "").split(",")
+                    if token.strip()
+                ]
+                if token_keys:
+                    keys = token_keys
             if name == "ollama" and not keys and os.getenv("OLLAMA_BASE_URL"):
                 keys = [""]
             accounts = [
