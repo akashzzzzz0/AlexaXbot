@@ -126,26 +126,30 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
         direct = await _is_direct_call(message, text)
         brain = get_brain()
         await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")
-        # Show the outgoing message immediately instead of leaving users with
-        # only a short-lived typing indicator while the provider generates.
-        placeholder = await message.answer("…")
+
         if is_group and not direct:
-            # The supplied package observes group conversation and speaks only
-            # when its own chime rules decide a natural contribution is useful.
+            # Let the package decide whether to chime before sending anything.
+            # A silent group turn must not leave a visible "…" placeholder behind.
             items = await brain.maybe_chime(
                 message.chat.id, user.id, user.full_name or user.username or "Member", text
             )
-        else:
-            clean = _clean_direct_text(text, _bot_username or "")
-            if message.reply_to_message and not clean and message.reply_to_message.text:
-                clean = message.reply_to_message.text
-            items = await brain.reply_rich(
-                message.chat.id,
-                user.id,
-                user.full_name or user.username or "Member",
-                clean,
-                is_group=is_group,
-            )
+            if items:
+                await _send_items(message, items)
+            return
+
+        # Direct mentions/replies and private chats get a temporary placeholder
+        # that is replaced by the generated reply.
+        placeholder = await message.answer("…")
+        clean = _clean_direct_text(text, _bot_username or "")
+        if message.reply_to_message and not clean and message.reply_to_message.text:
+            clean = message.reply_to_message.text
+        items = await brain.reply_rich(
+            message.chat.id,
+            user.id,
+            user.full_name or user.username or "Member",
+            clean,
+            is_group=is_group,
+        )
         if items:
             await _send_items(message, items, placeholder=placeholder)
         elif placeholder is not None:
