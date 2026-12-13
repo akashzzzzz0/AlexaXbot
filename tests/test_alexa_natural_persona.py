@@ -18,3 +18,12 @@ def test_alexa_persona_handles_anger_without_canned_refusals():
     assert "brief, assertive boundary" in source
     assert "I can't help with this" in source
     assert '"HISTORY_LIMIT": "20"' in source
+
+
+def test_alexa_gives_complete_but_concise_answers_for_all_fallback_providers():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "Give a complete answer to the actual question" in source
+    assert "one to three natural" in source
+    assert "Never pad the answer into a long paragraph" in source
+    assert '"MAX_TOKENS": "320"' in source
+    assert '"PROVIDER_ORDER": "gemini,groq,cloudflare,openai,ollama,zai,sambanova,huggingface,openrouter,together"' in source
