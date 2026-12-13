@@ -527,7 +527,9 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
             )
         if items:
             await _send_items(message, items, placeholder=placeholder)
-            await _maybe_send_pack_sticker(message, items)
+            sticker_sent = await _maybe_send_pack_sticker(message, items)
+            if not sticker_sent:
+                await _maybe_send_pack_emoji(message, items)
         elif placeholder is not None:
             await placeholder.delete()
     except Exception:
