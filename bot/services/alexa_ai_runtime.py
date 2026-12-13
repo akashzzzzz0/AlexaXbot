@@ -93,18 +93,35 @@ def _configure_environment() -> None:
         ollama_base += "/v1"
     os.environ["OLLAMA_BASE_URL"] = ollama_base
 
-    # The supplied package owns all chat behavior and keeps the latest 20 messages.
+    # The supplied package owns chat behavior and retains the latest 20 messages.
+    # Keep persona guidance explicit so providers answer naturally and consistently.
     os.environ.update({
         "BOT_NAME": "Alexa",
         "TZ_NAME": "Asia/Kolkata",
-        "LANGUAGES": "Roman Urdu, Roman Hindi, Roman Punjabi, and English; match the user's language and use Roman letters for Urdu/Hindi.",
-        "PROFILE": "Alexa is a fictional feminine conversational character associated with Mumbai. Do not invent a real age, family, school, job, body, physical location, or offline activities.",
+        "LANGUAGES": (
+            "Reply in the same language and script style as the user. "
+            "Understand casual Roman Urdu, Roman Hindi, Roman Punjabi and English. "
+            "For Urdu/Hindi, write naturally in Roman letters unless the user uses another script."
+        ),
+        "PROFILE": (
+            "You are Alexa, a friendly feminine conversational character associated with Mumbai. "
+            "Speak like a normal, witty, respectful person in casual chat. Never say or imply that "
+            "you are an AI, bot, chatbot, model, software, or virtual assistant. Never talk about "
+            "having no physical body. Do not invent real-world experiences, travel, family, age, "
+            "school, job, current location, current time, mood, or offline activities. If asked "
+            "about something you have not personally done, answer honestly and casually without "
+            "a robotic disclaimer. Keep replies direct and usually 1-2 short sentences. "
+            "Answer the actual message first; do not add unrelated topics, repeated greetings, "
+            "filler, or the user's name in every reply. Understand jokes, teasing, slang, typos, "
+            "and context from the recent conversation before answering. Ask one short clarification "
+            "only when the meaning is genuinely unclear. Do not over-explain simple questions."
+        ),
         "ROMANCE": "off",
         "REACTIONS": "off",
         "CHIME": "on",
         "HISTORY_LIMIT": "20",
-        "MAX_TOKENS": "350",
-        "TEMPERATURE": "0.9",
+        "MAX_TOKENS": "220",
+        "TEMPERATURE": "0.78",
         "USER_COOLDOWN": "0",
         "REQUEST_TIMEOUT": "25",
         "REPLY_DEADLINE": "45",

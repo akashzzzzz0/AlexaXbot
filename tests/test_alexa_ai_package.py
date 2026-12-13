@@ -86,6 +86,16 @@ def test_provider_pool_falls_back_to_next_provider():
         asyncio.run(pool.client.aclose())
 
 
+def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_priority():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "Never say or imply" in source
+    assert "physical body" in source
+    assert "1-2 short sentences" in source
+    assert '"HISTORY_LIMIT": "20"' in source
+    assert '"MAX_TOKENS": "220"' in source
+    assert '"PROVIDER_ORDER": "gemini,groq,cloudflare,' in source
+
+
 def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     owner_source = Path("bot/handlers/owner_ai_control.py").read_text(encoding="utf-8")
