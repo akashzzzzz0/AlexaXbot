@@ -33,7 +33,7 @@ def test_mock_conversation_flow_keeps_replies_short_and_contextual():
         latest = messages[-1]["content"]
         expected = dict(turns)[latest]
         # The provider receives the preceding conversation, not just the latest text.
-        assert len(messages) == len(history) + 1
+        assert len(messages) == len(history)
         return expected
 
     pool._try = fake_try
