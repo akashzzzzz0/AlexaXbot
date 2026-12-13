@@ -163,17 +163,29 @@ for callback in keyboard_callbacks:
     if callback not in exact_callbacks and not any(callback.startswith(prefix) for prefix in callback_prefixes):
         errors.append(f"Keyboard callback has no matching callback-query handler: {callback}")
 
-# Alexa conversation quality contract: retain persisted history, but bound each model request.
+# Alexa conversation quality contract: the supplied package owns chat behavior and memory.
 ai_chat_source = (ROOT / "bot" / "handlers" / "ai_chat.py").read_text(encoding="utf-8")
-for needle in (
-    "_AI_CONTEXT_LIMIT = 20",
-    "recent_history = list(history)[-max(0, _AI_CONTEXT_LIMIT - 1):]",
-    "latest twenty individual user/assistant messages",
-    "always reply in Roman letters",
-    "Never invent facts, memories",
-):
+runtime_source = (ROOT / "bot" / "services" / "alexa_ai_runtime.py").read_text(encoding="utf-8")
+for needle in ("get_brain", "brain.reply_rich", "brain.maybe_chime", "is_chat_enabled"):
     if needle not in ai_chat_source:
-        errors.append(f"Alexa conversation quality regression: missing {needle!r}")
+        errors.append(f"Alexa chat integration regression: missing {needle!r}")
+for needle in ('"HISTORY_LIMIT": "20"', '"PROVIDER_ORDER": "cloudflare,gemini,groq,openai,ollama,zai,sambanova,huggingface,openrouter,together"', '"ROMANCE": "off"'):
+    if needle not in runtime_source:
+        errors.append(f"Supplied Alexa AI runtime configuration missing {needle!r}")
+package_path = ROOT / "bot" / "services" / "alexa_ai_chat_package.zip"
+try:
+    import zipfile
+    with zipfile.ZipFile(package_path) as package:
+        package_names = set(package.namelist())
+    expected_modules = {
+        "alexa_ai/__init__.py", "alexa_ai/brain.py", "alexa_ai/config.py",
+        "alexa_ai/emotion.py", "alexa_ai/memory.py", "alexa_ai/persona.py",
+        "alexa_ai/providers.py", "alexa_ai/stickers.py",
+    }
+    if not expected_modules.issubset(package_names):
+        errors.append("Supplied Alexa AI package is incomplete")
+except Exception as exc:
+    errors.append(f"Could not inspect supplied Alexa AI package: {exc}")
 
 if errors:
     print("SMOKE CHECK FAILED")

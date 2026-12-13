@@ -1,0 +1,96 @@
+import asyncio
+import sys
+import zipfile
+from pathlib import Path
+
+PACKAGE = Path("bot/services/alexa_ai_chat_package.zip")
+
+
+def _load_package():
+    package_path = str(PACKAGE.resolve())
+    if package_path not in sys.path:
+        sys.path.insert(0, package_path)
+
+
+def test_supplied_package_contains_all_expected_modules():
+    assert PACKAGE.is_file()
+    with zipfile.ZipFile(PACKAGE) as archive:
+        names = set(archive.namelist())
+    expected = {
+        "alexa_ai/__init__.py", "alexa_ai/brain.py", "alexa_ai/config.py",
+        "alexa_ai/emotion.py", "alexa_ai/memory.py", "alexa_ai/persona.py",
+        "alexa_ai/providers.py", "alexa_ai/stickers.py",
+    }
+    assert expected <= names
+
+
+def test_supplied_package_memory_keeps_latest_twenty_messages(tmp_path):
+    _load_package()
+    from alexa_ai.memory import Memory
+
+    memory = Memory(str(tmp_path / "memory.sqlite3"), limit=20)
+    try:
+        for index in range(12):
+            memory.add(123, "user", f"user-{index}")
+            memory.add(123, "assistant", f"assistant-{index}")
+        history = memory.history(123)
+        assert len(history) == 20
+        assert history[0]["role"] == "user"
+        assert history[-1]["content"] == "assistant-11"
+        assert history[0]["content"] == "user-2"
+    finally:
+        memory.db.close()
+
+
+def test_cloudflare_tokens_are_paired_with_distinct_account_ids(monkeypatch):
+    _load_package()
+    from alexa_ai.providers import ProviderPool
+
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_IDS", "account-one,account-two")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKENS", "token-one,token-two")
+    monkeypatch.setenv("CLOUDFLARE_API_KEYS", "")
+    monkeypatch.setenv("CLOUDFLARE_API_KEY", "")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "")
+    monkeypatch.setenv("PROVIDER_ORDER", "cloudflare")
+    pool = ProviderPool.from_env()
+    try:
+        endpoints = pool.by_provider["cloudflare"]
+        assert len(endpoints) == 2
+        assert [item.key for item in endpoints] == ["token-one", "token-two"]
+        assert "account-one" in endpoints[0].base
+        assert "account-two" in endpoints[1].base
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_provider_pool_falls_back_to_next_provider():
+    _load_package()
+    from alexa_ai.providers import Endpoint, ProviderPool
+
+    pool = ProviderPool(
+        [
+            Endpoint("groq", 0, "https://groq.invalid/v1", "model", "key", 0, {}),
+            Endpoint("openai", 0, "https://openai.invalid/v1", "model", "key", 0, {}),
+        ],
+        ["groq", "openai"],
+        timeout=1,
+    )
+
+    async def fake_try(endpoint, messages, max_tokens, temperature):
+        return None if endpoint.provider == "groq" else "fallback-answer"
+
+    pool._try = fake_try
+    try:
+        answer = asyncio.run(pool.chat([{"role": "user", "content": "hello"}]))
+        assert answer == "fallback-answer"
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
+    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    owner_source = Path("bot/handlers/owner_ai_control.py").read_text(encoding="utf-8")
+    assert "get_brain" in source
+    assert "alexa_brain_adapter" not in source
+    assert "ai_chat_provider" not in source
+    assert "get_brain().pool.chat" in owner_source
