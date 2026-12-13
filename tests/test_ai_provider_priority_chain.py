@@ -78,6 +78,27 @@ class StrictProviderPriorityTests(unittest.IsolatedAsyncioTestCase):
             ])
 
 
+    def test_fifth_cloudflare_account_credentials_are_loaded(self):
+        with (
+            patch.object(ai, "_cloudflare_account_id", return_value="cf-1"),
+            patch.object(ai, "_cloudflare_api_token", return_value="token-1"),
+            patch.object(ai.settings, "CLOUDFLARE_ACCOUNT_ID_2", "cf-2", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_API_TOKEN_2", "token-2", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_ACCOUNT_ID_3", "cf-3", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_API_TOKEN_3", "token-3", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_ACCOUNT_ID_4", "cf-4", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_API_TOKEN_4", "token-4", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_ACCOUNT_ID_5", "cf-5", create=True),
+            patch.object(ai.settings, "CLOUDFLARE_API_TOKEN_5", "token-5", create=True),
+        ):
+            self.assertEqual(ai._cloudflare_accounts(), [
+                ("cf-1", "token-1"),
+                ("cf-2", "token-2"),
+                ("cf-3", "token-3"),
+                ("cf-4", "token-4"),
+                ("cf-5", "token-5"),
+            ])
+
     def test_fourth_groq_api_key_is_loaded(self):
         with (
             patch.object(ai.settings, "GROQ_API_KEY", "groq-key-one", create=True),
