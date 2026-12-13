@@ -101,7 +101,7 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "1-2 short sentences" not in source
     assert '"HISTORY_LIMIT": "20"' in source
     assert '"MAX_TOKENS": "220"' in source
-    assert '"PROVIDER_ORDER": "groq,cloudflare,gemini,' in source
+    assert '"PROVIDER_ORDER": "gemini,groq,cloudflare,' in source
 
 
 def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
@@ -232,3 +232,47 @@ def test_groq_keys_rotate_between_chat_requests():
     assert 'by_provider[provider]' in provider
     assert "self.rr[provider] += 1" in provider
     assert "endpoints[start:] + endpoints[:start]" in provider
+
+
+def test_gemini_keys_are_tried_before_groq_and_cloudflare_fallback():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "alexa_ai.providers", Path("bot/services/alexa_ai_provider_override.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["alexa_ai.providers"] = module
+    spec.loader.exec_module(module)
+
+    Endpoint, ProviderPool = module.Endpoint, module.ProviderPool
+    gemini = [
+        Endpoint("gemini", i, "https://gemini.invalid/v1", "model", f"g{i}", 0, {})
+        for i in range(7)
+    ]
+    groq = [
+        Endpoint("groq", i, "https://groq.invalid/v1", "model", f"r{i}", 0, {})
+        for i in range(3)
+    ]
+    cloudflare = [
+        Endpoint("cloudflare", i, f"https://cf{i}.invalid/v1", "model", f"c{i}", 0, {})
+        for i in range(5)
+    ]
+    pool = ProviderPool(gemini + groq + cloudflare, ["gemini", "groq", "cloudflare"], timeout=1)
+    pool.deadline = 90
+    attempted = []
+
+    async def fake_try(endpoint, messages, max_tokens, temperature):
+        attempted.append((endpoint.provider, endpoint.key))
+        return "fallback reply" if endpoint.provider == "cloudflare" else None
+
+    pool._try = fake_try
+    try:
+        answer = asyncio.run(pool.chat([{"role": "user", "content": "hello"}]))
+        assert answer == "fallback reply"
+        assert attempted == [
+            *((("gemini", f"g{i}") for i in range(7))),
+            *((("groq", f"r{i}") for i in range(3))),
+            ("cloudflare", "c0"),
+        ]
+    finally:
+        asyncio.run(pool.client.aclose())
