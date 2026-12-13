@@ -57,10 +57,6 @@ class CustomEmojiExtractionTests(unittest.TestCase):
         self.assertEqual(_extract_custom_emoji_ids("plain text", None), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ContextMatchedPackEmojiTests(unittest.TestCase):
     def test_greeting_selects_a_mapped_premium_emoji(self):
         from bot.handlers.ai_chat import _pack_emoji_for_context
@@ -80,3 +76,7 @@ class ContextMatchedPackEmojiTests(unittest.TestCase):
         from bot.handlers.ai_chat import _pack_emoji_for_context
 
         self.assertIsNone(_pack_emoji_for_context("The database migration completed."))
+
+
+if __name__ == "__main__":
+    unittest.main()
