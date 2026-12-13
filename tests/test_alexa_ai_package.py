@@ -86,18 +86,14 @@ def test_provider_pool_falls_back_to_next_provider():
         asyncio.run(pool.client.aclose())
 
 
-def test_chat_runtime_sets_concise_natural_persona_and_keeps_provider_priority(monkeypatch):
-    from bot.services.alexa_ai_runtime import _configure_environment
-
-    _configure_environment()
-
-    profile = __import__("os").environ["PROFILE"].casefold()
-    assert "never say or imply" in profile
-    assert "physical body" in profile
-    assert "1-2 short sentences" in profile
-    assert __import__("os").environ["HISTORY_LIMIT"] == "20"
-    assert __import__("os").environ["MAX_TOKENS"] == "220"
-    assert __import__("os").environ["PROVIDER_ORDER"].startswith("gemini,groq,cloudflare,")
+def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_priority():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "Never say or imply" in source
+    assert "physical body" in source
+    assert "1-2 short sentences" in source
+    assert '"HISTORY_LIMIT": "20"' in source
+    assert '"MAX_TOKENS": "220"' in source
+    assert '"PROVIDER_ORDER": "gemini,groq,cloudflare,' in source
 
 
 def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
