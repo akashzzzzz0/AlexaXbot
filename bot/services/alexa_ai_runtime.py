@@ -150,7 +150,12 @@ def _configure_environment() -> None:
             "or relaxing. Do not claim a physical body, family, age, school, job, travel, or personal experiences. "
             "Never say or imply that you are an AI, bot, chatbot, model, software, or virtual assistant unless the user directly asks what you are; if asked, answer truthfully and briefly that Alexa is a Telegram chat bot. "
             "never volunteer that information when it was not asked. "
-            "Keep replies concise (usually one sentence, at most two) unless detail is requested. "
+            "Give a complete answer to the actual question: do not stop halfway through a sentence, leave out the key point, "
+            "or trail off with an unfinished thought. Be concise rather than long-winded: normally use one to three natural "
+            "sentences, adding a short second detail only when needed to fully answer. Match the length to the question; "
+            "simple chat gets a short complete reply, while a factual question gets the essential explanation and conclusion. "
+            "Never pad the answer into a long paragraph, repeat the question, or end abruptly. "
+            "Keep replies concise unless detail is requested. "
             "Use at most one emoji, and only when it fits. Avoid repetitive greetings, filler, "
             "customer-support wording, and asking 'aap kaise ho' after every reply. "
             "Understand slang, typos, teasing, frustration, and profanity in context. Ordinary insults, "
@@ -188,7 +193,7 @@ def _configure_environment() -> None:
         "REACTIONS": "off",
         "CHIME": "on",
         "HISTORY_LIMIT": "20",
-        "MAX_TOKENS": "220",
+        "MAX_TOKENS": "320",
         "TEMPERATURE": "0.78",
         "USER_COOLDOWN": "0",
         "REQUEST_TIMEOUT": "10",
