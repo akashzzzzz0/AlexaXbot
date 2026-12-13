@@ -21,6 +21,92 @@ logger = logging.getLogger(__name__)
 _bot_username = None
 _bot_id = None
 
+# Public Telegram packs supplied by the owner. Telegram resolves current file IDs
+# at runtime, avoiding hard-coded sticker file IDs and extra runtime secrets.
+_EMOJI_PACK_NAME = "fotidiki_by_fStikBot"
+_STICKER_PACK_NAME = "video6104468803_by_vzrobot"
+_EMOJI_PACK_LOADED = False
+_STICKER_PACK_LOADED = False
+_PACK_STICKERS = []
+
+
+async def _load_reaction_packs(bot) -> None:
+    """Load the owner's public emoji/sticker packs once per process."""
+    global _EMOJI_PACK_LOADED, _STICKER_PACK_LOADED, _PACK_STICKERS
+    if not _EMOJI_PACK_LOADED:
+        try:
+            emoji_set = await bot.get_sticker_set(name=_EMOJI_PACK_NAME)
+            for sticker in emoji_set.stickers:
+                emoji = getattr(sticker, "emoji", None)
+                custom_id = getattr(sticker, "custom_emoji_id", None)
+                if emoji and custom_id:
+                    ids = _CUSTOM_EMOJI_IDS.setdefault(emoji, [])
+                    custom_id = str(custom_id)
+                    if custom_id not in ids:
+                        ids.append(custom_id)
+            _EMOJI_PACK_LOADED = True
+        except Exception:
+            logger.debug("Could not load Alexa animated emoji pack", exc_info=True)
+    if not _STICKER_PACK_LOADED:
+        try:
+            sticker_set = await bot.get_sticker_set(name=_STICKER_PACK_NAME)
+            _PACK_STICKERS = list(sticker_set.stickers or [])
+            _STICKER_PACK_LOADED = True
+        except Exception:
+            logger.debug("Could not load Alexa video sticker pack", exc_info=True)
+
+
+def _sticker_reaction_emoji(text: str) -> set[str]:
+    """Return emoji themes that fit the current exchange, if any."""
+    value = (text or "").casefold()
+    themes = (
+        (("😂", "🤣", "😆", "😹", "😜"), ("haha", "hehe", "lol", "lmao", "joke", "funny", "😂", "🤣")),
+        (("❤️", "😍", "🥰", "😘", "🫶"), ("thanks", "thank you", "love", "cute", "sweet", "❤️", "🥰", "😘")),
+        (("😭", "😢", "🥺", "😔"), ("sad", "miss", "sorry", "cry", "upset", "😭", "😢", "🥺")),
+        (("🎉", "🥳", "👏", "✨"), ("congrats", "congratulations", "happy birthday", "well done", "yay", "🎉", "🥳")),
+        (("😮", "😳", "😱"), ("really?", "seriously", "shocked", "surprise", "omg", "😮", "😳", "😱")),
+        (("😡", "😠", "🙄"), ("angry", "annoyed", "irritated", "ugh", "😡", "😠", "🙄")),
+    )
+    for emojis, words in themes:
+        if any(word in value for word in words):
+            return set(emojis)
+    return set()
+
+
+async def _maybe_send_pack_sticker(message: Message, items) -> None:
+    """Occasionally add one context-matched pack sticker, never on every reply."""
+    import random
+
+    if not _PACK_STICKERS or not items:
+        return
+    if any(getattr(item, "kind", None) == "sticker" for item in items):
+        return
+    reply_text = " ".join(
+        str(getattr(item, "value", "")) for item in items
+        if getattr(item, "kind", None) == "text"
+    )
+    theme = _sticker_reaction_emoji(
+        (message.text or message.caption or "") + " " + reply_text
+    )
+    if not theme or random.random() >= 0.16:
+        return
+    candidates = [
+        sticker for sticker in _PACK_STICKERS
+        if getattr(sticker, "emoji", None) in theme
+    ]
+    if not candidates:
+        return
+    sticker = random.choice(candidates)
+    try:
+        await message.bot.send_sticker(
+            message.chat.id,
+            sticker.file_id,
+            reply_parameters=ReplyParameters(message_id=message.message_id),
+        )
+    except Exception:
+        logger.debug("Could not send Alexa pack sticker", exc_info=True)
+
+
 
 async def _is_direct_call(message: Message, text: str) -> bool:
     global _bot_username, _bot_id
@@ -341,6 +427,7 @@ def _custom_emoji_entities(text: str) -> list[MessageEntity]:
 
 
 async def _send_items(message: Message, items, placeholder: Message | None = None) -> None:
+    await _load_reaction_packs(message.bot)
     first = True
     for item in items:
         if item.kind == "text" and item.value.strip():
@@ -440,6 +527,7 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
             )
         if items:
             await _send_items(message, items, placeholder=placeholder)
+            await _maybe_send_pack_sticker(message, items)
         elif placeholder is not None:
             await placeholder.delete()
     except Exception:
