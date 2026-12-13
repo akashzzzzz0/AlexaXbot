@@ -59,3 +59,24 @@ class CustomEmojiExtractionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ContextMatchedPackEmojiTests(unittest.TestCase):
+    def test_greeting_selects_a_mapped_premium_emoji(self):
+        from bot.handlers.ai_chat import _pack_emoji_for_context
+
+        emoji = _pack_emoji_for_context("Namaste Alexa baby, kaise ho?")
+        self.assertIn(emoji, {"🙂", "🌸", "✨", "🌼", "🌟"})
+        self.assertTrue(_custom_emoji_entities(emoji))
+
+    def test_thanks_selects_a_mapped_premium_emoji(self):
+        from bot.handlers.ai_chat import _pack_emoji_for_context
+
+        emoji = _pack_emoji_for_context("Shukriya, thank you!")
+        self.assertIn(emoji, {"🫶", "❤️", "🥹", "😘"})
+        self.assertTrue(_custom_emoji_entities(emoji))
+
+    def test_unrelated_text_does_not_force_a_random_premium_emoji(self):
+        from bot.handlers.ai_chat import _pack_emoji_for_context
+
+        self.assertIsNone(_pack_emoji_for_context("The database migration completed."))
