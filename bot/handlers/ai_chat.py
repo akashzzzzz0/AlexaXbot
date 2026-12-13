@@ -9,7 +9,7 @@ import re
 
 from aiogram import F, Router
 from aiogram.enums import ChatType
-from aiogram.types import Message, MessageEntity
+from aiogram.types import Message, MessageEntity, ReplyParameters
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.database.models import GlobalSetting
@@ -312,9 +312,14 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             if first and placeholder is not None:
                 await placeholder.edit_text(item.value[:4000])
             elif first:
-                await message.answer(item.value[:4000])
+                # Anchor Alexa's first visible answer to the exact user message.
+                await message.reply(item.value[:4000])
             else:
-                await message.bot.send_message(message.chat.id, item.value[:4000])
+                await message.bot.send_message(
+                    message.chat.id,
+                    item.value[:4000],
+                    reply_parameters=ReplyParameters(message_id=message.message_id),
+                )
             first = False
         elif item.kind == "emoji" and item.value:
             if first and placeholder is not None:
@@ -328,9 +333,14 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                 await message.bot.send_message(
                     message.chat.id, item.value,
                     entities=[MessageEntity(type='custom_emoji', offset=0, length=entity_length, custom_emoji_id=emoji_id)],
+                    reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
             else:
-                await message.bot.send_message(message.chat.id, item.value)
+                await message.bot.send_message(
+                    message.chat.id,
+                    item.value,
+                    reply_parameters=ReplyParameters(message_id=message.message_id),
+                )
             first = False
         elif item.kind == "sticker" and item.value:
             if first and placeholder is not None:
@@ -338,7 +348,10 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                     await placeholder.delete()
                 except Exception:
                     logger.debug("Could not remove temporary chat placeholder", exc_info=True)
-            await message.bot.send_sticker(message.chat.id, item.value)
+            await message.bot.send_sticker(
+                message.chat.id, item.value,
+                reply_parameters=ReplyParameters(message_id=message.message_id),
+            )
             first = False
     if first and placeholder is not None:
         try:
