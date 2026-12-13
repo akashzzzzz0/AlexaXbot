@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "bot/handlers/ai_chat.py"
+      - "bot/handlers/owner_ai_control.py"
       - "bot/services/alexa_ai_runtime.py"
       - "bot/services/alexa_ai_chat_package.zip"
       - "tests/test_alexa_ai_package.py"
@@ -36,4 +37,4 @@ jobs:
       - name: Test supplied Alexa AI package and 20-message memory
         run: python -m pytest tests/test_alexa_ai_package.py -q
       - name: Compile chat integration and package runtime
-        run: python -m py_compile bot/handlers/ai_chat.py bot/services/alexa_ai_runtime.py
+        run: python -m py_compile bot/handlers/ai_chat.py bot/handlers/owner_ai_control.py bot/services/alexa_ai_runtime.py

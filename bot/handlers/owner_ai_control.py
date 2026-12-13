@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.config import settings
 from bot.services.ollama_ai import ollama_chat
-from bot.services.ai_chat_provider import ai_chat_completion
+from bot.services.alexa_ai_runtime import get_brain
 from bot.database.models import (GlobalSetting, Group, GroupMember, GroupSettings, SecuritySettings, User, Warning,
     Economy, Wallet, Referral, AffiliateRequest, ActionLog, GroupStats, InboxMessage, ScamReview, DailyGroupMessageStat)
 from bot.services.moderation_service import ban_user, unban_user, kick_user, mute_user, unmute_user, warn_user
@@ -222,12 +222,14 @@ async def _answer_owner_question(prompt: str) -> str:
         "that the control layer has not implemented, say it is not connected yet. Do not expose API keys or internal setup."
     )
     try:
-        answer = await ai_chat_completion(
-            [{"role": "user", "content": prompt[:3000]}],
-            system=system,
+        answer = await get_brain().pool.chat(
+            [{"role": "system", "content": system},
+             {"role": "user", "content": prompt[:3000]}],
             temperature=0.55,
             max_tokens=500,
         )
+        if not answer:
+            raise RuntimeError("No configured AI provider returned an answer")
         return html.escape(answer[:3500])
     except Exception as exc:
         logger.warning("Owner general Q&A provider chain failed: %s", type(exc).__name__)
