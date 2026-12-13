@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     BOT_TOKEN: str = ""
     DATABASE_URL: str = "sqlite+aiosqlite:///./alexa.db"
 
-    # Cloudflare Workers AI is the first chat provider in the fallback chain.
+    # Cloudflare Workers AI follows Gemini and Groq in the chat fallback chain.
     CLOUDFLARE_ACCOUNT_ID: str = ""
     CLOUDFLARE_API_TOKEN: str = ""
     # Optional second independent Cloudflare account; configure only in host secrets.
@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     CLOUDFLARE_API_TOKEN_4: str = ""
     CLOUDFLARE_AI_MODEL: str = "@cf/google/gemma-4-26b-a4b-it"
 
-    # Groq is the third chat provider; keep its key in host environment settings.
+    # Groq is the second chat provider; keep its key in host environment settings.
     GROQ_API_KEY: str = ""
     GROQ_API_KEY_1: str = ""
     GROQ_API_KEY_2: str = ""
@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     ZAI_BASE_URL: str = "https://api.z.ai/api/paas/v4"
     ZAI_MODEL: str = "glm-4.7-flash"
 
-    # Gemini key is loaded from private runtime config; never commit a real key.
+    # Gemini is the first chat provider; its key is loaded from private runtime config.
     GEMINI_API_KEY: str = ""
     GEMINI_API_KEY_2: str = ""
     # Optional comma-separated Gemini API keys; each key is tried on quota/errors.
