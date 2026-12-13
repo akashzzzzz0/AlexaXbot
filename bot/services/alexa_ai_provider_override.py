@@ -10,7 +10,7 @@ import httpx
 from .config import DEFAULT_ORDER, PROVIDERS, get_keys
 
 log = logging.getLogger("alexa.providers")
-_THINK = re.compile(r"<think>.*?(?:</think>|\\Z)", re.S | re.I)
+_THINK = re.compile(r"<think>.*?(?:</think>|\Z)", re.S | re.I)
 
 
 class Endpoint:
@@ -147,7 +147,7 @@ class ProviderPool:
                 if isinstance(item, dict):
                     delay = item.get("retryDelay")
                     if isinstance(delay, str):
-                        match = re.fullmatch(r"([0-9]+(?:\\.[0-9]+)?)(ms|s|m)", delay.strip())
+                                                match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)(ms|s|m)", delay.strip())
                         if match:
                             amount, unit = float(match.group(1)), match.group(2)
                             seconds = amount / 1000 if unit == "ms" else amount * (60 if unit == "m" else 1)
