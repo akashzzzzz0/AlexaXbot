@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 from bot.handlers.sticker_id import _extract_custom_emoji_ids
+from bot.handlers.ai_chat import _custom_emoji_entities, _custom_emoji_id
 
 
 class CustomEmojiExtractionTests(unittest.TestCase):
@@ -24,6 +25,21 @@ class CustomEmojiExtractionTests(unittest.TestCase):
         self.assertEqual(
             _extract_custom_emoji_ids("X💎", entities),
             [("X", "111"), ("💎", "222")],
+        )
+
+
+    def test_inline_custom_emoji_entities_use_utf16_offsets(self):
+        entities = _custom_emoji_entities("Hi 😀🌸!")
+        self.assertEqual(len(entities), 1)
+        self.assertEqual(entities[0].type, "custom_emoji")
+        self.assertEqual(entities[0].offset, 5)
+        self.assertEqual(entities[0].length, 2)
+        self.assertEqual(entities[0].custom_emoji_id, "6334598469746952256")
+
+    def test_custom_emoji_matching_ignores_variation_selectors(self):
+        self.assertEqual(
+            _custom_emoji_id("🌸️"),
+            "6334598469746952256",
         )
 
     def test_empty_entities_return_no_matches(self):
