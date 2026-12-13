@@ -299,25 +299,63 @@ _CUSTOM_EMOJI_IDS = {
 }
 
 def _custom_emoji_id(value: str) -> str | None:
-    ids = _CUSTOM_EMOJI_IDS.get(value) or _CUSTOM_EMOJI_IDS.get(value.replace(chr(0xFE0F), ''))
+    normalized = value.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "")
+    ids = (
+        _CUSTOM_EMOJI_IDS.get(value)
+        or _CUSTOM_EMOJI_IDS.get(normalized)
+        or next(
+            (candidate_ids for candidate, candidate_ids in _CUSTOM_EMOJI_IDS.items()
+             if candidate.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "") == normalized),
+            None,
+        )
+    )
     if not ids:
         return None
     import random
     return random.choice(ids)
 
+
+def _custom_emoji_entities(text: str) -> list[MessageEntity]:
+    """Create Telegram custom-emoji entities for mapped emoji anywhere in a text reply."""
+    variants = set()
+    for emoji in _CUSTOM_EMOJI_IDS:
+        variants.add(emoji)
+        variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
+        variants.add(emoji + chr(0xFE0F))
+        variants.add(emoji + chr(0xFE0E))
+    pattern = re.compile("|".join(re.escape(item) for item in sorted(variants, key=len, reverse=True)))
+    entities = []
+    for match in pattern.finditer(text or ""):
+        emoji_id = _custom_emoji_id(match.group())
+        if not emoji_id:
+            continue
+        prefix = (text or "")[:match.start()]
+        value = match.group()
+        entities.append(MessageEntity(
+            type="custom_emoji",
+            offset=len(prefix.encode("utf-16-le")) // 2,
+            length=len(value.encode("utf-16-le")) // 2,
+            custom_emoji_id=emoji_id,
+        ))
+    return entities
+
+
 async def _send_items(message: Message, items, placeholder: Message | None = None) -> None:
     first = True
     for item in items:
         if item.kind == "text" and item.value.strip():
+            text_value = item.value[:4000]
+            entities = _custom_emoji_entities(text_value)
             if first and placeholder is not None:
-                await placeholder.edit_text(item.value[:4000])
+                await placeholder.edit_text(text_value, entities=entities or None)
             elif first:
                 # Anchor Alexa's first visible answer to the exact user message.
-                await message.reply(item.value[:4000])
+                await message.reply(text_value, entities=entities or None)
             else:
                 await message.bot.send_message(
                     message.chat.id,
-                    item.value[:4000],
+                    text_value,
+                    entities=entities or None,
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
             first = False

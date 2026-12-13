@@ -169,11 +169,28 @@ def test_runtime_collects_all_eight_groq_key_slots():
     runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     config = Path("bot/config.py").read_text(encoding="utf-8")
     assert 'os.getenv("GROQ_API_KEYS", "")' in runtime
-    assert 'getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 9)' in runtime
+    assert 'for index in range(1, 9)' in runtime
+    assert "groq_numbered" in runtime
     for index in range(1, 9):
         assert f"GROQ_API_KEY_{index}: str = \"\"" in config
 
 
+
+
+def test_runtime_merges_all_eight_groq_setting_slots_into_provider_env(monkeypatch):
+    import os
+    from bot.config import settings
+    from bot.services.alexa_ai_runtime import _configure_environment
+
+    keys = [f"groq-runtime-key-{index}" for index in range(1, 9)]
+    monkeypatch.setenv("GROQ_API_KEYS", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+    for index, key in enumerate(keys, start=1):
+        monkeypatch.setattr(settings, f"GROQ_API_KEY_{index}", key)
+
+    _configure_environment()
+    assert os.environ["GROQ_API_KEYS"].split(",") == keys
 
 def test_groq_eight_keys_are_loaded_and_failover_reaches_last_key(monkeypatch):
     _load_package()
@@ -210,7 +227,8 @@ def test_groq_keys_rotate_between_chat_requests():
     runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     provider = Path("bot/services/alexa_ai_provider_override.py").read_text(encoding="utf-8")
     assert 'os.getenv("GROQ_API_KEYS", "")' in runtime
-    assert 'getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 9)' in runtime
+    assert 'for index in range(1, 9)' in runtime
+    assert "groq_numbered" in runtime
     assert 'by_provider[provider]' in provider
     assert "self.rr[provider] += 1" in provider
     assert "endpoints[start:] + endpoints[:start]" in provider
