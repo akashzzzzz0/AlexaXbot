@@ -147,6 +147,9 @@ def test_gemini_keys_rotate_between_chat_requests_and_keep_fallback_pool():
 def test_telegram_chat_uses_typing_without_sending_ellipsis_placeholder():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert 'action="typing"' in source
+    assert "async def _keep_typing(" in source
+    assert "asyncio.sleep(4)" in source
+    assert "typing_task.cancel()" in source
     assert 'message.answer("…")' not in source
     assert "brain.reply_rich(" in source
     assert "await _send_items(message, items, placeholder=placeholder)" in source
