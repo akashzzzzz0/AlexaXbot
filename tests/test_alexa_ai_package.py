@@ -100,7 +100,7 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "Use the recent conversation history to resolve short follow-ups" in source
     assert "1-2 short sentences" not in source
     assert '"HISTORY_LIMIT": "20"' in source
-    assert '"MAX_TOKENS": "220"' in source
+    assert '"MAX_TOKENS": "320"' in source
     assert '"PROVIDER_ORDER": "gemini,groq,cloudflare,' in source
 
 
