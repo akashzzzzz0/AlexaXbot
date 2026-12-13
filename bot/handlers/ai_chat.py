@@ -5,6 +5,7 @@ inside the supplied alexa_ai package. This module only adapts Telegram updates.
 """
 import asyncio
 import logging
+import random
 import re
 
 from aiogram import F, Router
@@ -71,6 +72,51 @@ def _sticker_reaction_emoji(text: str) -> set[str]:
         if any(word in value for word in words):
             return set(emojis)
     return set()
+
+
+def _pack_emoji_for_context(text: str) -> str | None:
+    """Choose an already-mapped premium emoji only when the message has a clear theme."""
+    value = (text or "").casefold()
+    themes = (
+        (("namaste", "salaam", "hello", "hi ", "hey", "good morning", "good night"), ("🙂", "🌸", "✨", "🌼", "🌟")),
+        (("thank", "shukriya", "thanks", "appreciate"), ("🫶", "❤️", "🥹", "😘")),
+        (("congrat", "well done", "yay", "celebrat", "birthday"), ("🎊", "✨", "🌟")),
+        (("haha", "hehe", "lol", "funny", "joke"), ("😆", "😜", "😁")),
+        (("sad", "sorry", "miss you", "upset"), ("😭", "😔", "🥹")),
+    )
+    for triggers, candidates in themes:
+        if any(trigger in value for trigger in triggers):
+            available = [emoji for emoji in candidates if _custom_emoji_id(emoji)]
+            return random.choice(available) if available else None
+    return None
+
+
+async def _maybe_send_pack_emoji(message: Message, items) -> bool:
+    """Occasionally send a context-matched custom emoji from the loaded premium pack."""
+    if random.random() >= 0.18:
+        return False
+    combined = (message.text or message.caption or "") + " " + " ".join(
+        str(getattr(item, "value", "")) for item in items
+    )
+    emoji = _pack_emoji_for_context(combined)
+    emoji_id = _custom_emoji_id(emoji) if emoji else None
+    if not emoji_id:
+        return False
+    try:
+        await message.bot.send_message(
+            message.chat.id,
+            emoji,
+            entities=[MessageEntity(
+                type="custom_emoji", offset=0,
+                length=len(emoji.encode("utf-16-le")) // 2,
+                custom_emoji_id=emoji_id,
+            )],
+            reply_parameters=ReplyParameters(message_id=message.message_id),
+        )
+        return True
+    except Exception:
+        logger.debug("Could not send Alexa premium pack emoji", exc_info=True)
+        return False
 
 
 async def _maybe_send_pack_sticker(message: Message, items) -> None:
@@ -527,7 +573,9 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
             )
         if items:
             await _send_items(message, items, placeholder=placeholder)
-            await _maybe_send_pack_sticker(message, items)
+            sticker_sent = await _maybe_send_pack_sticker(message, items)
+            if not sticker_sent:
+                await _maybe_send_pack_emoji(message, items)
         elif placeholder is not None:
             await placeholder.delete()
     except Exception:
