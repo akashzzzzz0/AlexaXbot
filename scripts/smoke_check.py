@@ -172,6 +172,17 @@ for needle in ("get_brain", "brain.reply_rich", "brain.maybe_chime", "is_chat_en
 for needle in ('"HISTORY_LIMIT": "20"', '"PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,zai,sambanova,huggingface,openrouter,together"', '"ROMANCE": "off"'):
     if needle not in runtime_source:
         errors.append(f"Supplied Alexa AI runtime configuration missing {needle!r}")
+persona_contract = (
+    "MOST IMPORTANT: answer exactly what the latest message asks",
+    "'Kahan se ho?' -> 'Mumbai se hoon.'",
+    "'Kya karti ho?' -> 'Main logon se baat karti hoon",
+    "Do not answer these with generic English refusal text",
+    "do not enter romantic or intimate roleplay",
+)
+for phrase in persona_contract:
+    if phrase not in runtime_source:
+        errors.append(f"Alexa natural-chat persona contract missing: {phrase!r}")
+
 package_path = ROOT / "bot" / "services" / "alexa_ai_chat_package.zip"
 try:
     import zipfile
