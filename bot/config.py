@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     BOT_TOKEN: str = ""
     DATABASE_URL: str = "sqlite+aiosqlite:///./alexa.db"
 
-    # Cloudflare Workers AI is the first chat provider in the fallback chain.
+    # Cloudflare Workers AI accounts are fallback providers after Gemini and Groq.
     CLOUDFLARE_ACCOUNT_ID: str = ""
     CLOUDFLARE_API_TOKEN: str = ""
     # Optional second independent Cloudflare account; configure only in host secrets.
@@ -20,9 +20,12 @@ class Settings(BaseSettings):
     # Optional fourth independent Cloudflare account.
     CLOUDFLARE_ACCOUNT_ID_4: str = ""
     CLOUDFLARE_API_TOKEN_4: str = ""
+    # Optional fifth independent Cloudflare account.
+    CLOUDFLARE_ACCOUNT_ID_5: str = ""
+    CLOUDFLARE_API_TOKEN_5: str = ""
     CLOUDFLARE_AI_MODEL: str = "@cf/google/gemma-4-26b-a4b-it"
 
-    # Groq is the third chat provider; keep its key in host environment settings.
+    # Groq is the second chat provider, after Gemini.
     GROQ_API_KEY: str = ""
     GROQ_API_KEY_1: str = ""
     GROQ_API_KEY_2: str = ""
