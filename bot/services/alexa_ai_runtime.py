@@ -1,6 +1,7 @@
 """Load and configure the supplied Alexa AI package for AlexaXbot."""
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import tempfile
@@ -12,6 +13,7 @@ _PACKAGE = Path(__file__).with_name("alexa_ai_chat_package.zip")
 _PROVIDER_OVERRIDE = Path(__file__).with_name("alexa_ai_provider_override.py")
 _PACKAGE_ROOT = None
 _BRAIN = None
+log = logging.getLogger(__name__)
 
 
 def _parts(value: str) -> list[str]:
@@ -66,11 +68,27 @@ def _configure_environment() -> None:
         getattr(settings, "GEMINI_MODEL", "") or os.getenv("GEMINI_MODEL") or "gemini-3.8-flash"
     )
 
+    groq_list_env = _parts(os.getenv("GROQ_API_KEYS", ""))
+    groq_base_env = str(os.getenv("GROQ_API_KEY", "") or "").strip()
+    groq_base_setting = str(getattr(settings, "GROQ_API_KEY", "") or "").strip()
+    groq_numbered = {
+        index: str(getattr(settings, f"GROQ_API_KEY_{index}", "") or "").strip()
+        for index in range(1, 9)
+    }
     groq = _unique(
-        os.getenv("GROQ_API_KEYS", ""),
-        os.getenv("GROQ_API_KEY", ""),
-        getattr(settings, "GROQ_API_KEY", ""),
-        *(getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 9)),
+        groq_list_env,
+        groq_base_env,
+        groq_base_setting,
+        *groq_numbered.values(),
+    )
+    log.info(
+        "Groq runtime configuration: %d unique keys; numbered slots present=%s; "
+        "comma-list=%d; base env=%s; base setting=%s",
+        len(groq),
+        [index for index, value in groq_numbered.items() if value],
+        len(groq_list_env),
+        bool(groq_base_env),
+        bool(groq_base_setting),
     )
     if groq:
         os.environ["GROQ_API_KEYS"] = ",".join(groq)
