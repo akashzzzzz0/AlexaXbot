@@ -25,12 +25,15 @@ class Settings(BaseSettings):
     CLOUDFLARE_API_TOKEN_5: str = ""
     CLOUDFLARE_AI_MODEL: str = "@cf/google/gemma-4-26b-a4b-it"
 
-    # Groq is the third chat provider; keep its key in host environment settings.
+    # Groq is the primary chat provider; configure up to eight keys in host settings.
     GROQ_API_KEY: str = ""
     GROQ_API_KEY_1: str = ""
     GROQ_API_KEY_2: str = ""
     GROQ_API_KEY_3: str = ""
     GROQ_API_KEY_4: str = ""
+    GROQ_API_KEY_5: str = ""
+    GROQ_API_KEY_6: str = ""
+    GROQ_API_KEY_7: str = ""
     GROQ_MODEL: str = "openai/gpt-oss-20b"
 
     # xAI Grok chat credentials are provided only through private host settings.
