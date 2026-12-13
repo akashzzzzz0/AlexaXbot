@@ -26,7 +26,8 @@ from bot.database.models import GlobalSetting
 from bot.services.ai_chat_switch import is_chat_enabled
 
 from bot.config import settings
-from bot.services.ai_chat_provider import AIProvidersUnavailable, ai_chat_completion, drain_provider_events
+from bot.services.ai_chat_provider import AIProvidersUnavailable, drain_provider_events
+from bot.services.alexa_brain_adapter import ai_chat_completion
 
 router = Router(name="alexa_ai_chat")
 logger = logging.getLogger(__name__)
