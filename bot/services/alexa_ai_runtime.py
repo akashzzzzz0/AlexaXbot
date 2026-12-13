@@ -26,18 +26,21 @@ def _unique(*values) -> list[str]:
 def _configure_environment() -> None:
     from bot.config import settings, get_gemini_api_key
 
-    account_ids = _parts(os.getenv("CLOUDFLARE_ACCOUNT_IDS", ""))
-    tokens = _parts(os.getenv("CLOUDFLARE_API_TOKENS", ""))
-    if not (account_ids and tokens):
-        pairs = []
-        for suffix in ("", "_2", "_3", "_4"):
-            account = getattr(settings, f"CLOUDFLARE_ACCOUNT_ID{suffix}", "")
-            token = getattr(settings, f"CLOUDFLARE_API_TOKEN{suffix}", "")
-            if account and token:
-                pairs.append((str(account).strip(), str(token).strip()))
-        account_ids = [p[0] for p in pairs]
-        tokens = [p[1] for p in pairs]
-    paired = [(a, t) for a, t in zip(account_ids, tokens) if a and t]
+    # Accept both comma-separated credentials and individually numbered accounts.
+    # Merge them so adding account #5 in FadeHost is not hidden by existing #1-#4 lists.
+    paired = []
+    for account, token in zip(
+        _parts(os.getenv("CLOUDFLARE_ACCOUNT_IDS", "")),
+        _parts(os.getenv("CLOUDFLARE_API_TOKENS", "")),
+    ):
+        if account and token and (account, token) not in paired:
+            paired.append((account, token))
+    for suffix in ("", "_2", "_3", "_4", "_5"):
+        account = getattr(settings, f"CLOUDFLARE_ACCOUNT_ID{suffix}", "")
+        token = getattr(settings, f"CLOUDFLARE_API_TOKEN{suffix}", "")
+        pair = (str(account).strip(), str(token).strip())
+        if all(pair) and pair not in paired:
+            paired.append(pair)
     os.environ["CLOUDFLARE_ACCOUNT_IDS"] = ",".join(a for a, _ in paired)
     os.environ["CLOUDFLARE_API_TOKENS"] = ",".join(t for _, t in paired)
     os.environ["CLOUDFLARE_MODEL"] = str(
@@ -108,7 +111,7 @@ def _configure_environment() -> None:
         "USER_COOLDOWN": "0",
         "REQUEST_TIMEOUT": "25",
         "REPLY_DEADLINE": "45",
-        "PROVIDER_ORDER": "cloudflare,gemini,groq,openai,ollama,zai,sambanova,huggingface,openrouter,together",
+        "PROVIDER_ORDER": "gemini,groq,cloudflare,openai,ollama,zai,sambanova,huggingface,openrouter,together",
         "DB_PATH": os.getenv("ALEXA_AI_DB_PATH", "alexa_ai_memory.db"),
     })
 
