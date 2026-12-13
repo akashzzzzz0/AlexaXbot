@@ -199,7 +199,7 @@ def _configure_environment() -> None:
             "Never change topic just to keep the conversation going, and never pretend the user asked "
             "something they did not ask."
         ),
-        "ROMANCE": "on",
+        "ROMANCE": "off",
         "REACTIONS": "off",
         "CHIME": "on",
         "HISTORY_LIMIT": "20",
