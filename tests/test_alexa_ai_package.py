@@ -93,7 +93,7 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "1-2 short sentences" in source
     assert '"HISTORY_LIMIT": "20"' in source
     assert '"MAX_TOKENS": "220"' in source
-    assert '"PROVIDER_ORDER": "gemini,groq,cloudflare,' in source
+    assert '"PROVIDER_ORDER": "groq,cloudflare,gemini,' in source
 
 
 def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
@@ -155,3 +155,12 @@ def test_telegram_chat_uses_typing_without_sending_ellipsis_placeholder():
     assert 'message.answer("…")' not in source
     assert "brain.reply_rich(" in source
     assert "await _send_items(message, items, placeholder=placeholder)" in source
+
+
+def test_runtime_collects_all_eight_groq_key_slots():
+    runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    config = Path("bot/config.py").read_text(encoding="utf-8")
+    assert 'os.getenv("GROQ_API_KEYS", "")' in runtime
+    assert 'getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 8)' in runtime
+    for index in range(1, 8):
+        assert f"GROQ_API_KEY_{index}: str = \"\"" in config
