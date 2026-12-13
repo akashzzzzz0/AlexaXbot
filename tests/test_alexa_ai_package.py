@@ -137,11 +137,13 @@ def test_gemini_seven_keys_are_loaded_and_failover_reaches_last_key(monkeypatch)
 
 
 def test_gemini_keys_rotate_between_chat_requests_and_keep_fallback_pool():
-    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
-    assert "_install_gemini_round_robin" in source
-    assert "endpoints[start:] + endpoints[:start]" in source
-    assert 'by_provider["gemini"]' in source
-    assert "original_chat(messages, *args, **kwargs)" in source
+    runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    provider = Path("bot/services/alexa_ai_provider_override.py").read_text(encoding="utf-8")
+    assert 'os.getenv("GEMINI_API_KEYS", "")' in runtime
+    assert 'getattr(settings, f"GEMINI_API_KEY_{i}", "")' in runtime
+    assert 'by_provider[provider]' in provider
+    assert "self.rr[provider] += 1" in provider
+    assert "endpoints[start:] + endpoints[:start]" in provider
 
 
 def test_telegram_chat_uses_typing_without_sending_ellipsis_placeholder():
