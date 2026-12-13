@@ -74,19 +74,38 @@ async def _owner_chat_enabled(db_session: AsyncSession | None) -> bool:
         return True
 
 
-async def _send_items(message: Message, items) -> None:
+async def _send_items(message: Message, items, placeholder: Message | None = None) -> None:
     first = True
     for item in items:
         if item.kind == "text" and item.value.strip():
-            if first:
+            if first and placeholder is not None:
+                await placeholder.edit_text(item.value[:4000])
+            elif first:
                 await message.answer(item.value[:4000])
             else:
                 await message.bot.send_message(message.chat.id, item.value[:4000])
             first = False
         elif item.kind == "emoji" and item.value:
+            if first and placeholder is not None:
+                try:
+                    await placeholder.delete()
+                except Exception:
+                    logger.debug("Could not remove temporary chat placeholder", exc_info=True)
             await message.bot.send_message(message.chat.id, item.value)
+            first = False
         elif item.kind == "sticker" and item.value:
+            if first and placeholder is not None:
+                try:
+                    await placeholder.delete()
+                except Exception:
+                    logger.debug("Could not remove temporary chat placeholder", exc_info=True)
             await message.bot.send_sticker(message.chat.id, item.value)
+            first = False
+    if first and placeholder is not None:
+        try:
+            await placeholder.delete()
+        except Exception:
+            logger.debug("Could not remove empty chat placeholder", exc_info=True)
 
 
 @router.message(
@@ -102,10 +121,14 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
         return
 
     is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
+    placeholder = None
     try:
         direct = await _is_direct_call(message, text)
         brain = get_brain()
         await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")
+        # Show the outgoing message immediately instead of leaving users with
+        # only a short-lived typing indicator while the provider generates.
+        placeholder = await message.answer("…")
         if is_group and not direct:
             # The supplied package observes group conversation and speaks only
             # when its own chime rules decide a natural contribution is useful.
@@ -124,6 +147,13 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
                 is_group=is_group,
             )
         if items:
-            await _send_items(message, items)
+            await _send_items(message, items, placeholder=placeholder)
+        elif placeholder is not None:
+            await placeholder.delete()
     except Exception:
+        if placeholder is not None:
+            try:
+                await placeholder.delete()
+            except Exception:
+                logger.debug("Could not remove failed chat placeholder", exc_info=True)
         logger.exception("Alexa AI package failed for chat_id=%s; staying silent", message.chat.id)

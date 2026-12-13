@@ -103,3 +103,49 @@ def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
     assert "alexa_brain_adapter" not in source
     assert "ai_chat_provider" not in source
     assert "get_brain().pool.chat" in owner_source
+
+def test_gemini_seven_keys_are_loaded_and_failover_reaches_last_key(monkeypatch):
+    _load_package()
+    from alexa_ai.providers import ProviderPool
+
+    keys = [f"gemini-key-{index}" for index in range(1, 8)]
+    monkeypatch.setenv("GEMINI_API_KEYS", ",".join(keys[:6]))
+    monkeypatch.setenv("GEMINI_API_KEY", keys[6])
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.8-flash")
+    monkeypatch.setenv("PROVIDER_ORDER", "gemini")
+
+    pool = ProviderPool.from_env()
+    try:
+        endpoints = pool.by_provider["gemini"]
+        assert len(endpoints) == 7
+        assert [endpoint.key for endpoint in endpoints] == keys
+        assert all(endpoint.model == "gemini-3.8-flash" for endpoint in endpoints)
+
+        attempted = []
+
+        async def fake_try(endpoint, messages, max_tokens, temperature):
+            attempted.append(endpoint.key)
+            return "answer-from-key-seven" if endpoint.key == keys[-1] else None
+
+        pool._try = fake_try
+        answer = asyncio.run(pool.chat([{"role": "user", "content": "hello"}]))
+        assert answer == "answer-from-key-seven"
+        assert attempted == keys
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+
+def test_gemini_keys_rotate_between_chat_requests_and_keep_fallback_pool():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "_install_gemini_round_robin" in source
+    assert "endpoints[start:] + endpoints[:start]" in source
+    assert 'by_provider["gemini"]' in source
+    assert "original_chat(messages, *args, **kwargs)" in source
+
+
+def test_telegram_chat_shows_placeholder_then_edits_it_with_reply():
+    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    assert 'placeholder = await message.answer("…")' in source
+    assert "placeholder.edit_text(item.value[:4000])" in source
+    assert "await placeholder.delete()" in source

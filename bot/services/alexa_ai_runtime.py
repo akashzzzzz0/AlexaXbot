@@ -130,6 +130,31 @@ def _configure_environment() -> None:
     })
 
 
+def _install_gemini_round_robin(brain) -> None:
+    """Rotate the first Gemini key per request while preserving fallback order."""
+    pool = getattr(brain, "pool", None)
+    by_provider = getattr(pool, "by_provider", None)
+    if not isinstance(by_provider, dict) or not callable(getattr(pool, "chat", None)):
+        return
+    endpoints = list(by_provider.get("gemini") or ())
+    if len(endpoints) < 2 or getattr(pool, "_alexa_gemini_rotation_installed", False):
+        return
+
+    cursor = [0]
+    original_chat = pool.chat
+
+    async def _rotating_chat(messages, *args, **kwargs):
+        start = cursor[0] % len(endpoints)
+        cursor[0] += 1
+        # Assign a fresh list: concurrent requests already iterating an earlier
+        # snapshot keep their own order, while the next request gets the next key.
+        by_provider["gemini"] = endpoints[start:] + endpoints[:start]
+        return await original_chat(messages, *args, **kwargs)
+
+    pool.chat = _rotating_chat
+    pool._alexa_gemini_rotation_installed = True
+
+
 def get_brain():
     global _BRAIN
     if _BRAIN is None:
@@ -141,4 +166,5 @@ def get_brain():
         _configure_environment()
         from alexa_ai import AlexaBrain
         _BRAIN = AlexaBrain(env_path="/nonexistent")
+        _install_gemini_round_robin(_BRAIN)
     return _BRAIN
