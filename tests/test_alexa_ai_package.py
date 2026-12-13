@@ -171,6 +171,22 @@ def test_runtime_collects_all_eight_groq_key_slots():
 
 
 
+
+def test_runtime_merges_all_eight_groq_setting_slots_into_provider_env(monkeypatch):
+    import os
+    from bot.config import settings
+    from bot.services.alexa_ai_runtime import _configure_environment
+
+    keys = [f"groq-runtime-key-{index}" for index in range(1, 9)]
+    monkeypatch.setenv("GROQ_API_KEYS", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+    for index, key in enumerate(keys, start=1):
+        monkeypatch.setattr(settings, f"GROQ_API_KEY_{index}", key)
+
+    _configure_environment()
+    assert os.environ["GROQ_API_KEYS"].split(",") == keys
+
 def test_groq_eight_keys_are_loaded_and_failover_reaches_last_key(monkeypatch):
     _load_package()
     from alexa_ai.providers import ProviderPool
