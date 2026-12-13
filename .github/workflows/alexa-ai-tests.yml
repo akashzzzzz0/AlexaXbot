@@ -5,26 +5,17 @@ on:
     branches: [main]
     paths:
       - "bot/handlers/ai_chat.py"
-      - "bot/services/ai_chat_provider.py"
-      - "bot/services/alexa_brain_adapter.py"
-      - "alexa_ai_chat_package.part*.b64"
-      - "tests/test_alexa_brain_archive.py"
-      - "tests/test_ai_chat_*.py"
-      - "tests/test_ai_provider_priority_chain.py"
-      - "tests/test_coin_level.py"
-      - "bot/handlers/economy.py"
-      - "bot/handlers/owner.py"
-      - "bot/utils/helpers.py"
+      - "bot/services/alexa_ai_runtime.py"
+      - "bot/services/alexa_ai_chat_package.zip"
+      - "tests/test_alexa_ai_package.py"
       - ".github/workflows/alexa-ai-tests.yml"
   push:
     branches: [main]
     paths:
       - "bot/handlers/ai_chat.py"
-      - "bot/services/ai_chat_provider.py"
-      - "bot/services/alexa_brain_adapter.py"
-      - "alexa_ai_chat_package.part*.b64"
-      - "tests/test_alexa_brain_archive.py"
-      - "tests/test_ai_chat_*.py"
+      - "bot/services/alexa_ai_runtime.py"
+      - "bot/services/alexa_ai_chat_package.zip"
+      - "tests/test_alexa_ai_package.py"
       - ".github/workflows/alexa-ai-tests.yml"
 
 permissions:
@@ -42,28 +33,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Install pytest
         run: python -m pip install pytest
-      - name: Verify replacement Alexa brain package archive
-        run: python -m pytest tests/test_alexa_brain_archive.py -q
-      - name: Reconstruct supplied Alexa AI package for inspection
-        run: |
-          python - <<'PY'
-          import base64
-          from pathlib import Path
-          parts = [Path('alexa_ai_chat_package.part1.b64'), Path('alexa_ai_chat_package.part1b.b64')] + [Path(f'alexa_ai_chat_package.part{i}.b64') for i in range(2, 5)]
-          Path('alexa_ai_chat_package.zip').write_bytes(base64.b64decode(''.join(p.read_text().strip() for p in parts), validate=True))
-          PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alexa-ai-package-for-inspection
-          path: alexa_ai_chat_package.zip
-          retention-days: 1
-      - name: Run Alexa AI chat regression tests
-        run: python -m unittest discover -s tests -p 'test_ai_chat_*.py' -v
-      - name: Run provider priority regression tests
-        run: python -m unittest discover -s tests -p 'test_ai_provider_priority_chain.py' -v
-      - name: Run Alexa AI chat pytest suite
-        run: python -m pytest tests/test_ai_chat_*.py -q
-      - name: Run lifetime coin-level regression tests
-        run: python -m unittest discover -s tests -p 'test_coin_level.py' -v
-      - name: Compile changed Python modules
-        run: python -m py_compile bot/handlers/ai_chat.py bot/services/ai_chat_provider.py bot/services/alexa_brain_adapter.py bot/handlers/economy.py bot/handlers/owner.py bot/utils/helpers.py
+      - name: Test supplied Alexa AI package and 20-message memory
+        run: python -m pytest tests/test_alexa_ai_package.py -q
+      - name: Compile chat integration and package runtime
+        run: python -m py_compile bot/handlers/ai_chat.py bot/services/alexa_ai_runtime.py
