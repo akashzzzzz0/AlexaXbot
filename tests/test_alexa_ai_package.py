@@ -98,6 +98,12 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "Latin script is mandatory" in source
     assert "Never repeat a canned English refusal on follow-up messages" in source
     assert "Use the recent conversation history to resolve short follow-ups" in source
+    assert "CONVERSATION CONTINUITY IS CRITICAL" in source
+    assert "Once the user has answered a question" in source
+    assert "Treat short name-only messages in an ongoing conversation" in source
+    assert "Understand nickname statements across word orders" in source
+    assert "do not escalate into romantic-partner roleplay" in source
+    assert "do not append another" in source
     assert "1-2 short sentences" not in source
     assert '"HISTORY_LIMIT": "20"' in source
     assert '"MAX_TOKENS": "320"' in source
