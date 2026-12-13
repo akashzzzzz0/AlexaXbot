@@ -100,5 +100,8 @@ def test_runtime_enforces_clear_casual_roman_urdu_style():
     source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     assert "clear everyday Roman Urdu/Hinglish" in source
     assert "Answer the latest message directly" in source
-    assert "Never produce poetic filler" in source
+    assert "Never pad replies with explanations" in source
+    assert "identify the intent of the latest message" in source
+    assert "one short sentence" in source
+    assert '"MAX_TOKENS": "180"' in source
     assert '"TEMPERATURE": "0.65"' in source
