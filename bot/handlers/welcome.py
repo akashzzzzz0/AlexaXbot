@@ -1,9 +1,10 @@
 import asyncio
+import random
 import re
 import unicodedata
 from aiogram import Router, F
 from aiogram.dispatcher.event.bases import SkipHandler
-from aiogram.types import Message, ChatMemberUpdated, ChatPermissions, CallbackQuery
+from aiogram.types import Message, ChatMemberUpdated, ChatPermissions, CallbackQuery, ReplyParameters
 from aiogram.methods.base import TelegramMethod
 from aiogram.filters import ChatMemberUpdatedFilter, JOIN_TRANSITION, LEAVE_TRANSITION, Command, Command
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -668,11 +669,25 @@ async def _send_welcome_message(bot, db_session, chat, user):
         media_type = getattr(ws, "media_type", None) if ws else None
         media_file_id = getattr(ws, "media_file_id", None) if ws else None
         if media_file_id and media_type == "photo":
-            await bot.send_photo(chat.id, media_file_id, caption=welcome_text, parse_mode="HTML")
+            sent_welcome = await bot.send_photo(chat.id, media_file_id, caption=welcome_text, parse_mode="HTML")
         elif media_file_id and media_type == "video":
-            await bot.send_video(chat.id, media_file_id, caption=welcome_text, parse_mode="HTML")
+            sent_welcome = await bot.send_video(chat.id, media_file_id, caption=welcome_text, parse_mode="HTML")
         else:
-            await bot.send_message(chat.id, welcome_text, parse_mode="HTML")
+            sent_welcome = await bot.send_message(chat.id, welcome_text, parse_mode="HTML")
+
+        # A small, occasional animated reaction keeps welcomes lively without
+        # changing custom welcome templates or adding an emoji to every join.
+        if random.random() < 0.25:
+            from bot.handlers.ai_chat import _custom_emoji_entities
+            welcome_emoji = random.choice(["✨", "🌸", "🎊", "🌼", "💜"])
+            emoji_entities = _custom_emoji_entities(welcome_emoji)
+            if emoji_entities:
+                await bot.send_message(
+                    chat.id,
+                    welcome_emoji,
+                    entities=emoji_entities,
+                    reply_parameters=ReplyParameters(message_id=sent_welcome.message_id),
+                )
     except Exception as exc:
         detail = str(exc).replace("\n", " ")[:500]
         if "CHAT_WRITE_FORBIDDEN" in detail or "not enough rights to send" in detail.casefold():
