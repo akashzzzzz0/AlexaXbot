@@ -70,7 +70,7 @@ def _configure_environment() -> None:
         os.getenv("GROQ_API_KEYS", ""),
         os.getenv("GROQ_API_KEY", ""),
         getattr(settings, "GROQ_API_KEY", ""),
-        *(getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 8)),
+        *(getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 9)),
     )
     if groq:
         os.environ["GROQ_API_KEYS"] = ",".join(groq)
