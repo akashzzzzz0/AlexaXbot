@@ -90,7 +90,11 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     assert "Never say or imply" in source
     assert "physical body" in source
-    assert "1-2 short sentences" in source
+    assert "MOST IMPORTANT: answer exactly what the latest message asks" in source
+    assert "samajh gayi" in source
+    assert "Never dodge a direct question" in source
+    assert "Do not answer these with generic English refusal text" in source
+    assert "1-2 short sentences" not in source
     assert '"HISTORY_LIMIT": "20"' in source
     assert '"MAX_TOKENS": "220"' in source
     assert '"PROVIDER_ORDER": "groq,cloudflare,gemini,' in source
