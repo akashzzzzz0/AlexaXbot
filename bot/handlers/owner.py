@@ -15,7 +15,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from bot.database.models import User, Group, GroupMember, GroupSettings, ActionLog, SecuritySettings, BioLinkProtectionSetting, BioLinkProtectionConfig, ScamReview, InboxMessage, GlobalSetting, GroupPromotionOptIn, Referral, AffiliateRequest
 from bot.keyboards.main_menu import back_button_kb
 from bot.config import settings
-from bot.services.ai_chat_switch import set_chat_enabled
+from bot.services.alexa_chat_switch import set_chat_enabled
 from bot.services.economy_service import add_coins
 from bot.services.group_registry import get_live_groups, paginate_groups
 from bot.utils.helpers import format_number, format_money, parse_money

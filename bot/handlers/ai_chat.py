@@ -13,7 +13,7 @@ from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.database.models import GlobalSetting
-from bot.services.ai_chat_switch import is_chat_enabled
+from bot.services.alexa_chat_switch import is_chat_enabled
 from bot.services.alexa_ai_runtime import get_brain
 
 router = Router(name="alexa_ai_chat")

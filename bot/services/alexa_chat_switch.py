@@ -1,4 +1,4 @@
-"""Shared runtime flag for the owner-controlled AI chat switch."""
+"""Shared runtime flag for the owner-controlled Alexa chat switch."""
 
 _chat_enabled = True
 
