@@ -3,7 +3,7 @@ from pathlib import Path
 
 def test_alexa_group_text_replies_are_anchored_to_the_triggering_message():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert "await message.reply(item.value[:4000])" in source
+    assert "await message.reply(text_value, entities=entities or None)" in source
     assert "reply_parameters=ReplyParameters(message_id=message.message_id)" in source
 
 
@@ -11,3 +11,29 @@ def test_alexa_custom_emoji_and_sticker_replies_keep_message_context():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert "from aiogram.types import Message, MessageEntity, ReplyParameters" in source
     assert source.count("reply_parameters=ReplyParameters(message_id=message.message_id)") >= 3
+
+
+
+def test_mapped_premium_emojis_create_telegram_custom_emoji_entities_with_utf16_offsets():
+    from bot.handlers.ai_chat import _custom_emoji_entities
+
+    entities = _custom_emoji_entities("A😀 😏")
+    assert len(entities) == 2
+    assert (entities[0].offset, entities[0].length) == (1, 2)
+    assert entities[0].custom_emoji_id == "6334331674968458665"
+    assert (entities[1].offset, entities[1].length) == (4, 2)
+    assert entities[1].custom_emoji_id == "5431708834169123919"
+
+
+def test_unmapped_emoji_keeps_normal_unicode_fallback():
+    from bot.handlers.ai_chat import _custom_emoji_entities
+
+    assert _custom_emoji_entities("😄 🌙 🌆") == []
+
+
+def test_alexa_persona_handles_nicknames_and_user_name_context_naturally():
+    runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "Do not repeatedly ask who a nickname refers to" in runtime
+    assert "use the supplied Telegram display name" in runtime
+    assert "do not output a generic English refusal" in runtime
+    assert "Mumbai-associated Alexa character" in runtime
