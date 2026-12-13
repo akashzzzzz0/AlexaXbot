@@ -74,6 +74,18 @@ async def _owner_chat_enabled(db_session: AsyncSession | None) -> bool:
         return True
 
 
+async def _keep_typing(bot, chat_id: int) -> None:
+    """Refresh Telegram's short-lived typing status until generation ends."""
+    while True:
+        try:
+            await bot.send_chat_action(chat_id=chat_id, action="typing")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.debug("Could not refresh Alexa typing status", exc_info=True)
+        await asyncio.sleep(4)
+
+
 async def _send_items(message: Message, items, placeholder: Message | None = None) -> None:
     first = True
     for item in items:
@@ -122,13 +134,15 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
 
     is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
     placeholder = None
+    typing_task = None
     try:
         direct = await _is_direct_call(message, text)
         brain = get_brain()
-        await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")
-        # Show the outgoing message immediately instead of leaving users with
-        # only a short-lived typing indicator while the provider generates.
-        placeholder = await message.answer("…")
+        # Telegram typing status expires quickly; refresh it until generation ends.
+        typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
+        # Keep Telegram's typing indicator while providers generate. Do not
+        # send an ellipsis placeholder: slow/empty provider responses must not
+        # look like Alexa is replying with "…" to every message.
         if is_group and not direct:
             # The supplied package observes group conversation and speaks only
             # when its own chime rules decide a natural contribution is useful.
@@ -157,3 +171,10 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
             except Exception:
                 logger.debug("Could not remove failed chat placeholder", exc_info=True)
         logger.exception("Alexa AI package failed for chat_id=%s; staying silent", message.chat.id)
+    finally:
+        if typing_task is not None:
+            typing_task.cancel()
+            try:
+                await typing_task
+            except asyncio.CancelledError:
+                pass
