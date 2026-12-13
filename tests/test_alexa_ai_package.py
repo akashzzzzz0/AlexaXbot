@@ -104,6 +104,7 @@ def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
     assert "ai_chat_provider" not in source
     assert "get_brain().pool.chat" in owner_source
 
+
 def test_gemini_seven_keys_are_loaded_and_failover_reaches_last_key(monkeypatch):
     _load_package()
     from alexa_ai.providers import ProviderPool
@@ -135,7 +136,6 @@ def test_gemini_seven_keys_are_loaded_and_failover_reaches_last_key(monkeypatch)
         asyncio.run(pool.client.aclose())
 
 
-
 def test_gemini_keys_rotate_between_chat_requests_and_keep_fallback_pool():
     source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     assert "_install_gemini_round_robin" in source
@@ -144,8 +144,16 @@ def test_gemini_keys_rotate_between_chat_requests_and_keep_fallback_pool():
     assert "original_chat(messages, *args, **kwargs)" in source
 
 
-def test_telegram_chat_shows_placeholder_then_edits_it_with_reply():
+def test_group_chime_does_not_send_placeholder_before_deciding_to_speak():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert 'placeholder = await message.answer("…")' in source
+    group_start = source.index("if is_group and not direct:")
+    chime_call = source.index("items = await brain.maybe_chime(", group_start)
+    placeholder_call = source.index('placeholder = await message.answer("…")')
+    direct_reply_call = source.index("items = await brain.reply_rich(", placeholder_call)
+
+    group_path = source[group_start:placeholder_call]
+    assert chime_call < placeholder_call < direct_reply_call
+    assert "placeholder =" not in group_path
+    assert "await _send_items(message, items)" in group_path
+    assert "return" in group_path
     assert "placeholder.edit_text(item.value[:4000])" in source
-    assert "await placeholder.delete()" in source
