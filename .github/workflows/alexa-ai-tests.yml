@@ -21,6 +21,9 @@ on:
     paths:
       - "bot/handlers/ai_chat.py"
       - "bot/services/ai_chat_provider.py"
+      - "bot/services/alexa_brain_adapter.py"
+      - "alexa_ai_chat_package.part*.b64"
+      - "tests/test_alexa_brain_archive.py"
       - "tests/test_ai_chat_*.py"
       - ".github/workflows/alexa-ai-tests.yml"
 
@@ -37,14 +40,14 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
+      - name: Install pytest
+        run: python -m pip install pytest
       - name: Verify replacement Alexa brain package archive
         run: python -m pytest tests/test_alexa_brain_archive.py -q
       - name: Run Alexa AI chat regression tests
         run: python -m unittest discover -s tests -p 'test_ai_chat_*.py' -v
       - name: Run provider priority regression tests
         run: python -m unittest discover -s tests -p 'test_ai_provider_priority_chain.py' -v
-      - name: Install pytest
-        run: python -m pip install pytest
       - name: Run Alexa AI chat pytest suite
         run: python -m pytest tests/test_ai_chat_*.py -q
       - name: Run lifetime coin-level regression tests
