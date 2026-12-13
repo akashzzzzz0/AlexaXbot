@@ -94,12 +94,19 @@ class ProviderPool:
 
     async def chat(self, messages, max_tokens=250, temperature=0.9):
         deadline = time.time() + self.deadline
-        for endpoint in self._candidates():
-            if time.time() > deadline:
-                return None
-            answer = await self._try(endpoint, messages, max_tokens, temperature)
-            if answer:
-                return answer
+        # Try every healthy key for the preferred provider before falling back.
+        # The starting key rotates on each message; each key has its own cooldown.
+        for first in self._candidates():
+            endpoints = self.by_provider[first.provider]
+            for offset in range(len(endpoints)):
+                endpoint = endpoints[(first.idx + offset) % len(endpoints)]
+                if endpoint.cooldown_until > time.time():
+                    continue
+                if time.time() >= deadline:
+                    return None
+                answer = await self._try(endpoint, messages, max_tokens, temperature)
+                if answer:
+                    return answer
         return None
 
     @staticmethod
