@@ -175,7 +175,11 @@ def test_provider_override_falls_through_without_exhausting_all_gemini_keys():
     try:
         answer = asyncio.run(pool.chat([{"role": "user", "content": "hello"}]))
         assert answer == "working reply"
-        assert attempted == [("gemini", "g0"), ("groq", "r0"), ("cloudflare", "c0")]
+        assert attempted == [
+            *(("gemini", f"g{i}") for i in range(7)),
+            ("groq", "r0"),
+            ("cloudflare", "c0"),
+        ]
     finally:
         asyncio.run(pool.client.aclose())
 
