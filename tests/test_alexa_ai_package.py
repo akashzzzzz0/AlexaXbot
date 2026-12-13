@@ -137,15 +137,21 @@ def test_gemini_seven_keys_are_loaded_and_failover_reaches_last_key(monkeypatch)
 
 
 def test_gemini_keys_rotate_between_chat_requests_and_keep_fallback_pool():
-    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
-    assert "_install_gemini_round_robin" in source
-    assert "endpoints[start:] + endpoints[:start]" in source
-    assert 'by_provider["gemini"]' in source
-    assert "original_chat(messages, *args, **kwargs)" in source
+    runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    provider = Path("bot/services/alexa_ai_provider_override.py").read_text(encoding="utf-8")
+    assert 'os.getenv("GEMINI_API_KEYS", "")' in runtime
+    assert 'getattr(settings, f"GEMINI_API_KEY_{i}", "")' in runtime
+    assert 'by_provider[provider]' in provider
+    assert "self.rr[provider] += 1" in provider
+    assert "endpoints[start:] + endpoints[:start]" in provider
 
 
-def test_telegram_chat_shows_placeholder_then_edits_it_with_reply():
+def test_telegram_chat_uses_typing_without_sending_ellipsis_placeholder():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert 'placeholder = await message.answer("…")' in source
-    assert "placeholder.edit_text(item.value[:4000])" in source
-    assert "await placeholder.delete()" in source
+    assert 'action="typing"' in source
+    assert "async def _keep_typing(" in source
+    assert "asyncio.sleep(4)" in source
+    assert "typing_task.cancel()" in source
+    assert 'message.answer("…")' not in source
+    assert "brain.reply_rich(" in source
+    assert "await _send_items(message, items, placeholder=placeholder)" in source
