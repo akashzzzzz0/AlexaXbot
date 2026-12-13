@@ -321,6 +321,8 @@ def _custom_emoji_entities(text: str) -> list[MessageEntity]:
     for emoji in _CUSTOM_EMOJI_IDS:
         variants.add(emoji)
         variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
+        variants.add(emoji + chr(0xFE0F))
+        variants.add(emoji + chr(0xFE0E))
     pattern = re.compile("|".join(re.escape(item) for item in sorted(variants, key=len, reverse=True)))
     entities = []
     for match in pattern.finditer(text or ""):
