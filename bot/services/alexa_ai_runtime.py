@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
+import zipfile
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 _PACKAGE = Path(__file__).with_name("alexa_ai_chat_package.zip")
+_PROVIDER_OVERRIDE = Path(__file__).with_name("alexa_ai_provider_override.py")
+_PACKAGE_ROOT = None
 _BRAIN = None
 
 
@@ -26,20 +30,22 @@ def _unique(*values) -> list[str]:
 def _configure_environment() -> None:
     from bot.config import settings, get_gemini_api_key
 
-    account_ids = _parts(os.getenv("CLOUDFLARE_ACCOUNT_IDS", ""))
-    tokens = _parts(os.getenv("CLOUDFLARE_API_TOKENS", ""))
-    if not (account_ids and tokens):
-        pairs = []
-        for suffix in ("", "_2", "_3", "_4", "_5"):
-            account = getattr(settings, f"CLOUDFLARE_ACCOUNT_ID{suffix}", "")
-            token = getattr(settings, f"CLOUDFLARE_API_TOKEN{suffix}", "")
-            if account and token:
-                pairs.append((str(account).strip(), str(token).strip()))
-        account_ids = [p[0] for p in pairs]
-        tokens = [p[1] for p in pairs]
-    paired = [(a, t) for a, t in zip(account_ids, tokens) if a and t]
-    os.environ["CLOUDFLARE_ACCOUNT_IDS"] = ",".join(a for a, _ in paired)
-    os.environ["CLOUDFLARE_API_TOKENS"] = ",".join(t for _, t in paired)
+    # Preserve token/account pairing and include all five configured accounts.
+    paired = []
+    env_accounts = _parts(os.getenv("CLOUDFLARE_ACCOUNT_IDS", ""))
+    env_tokens = _parts(os.getenv("CLOUDFLARE_API_TOKENS", ""))
+    for account, token in zip(env_accounts, env_tokens):
+        pair = (account, token)
+        if all(pair) and pair not in paired:
+            paired.append(pair)
+    for suffix in ("", "_2", "_3", "_4", "_5"):
+        account = str(getattr(settings, f"CLOUDFLARE_ACCOUNT_ID{suffix}", "") or "").strip()
+        token = str(getattr(settings, f"CLOUDFLARE_API_TOKEN{suffix}", "") or "").strip()
+        pair = (account, token)
+        if all(pair) and pair not in paired:
+            paired.append(pair)
+    os.environ["CLOUDFLARE_ACCOUNT_IDS"] = ",".join(account for account, _ in paired)
+    os.environ["CLOUDFLARE_API_TOKENS"] = ",".join(token for _, token in paired)
     os.environ["CLOUDFLARE_MODEL"] = str(
         os.getenv("CLOUDFLARE_MODEL")
         or getattr(settings, "CLOUDFLARE_AI_MODEL", "")
@@ -48,6 +54,7 @@ def _configure_environment() -> None:
 
     gemini = _unique(
         os.getenv("GEMINI_API_KEYS", ""),
+        os.getenv("GEMINI_API_KEY", ""),
         getattr(settings, "GEMINI_API_KEYS", ""),
         getattr(settings, "GEMINI_API_KEY", ""),
         *(getattr(settings, f"GEMINI_API_KEY_{i}", "") for i in range(1, 9)),
@@ -61,6 +68,7 @@ def _configure_environment() -> None:
 
     groq = _unique(
         os.getenv("GROQ_API_KEYS", ""),
+        os.getenv("GROQ_API_KEY", ""),
         getattr(settings, "GROQ_API_KEY", ""),
         *(getattr(settings, f"GROQ_API_KEY_{i}", "") for i in range(1, 5)),
     )
@@ -123,48 +131,39 @@ def _configure_environment() -> None:
         "MAX_TOKENS": "220",
         "TEMPERATURE": "0.78",
         "USER_COOLDOWN": "0",
-        "REQUEST_TIMEOUT": "25",
+        "REQUEST_TIMEOUT": "12",
         "REPLY_DEADLINE": "45",
         "PROVIDER_ORDER": "gemini,groq,cloudflare,openai,ollama,zai,sambanova,huggingface,openrouter,together",
         "DB_PATH": os.getenv("ALEXA_AI_DB_PATH", "alexa_ai_memory.db"),
     })
 
 
-def _install_gemini_round_robin(brain) -> None:
-    """Rotate the first Gemini key per request while preserving fallback order."""
-    pool = getattr(brain, "pool", None)
-    by_provider = getattr(pool, "by_provider", None)
-    if not isinstance(by_provider, dict) or not callable(getattr(pool, "chat", None)):
-        return
-    endpoints = list(by_provider.get("gemini") or ())
-    if len(endpoints) < 2 or getattr(pool, "_alexa_gemini_rotation_installed", False):
-        return
+def _prepare_package() -> Path:
+    """Extract the tracked package and install the reviewed provider pool."""
+    global _PACKAGE_ROOT
+    if _PACKAGE_ROOT is not None:
+        return _PACKAGE_ROOT
+    if not _PACKAGE.is_file():
+        raise RuntimeError("Supplied Alexa AI package ZIP is missing")
+    if not _PROVIDER_OVERRIDE.is_file():
+        raise RuntimeError("Alexa AI provider cooldown implementation is missing")
+    package_root = Path(tempfile.mkdtemp(prefix="alexa_ai_runtime_"))
+    with zipfile.ZipFile(_PACKAGE) as archive:
+        archive.extractall(package_root)
+    target = package_root / "alexa_ai" / "providers.py"
+    target.write_text(_PROVIDER_OVERRIDE.read_text(encoding="utf-8"), encoding="utf-8")
+    _PACKAGE_ROOT = package_root
+    return package_root
 
-    cursor = [0]
-    original_chat = pool.chat
-
-    async def _rotating_chat(messages, *args, **kwargs):
-        start = cursor[0] % len(endpoints)
-        cursor[0] += 1
-        # Assign a fresh list: concurrent requests already iterating an earlier
-        # snapshot keep their own order, while the next request gets the next key.
-        by_provider["gemini"] = endpoints[start:] + endpoints[:start]
-        return await original_chat(messages, *args, **kwargs)
-
-    pool.chat = _rotating_chat
-    pool._alexa_gemini_rotation_installed = True
 
 
 def get_brain():
     global _BRAIN
     if _BRAIN is None:
-        if not _PACKAGE.is_file():
-            raise RuntimeError("Supplied Alexa AI package ZIP is missing")
-        package_path = str(_PACKAGE)
-        if package_path not in sys.path:
-            sys.path.insert(0, package_path)
         _configure_environment()
+        package_root = str(_prepare_package())
+        if package_root not in sys.path:
+            sys.path.insert(0, package_root)
         from alexa_ai import AlexaBrain
         _BRAIN = AlexaBrain(env_path="/nonexistent")
-        _install_gemini_round_robin(_BRAIN)
     return _BRAIN
