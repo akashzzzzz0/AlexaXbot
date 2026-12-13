@@ -9,6 +9,7 @@ on:
       - "bot/services/alexa_ai_runtime.py"
       - "bot/services/alexa_ai_chat_package.zip"
       - "tests/test_alexa_ai_package.py"
+      - "tests/test_ai_chat_reply_context.py"
       - ".github/workflows/alexa-ai-tests.yml"
   push:
     branches: [main]
@@ -36,5 +37,7 @@ jobs:
         run: python -m pip install pytest
       - name: Test supplied Alexa AI package and 20-message memory
         run: python -m pytest tests/test_alexa_ai_package.py -q
+      - name: Test Telegram reply context and animated custom emojis
+        run: python -m pytest tests/test_ai_chat_reply_context.py -q
       - name: Compile chat integration and package runtime
         run: python -m py_compile bot/handlers/ai_chat.py bot/handlers/owner_ai_control.py bot/services/alexa_ai_runtime.py
