@@ -94,3 +94,11 @@ def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
     assert "alexa_brain_adapter" not in source
     assert "ai_chat_provider" not in source
     assert "get_brain().pool.chat" in owner_source
+
+
+def test_runtime_enforces_clear_casual_roman_urdu_style():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "clear everyday Roman Urdu/Hinglish" in source
+    assert "Answer the latest message directly" in source
+    assert "Never produce poetic filler" in source
+    assert '"TEMPERATURE": "0.65"' in source
