@@ -126,9 +126,9 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
         direct = await _is_direct_call(message, text)
         brain = get_brain()
         await message.bot.send_chat_action(chat_id=message.chat.id, action="typing")
-        # Show the outgoing message immediately instead of leaving users with
-        # only a short-lived typing indicator while the provider generates.
-        placeholder = await message.answer("…")
+        # Keep Telegram's typing indicator while providers generate. Do not
+        # send an ellipsis placeholder: slow/empty provider responses must not
+        # look like Alexa is replying with "…" to every message.
         if is_group and not direct:
             # The supplied package observes group conversation and speaks only
             # when its own chime rules decide a natural contribution is useful.
