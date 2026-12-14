@@ -28,6 +28,8 @@ _bot_id = None
 _EMOJI_PACK_NAME = "fotidiki_by_fStikBot"
 _STICKER_PACK_NAME = "video6104468803_by_vzrobot"
 _EMOJI_PACK_LOADED = False
+_EMOJI_PACK_LAST_ATTEMPT = 0.0
+_EMOJI_PACK_RETRY_SECONDS = 60.0
 _STICKER_PACK_LOADED = False
 _PACK_STICKERS = []
 _EMOJI_PACK_CUSTOM_IDS: dict[str, list[str]] = {}
@@ -96,32 +98,48 @@ def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> boo
 
 
 async def _load_reaction_packs(bot) -> None:
-    """Load the owner's public emoji/sticker packs once per process."""
-    global _EMOJI_PACK_LOADED, _STICKER_PACK_LOADED, _PACK_STICKERS, _EMOJI_PACK_CUSTOM_IDS
-    if not _EMOJI_PACK_LOADED:
+    """Load the owner's packs; retry failed/empty custom-emoji loads without hammering Telegram."""
+    global _EMOJI_PACK_LOADED, _EMOJI_PACK_LAST_ATTEMPT
+    global _STICKER_PACK_LOADED, _PACK_STICKERS, _EMOJI_PACK_CUSTOM_IDS
+    now = time.monotonic()
+    if not _EMOJI_PACK_LOADED and now - _EMOJI_PACK_LAST_ATTEMPT >= _EMOJI_PACK_RETRY_SECONDS:
+        _EMOJI_PACK_LAST_ATTEMPT = now
         try:
             emoji_set = await bot.get_sticker_set(name=_EMOJI_PACK_NAME)
-            for sticker in emoji_set.stickers:
+            loaded_ids: dict[str, list[str]] = {}
+            for sticker in getattr(emoji_set, "stickers", ()) or ():
                 emoji = getattr(sticker, "emoji", None)
                 custom_id = getattr(sticker, "custom_emoji_id", None)
-                if (
-                    emoji
-                    and custom_id
-                    and (getattr(sticker, "is_animated", False) or getattr(sticker, "is_video", False))
-                ):
+                is_animated = (
+                    getattr(sticker, "is_animated", False)
+                    or getattr(sticker, "is_video", False)
+                )
+                if emoji and custom_id and is_animated:
+                    ids = loaded_ids.setdefault(emoji, [])
                     custom_id = str(custom_id)
-                    pack_ids = _EMOJI_PACK_CUSTOM_IDS.setdefault(emoji, [])
-                    if custom_id not in pack_ids:
-                        pack_ids.append(custom_id)
-            _EMOJI_PACK_LOADED = True
-            if not _EMOJI_PACK_CUSTOM_IDS:
+                    if custom_id not in ids:
+                        ids.append(custom_id)
+            if loaded_ids:
+                _EMOJI_PACK_CUSTOM_IDS = loaded_ids
+                _EMOJI_PACK_LOADED = True
+                logger.info(
+                    "Loaded %d animated custom emoji from Telegram pack %s",
+                    sum(len(ids) for ids in loaded_ids.values()),
+                    _EMOJI_PACK_NAME,
+                )
+            else:
+                # Do not mark an empty/incorrect pack as loaded. A transient Telegram
+                # response or a static-only set must not permanently disable chat emoji.
                 logger.warning(
-                    "Telegram emoji pack %s loaded but contained no animated custom emoji; "
-                    "Alexa chat will send no emoji rather than Unicode substitutes",
+                    "Telegram pack %s returned no animated custom-emoji IDs; will retry",
                     _EMOJI_PACK_NAME,
                 )
         except Exception:
-            logger.debug("Could not load Alexa animated emoji pack", exc_info=True)
+            logger.warning(
+                "Could not load Telegram animated emoji pack %s; will retry",
+                _EMOJI_PACK_NAME,
+                exc_info=True,
+            )
     if not _STICKER_PACK_LOADED:
         try:
             sticker_set = await bot.get_sticker_set(name=_STICKER_PACK_NAME)
