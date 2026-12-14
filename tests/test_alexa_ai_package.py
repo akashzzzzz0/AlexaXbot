@@ -184,7 +184,7 @@ def test_runtime_collects_all_eight_groq_key_slots():
     config = Path("bot/config.py").read_text(encoding="utf-8")
     assert 'os.getenv("GROQ_API_KEYS", "")' in runtime
     assert 'for index in range(1, 9)' in runtime
-    assert "groq_numbered" in runtime
+    assert 'os.getenv(f"GROQ_API_KEY_{i}", "")' in runtime
     for index in range(1, 9):
         assert f"GROQ_API_KEY_{index}: str = \"\"" in config
 
@@ -266,7 +266,7 @@ def test_groq_keys_rotate_between_chat_requests():
     assert "self.rr[provider]" not in provider
 
 
-def test_provider_order_is_groq_then_cloudflare_then_gemini():
+def test_provider_order_is_groq_then_gemini_then_cloudflare():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
@@ -280,13 +280,13 @@ def test_provider_order_is_groq_then_cloudflare_then_gemini():
     groq = [Endpoint("groq", i, "https://groq.invalid/v1", "model", f"r{i}", 0, {}) for i in range(8)]
     cloudflare = [Endpoint("cloudflare", i, f"https://cf{i}.invalid/v1", "model", f"c{i}", 0, {}) for i in range(5)]
     gemini = [Endpoint("gemini", i, "https://gemini.invalid/v1", "model", f"g{i}", 0, {}) for i in range(7)]
-    pool = ProviderPool(groq + cloudflare + gemini, ["groq", "cloudflare", "gemini"], timeout=1)
+    pool = ProviderPool(groq + cloudflare + gemini, ["groq", "gemini", "cloudflare"], timeout=1)
     pool.deadline = 90
     attempted = []
 
     async def fake_try(endpoint, messages, max_tokens, temperature):
         attempted.append((endpoint.provider, endpoint.key))
-        return "fallback reply" if endpoint.provider == "gemini" else None
+        return "fallback reply" if endpoint.provider == "cloudflare" else None
 
     pool._try = fake_try
     try:
@@ -294,8 +294,8 @@ def test_provider_order_is_groq_then_cloudflare_then_gemini():
         assert answer == "fallback reply"
         assert attempted == [
             *[("groq", f"r{i}") for i in range(8)],
-            *[("cloudflare", f"c{i}") for i in range(5)],
-            ("gemini", "g0"),
+            *[("gemini", f"g{i}") for i in range(7)],
+            ("cloudflare", "c0"),
         ]
     finally:
         asyncio.run(pool.client.aclose())
@@ -384,7 +384,7 @@ def test_full_primary_key_chain_fits_within_reply_deadline(monkeypatch):
         *[Endpoint("cloudflare", i, "https://cf.invalid/v1", "model", f"c{i}", 0, {}) for i in range(5)],
         *[Endpoint("gemini", i, "https://gemini.invalid/v1", "model", f"m{i}", 0, {}) for i in range(7)],
     ]
-    pool = ProviderPool(endpoints, ["groq", "cloudflare", "gemini"], timeout=10)
+    pool = ProviderPool(endpoints, ["groq", "gemini", "cloudflare"], timeout=10)
     pool.deadline = 240
     clock = [1000.0]
     monkeypatch.setattr("alexa_ai.providers.time.time", lambda: clock[0])
@@ -401,8 +401,8 @@ def test_full_primary_key_chain_fits_within_reply_deadline(monkeypatch):
         assert answer == "answer-from-last-key"
         assert len(attempted) == 20
         assert attempted[:8] == [("groq", f"g{i}") for i in range(8)]
-        assert attempted[8:13] == [("cloudflare", f"c{i}") for i in range(5)]
-        assert attempted[13:] == [("gemini", f"m{i}") for i in range(7)]
+        assert attempted[8:15] == [("gemini", f"m{i}") for i in range(7)]
+        assert attempted[15:] == [("cloudflare", f"c{i}") for i in range(5)]
     finally:
         asyncio.run(pool.client.aclose())
 
