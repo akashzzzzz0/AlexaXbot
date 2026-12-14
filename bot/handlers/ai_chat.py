@@ -177,7 +177,7 @@ def _sticker_reaction_emoji(text: str) -> set[str]:
 
 
 def _emoji_id_map() -> dict[str, list[str]]:
-    """Merge owner-supplied IDs with verified live-pack IDs for shared bot features."""
+    """Merge owner-supplied IDs first, then append verified live-pack IDs."""
     merged = {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}
     if _EMOJI_PACK_LOADED:
         for emoji, ids in _EMOJI_PACK_CUSTOM_IDS.items():
@@ -195,20 +195,14 @@ def _chat_emoji_id_map() -> dict[str, list[str]]:
 
 
 def _alexa_ai_chat_emoji_id_map() -> dict[str, list[str]]:
-    """Strict pack-only map used inside Alexa AI chat; never falls back to owner IDs."""
-    if not _EMOJI_PACK_LOADED:
-        return {}
-    return {
-        str(emoji): [str(custom_id) for custom_id in ids if custom_id]
-        for emoji, ids in _EMOJI_PACK_CUSTOM_IDS.items()
-        if ids
-    }
+    """Compatibility alias: Alexa AI chat uses owner IDs plus verified live-pack IDs."""
+    return _emoji_id_map()
 
 
 def _pack_emoji_for_context(text: str) -> str | None:
-    """Choose an animated custom emoji only from the exact configured Telegram pack."""
+    """Choose a mapped custom emoji, preferring owner IDs and then live-pack IDs."""
     value = (text or "").casefold()
-    available_ids = _alexa_ai_chat_emoji_id_map()
+    available_ids = _emoji_id_map()
     themes = (
         (("namaste", "salaam", "hello", "hi ", "hey", "good morning", "good night"), ("🙂", "🌸", "✨", "🌼", "🌟")),
         (("thank", "shukriya", "thanks", "appreciate"), ("🫶", "❤️", "🥹", "😘")),
@@ -227,8 +221,8 @@ def _pack_emoji_for_context(text: str) -> str | None:
 
 
 def _random_pack_emoji() -> str | None:
-    """Choose an emoji glyph only from the configured animated custom-emoji pack."""
-    available = [emoji for emoji, ids in _alexa_ai_chat_emoji_id_map().items() if ids]
+    """Choose an emoji glyph that has an owner or verified live-pack ID."""
+    available = [emoji for emoji, ids in _emoji_id_map().items() if ids]
     return random.choice(available) if available else None
 
 
@@ -266,7 +260,7 @@ def _emotion_category(text: str) -> str | None:
 
 def _mood_custom_emoji(reply_text: str, user_text: str = "", emoji_map=None) -> str | None:
     """Return one owner-mapped animated emoji for a clear reply/user mood; neutral stays clean."""
-    mapping = _alexa_ai_chat_emoji_id_map() if emoji_map is None else emoji_map
+    mapping = _emoji_id_map() if emoji_map is None else emoji_map
     category = _emotion_category(reply_text) or _emotion_category(user_text)
     candidates = _MOOD_EMOJI_CANDIDATES.get(category or "", ())
     available = [emoji for emoji in candidates if mapping.get(emoji)]
@@ -274,14 +268,14 @@ def _mood_custom_emoji(reply_text: str, user_text: str = "", emoji_map=None) -> 
 
 
 async def _maybe_send_pack_emoji(message: Message, items) -> bool:
-    """Ensure replies without inline text/custom emoji still receive one pack emoji."""
+    """Ensure replies without inline text/custom emoji still receive one mapped custom emoji."""
     if any(getattr(item, "kind", None) == "text" and str(getattr(item, "value", "")).strip() for item in items):
         return False
     if any(
         getattr(item, "kind", None) == "emoji"
         and _custom_emoji_id(
             str(getattr(item, "value", "")),
-            emoji_map=_alexa_ai_chat_emoji_id_map(),
+            emoji_map=_emoji_id_map(),
         )
         for item in items
     ):
@@ -291,7 +285,7 @@ async def _maybe_send_pack_emoji(message: Message, items) -> bool:
         if getattr(item, "kind", None) in {"text", "emoji"}
     )
     emoji = _pack_emoji_for_context(combined) or _random_pack_emoji()
-    emoji_id = _custom_emoji_id(emoji, emoji_map=_alexa_ai_chat_emoji_id_map()) if emoji else None
+    emoji_id = _custom_emoji_id(emoji, emoji_map=_emoji_id_map()) if emoji else None
     if not emoji_id:
         return False
     try:
@@ -651,7 +645,7 @@ _CUSTOM_EMOJI_IDS = {
 def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:
     """Keep only emoji mapped to the selected set; never leak ordinary Unicode emoji."""
     value = text or ""
-    emoji_map = _alexa_ai_chat_emoji_id_map() if emoji_map is None else emoji_map
+    emoji_map = _emoji_id_map() if emoji_map is None else emoji_map
     variants = set()
     for emoji in emoji_map:
         variants.add(emoji)
@@ -739,7 +733,7 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
         if item.kind == "text" and item.value.strip():
             # Chat output is strict: if Telegram cannot load the requested pack,
             # ordinary Unicode emoji are removed rather than silently substituted.
-            chat_emoji_map = _alexa_ai_chat_emoji_id_map()
+            chat_emoji_map = _emoji_id_map()
             text_value = _strip_unmapped_emoji(item.value, emoji_map=chat_emoji_map)[:4000]
             if not text_value.strip():
                 continue
@@ -773,7 +767,7 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             first = False
             sent_text_count += 1
         elif item.kind == "emoji" and item.value:
-            emoji_id = _custom_emoji_id(item.value, emoji_map=_alexa_ai_chat_emoji_id_map())
+            emoji_id = _custom_emoji_id(item.value, emoji_map=_emoji_id_map())
             if emoji_id:
                 if first and placeholder is not None:
                     try:
