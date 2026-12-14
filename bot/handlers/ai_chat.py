@@ -58,6 +58,26 @@ def _should_process_chat_message(text: str, chat_enabled: bool) -> bool:
     return bool(chat_enabled or _is_group_greeting(text))
 
 
+def _greeting_is_addressed_to_another_member(message: Message, text: str) -> bool:
+    """Do not answer greetings that belong to another member's conversation."""
+    if message.chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
+        return False
+    replied = message.reply_to_message
+    if replied and replied.from_user and replied.from_user.id != message.bot.id:
+        return True
+    entities = getattr(message, "entities", None) or getattr(message, "caption_entities", None) or []
+    for entity in entities:
+        entity_type = getattr(entity.type, "value", entity.type)
+        if entity_type == "text_mention":
+            if entity.user and entity.user.id != message.bot.id:
+                return True
+        elif entity_type == "mention":
+            mention = text[entity.offset:entity.offset + entity.length].casefold()
+            if not (_bot_username and mention == "@" + _bot_username):
+                return True
+    return False
+
+
 def _local_greeting_reply(text: str, now=None) -> str | None:
     """Answer greetings according to actual Mumbai-local time, not by echoing blindly."""
     from datetime import datetime
@@ -793,18 +813,23 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
     placeholder = None
     typing_task = None
     try:
-        # Deterministic greetings do not need the AI package, provider keys,
-        # owner AI switch, or a Telegram typing indicator.
+        direct = await _is_direct_call(message, text) if is_group else False
+        # A greeting without a target is always answered. Greetings inside another
+        # member's reply/mention conversation are not Alexa-directed and stay silent.
         local_greeting = _local_greeting_reply(text)
-        if local_greeting and (
-            not is_group
-            or _should_reply_to_group_message(message.chat.id, user.id, text)
-        ):
+        addressed_to_other = (
+            bool(local_greeting)
+            and is_group
+            and not direct
+            and _greeting_is_addressed_to_another_member(message, text)
+        )
+        if addressed_to_other:
+            items = []
+        elif local_greeting and (not is_group or direct or not addressed_to_other):
             items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
         elif local_greeting:
             items = []
         else:
-            direct = await _is_direct_call(message, text)
             if is_group and not direct:
                 # Ordinary group messages use the requested 70/30 speak/silence selector.
                 if _should_reply_to_group_message(message.chat.id, user.id, text):
