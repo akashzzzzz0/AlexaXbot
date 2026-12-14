@@ -1,5 +1,6 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from bot.handlers.sticker_id import _extract_custom_emoji_ids
 from bot.handlers.ai_chat import _custom_emoji_entities, _custom_emoji_id
@@ -59,18 +60,32 @@ class CustomEmojiExtractionTests(unittest.TestCase):
 
 class ContextMatchedPackEmojiTests(unittest.TestCase):
     def test_greeting_selects_a_mapped_premium_emoji(self):
-        from bot.handlers.ai_chat import _pack_emoji_for_context
+        from bot.handlers import ai_chat
 
-        emoji = _pack_emoji_for_context("Namaste Alexa baby, kaise ho?")
-        self.assertIn(emoji, {"🙂", "🌸", "✨", "🌼", "🌟"})
-        self.assertTrue(_custom_emoji_entities(emoji))
+        pack_ids = {
+            "🙂": ["pack-hi"], "🌸": ["pack-flower"], "✨": ["pack-sparkle"],
+            "🌼": ["pack-daisy"], "🌟": ["pack-star"],
+        }
+        with patch.object(ai_chat, "_EMOJI_PACK_LOADED", True), patch.object(
+            ai_chat, "_EMOJI_PACK_CUSTOM_IDS", pack_ids
+        ):
+            emoji = ai_chat._pack_emoji_for_context("Namaste Alexa, kaise ho?")
+            self.assertIn(emoji, set(pack_ids))
+            self.assertTrue(_custom_emoji_entities(emoji))
 
     def test_thanks_selects_a_mapped_premium_emoji(self):
-        from bot.handlers.ai_chat import _pack_emoji_for_context
+        from bot.handlers import ai_chat
 
-        emoji = _pack_emoji_for_context("Shukriya, thank you!")
-        self.assertIn(emoji, {"🫶", "❤️", "🥹", "😘"})
-        self.assertTrue(_custom_emoji_entities(emoji))
+        pack_ids = {
+            "🫶": ["pack-hands"], "❤️": ["pack-heart"],
+            "🥹": ["pack-tears"], "😘": ["pack-kiss"],
+        }
+        with patch.object(ai_chat, "_EMOJI_PACK_LOADED", True), patch.object(
+            ai_chat, "_EMOJI_PACK_CUSTOM_IDS", pack_ids
+        ):
+            emoji = ai_chat._pack_emoji_for_context("Shukriya, thank you!")
+            self.assertIn(emoji, set(pack_ids))
+            self.assertTrue(_custom_emoji_entities(emoji))
 
     def test_unrelated_text_does_not_force_a_random_premium_emoji(self):
         from bot.handlers.ai_chat import _pack_emoji_for_context

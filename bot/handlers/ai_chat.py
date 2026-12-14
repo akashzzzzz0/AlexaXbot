@@ -94,10 +94,13 @@ async def _load_reaction_packs(bot) -> None:
                     pack_ids = _EMOJI_PACK_CUSTOM_IDS.setdefault(emoji, [])
                     if custom_id not in pack_ids:
                         pack_ids.append(custom_id)
-                    ids = _CUSTOM_EMOJI_IDS.setdefault(emoji, [])
-                    if custom_id not in ids:
-                        ids.append(custom_id)
             _EMOJI_PACK_LOADED = True
+            if not _EMOJI_PACK_CUSTOM_IDS:
+                logger.warning(
+                    "Telegram emoji pack %s loaded but contained no animated custom emoji; "
+                    "Alexa chat will send no emoji rather than Unicode substitutes",
+                    _EMOJI_PACK_NAME,
+                )
         except Exception:
             logger.debug("Could not load Alexa animated emoji pack", exc_info=True)
     if not _STICKER_PACK_LOADED:
@@ -127,14 +130,19 @@ def _sticker_reaction_emoji(text: str) -> set[str]:
 
 
 def _emoji_id_map() -> dict[str, list[str]]:
-    """Use live IDs from the requested pack after it loads; keep static IDs for offline/unit-test fallback."""
+    """Legacy owner-provided mappings retained for non-chat features such as welcome messages."""
     return _EMOJI_PACK_CUSTOM_IDS if _EMOJI_PACK_LOADED else _CUSTOM_EMOJI_IDS
 
 
+def _chat_emoji_id_map() -> dict[str, list[str]]:
+    """Alexa chat may use only IDs fetched from the exact animated pack configured above."""
+    return _EMOJI_PACK_CUSTOM_IDS if _EMOJI_PACK_LOADED else {}
+
+
 def _pack_emoji_for_context(text: str) -> str | None:
-    """Choose an already-mapped premium emoji only when the message has a clear theme."""
+    """Choose an animated custom emoji only from the exact configured Telegram pack."""
     value = (text or "").casefold()
-    available_ids = _emoji_id_map()
+    available_ids = _chat_emoji_id_map()
     themes = (
         (("namaste", "salaam", "hello", "hi ", "hey", "good morning", "good night"), ("🙂", "🌸", "✨", "🌼", "🌟")),
         (("thank", "shukriya", "thanks", "appreciate"), ("🫶", "❤️", "🥹", "😘")),
@@ -154,7 +162,7 @@ def _pack_emoji_for_context(text: str) -> str | None:
 
 def _random_pack_emoji() -> str | None:
     """Choose an emoji glyph only from the configured animated custom-emoji pack."""
-    available = [emoji for emoji, ids in _emoji_id_map().items() if ids]
+    available = [emoji for emoji, ids in _chat_emoji_id_map().items() if ids]
     return random.choice(available) if available else None
 
 
@@ -173,7 +181,7 @@ async def _maybe_send_pack_emoji(message: Message, items) -> bool:
         if getattr(item, "kind", None) in {"text", "emoji"}
     )
     emoji = _pack_emoji_for_context(combined) or _random_pack_emoji()
-    emoji_id = _custom_emoji_id(emoji) if emoji else None
+    emoji_id = _custom_emoji_id(emoji, emoji_map=_chat_emoji_id_map()) if emoji else None
     if not emoji_id:
         return False
     try:
@@ -507,11 +515,12 @@ _CUSTOM_EMOJI_IDS = {
 }
 
 
-def _strip_unmapped_emoji(text: str) -> str:
-    """Keep only owner-mapped emoji glyphs; never leak ordinary Unicode emoji."""
+def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:
+    """Keep only emoji mapped to the selected set; never leak ordinary Unicode emoji."""
     value = text or ""
+    emoji_map = _emoji_id_map() if emoji_map is None else emoji_map
     variants = set()
-    for emoji in _emoji_id_map():
+    for emoji in emoji_map:
         variants.add(emoji)
         variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
         variants.add(emoji + chr(0xFE0F))
@@ -543,9 +552,9 @@ def _strip_unmapped_emoji(text: str) -> str:
     return value.strip()
 
 
-def _custom_emoji_id(value: str) -> str | None:
+def _custom_emoji_id(value: str, emoji_map: dict[str, list[str]] | None = None) -> str | None:
     normalized = value.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "")
-    emoji_ids = _emoji_id_map()
+    emoji_ids = _emoji_id_map() if emoji_map is None else emoji_map
     ids = (
         emoji_ids.get(value)
         or emoji_ids.get(normalized)
@@ -561,10 +570,13 @@ def _custom_emoji_id(value: str) -> str | None:
     return random.choice(ids)
 
 
-def _custom_emoji_entities(text: str) -> list[MessageEntity]:
+def _custom_emoji_entities(
+    text: str, emoji_map: dict[str, list[str]] | None = None
+) -> list[MessageEntity]:
     """Create Telegram custom-emoji entities for mapped emoji anywhere in a text reply."""
+    emoji_map = _emoji_id_map() if emoji_map is None else emoji_map
     variants = set()
-    for emoji in _emoji_id_map():
+    for emoji in emoji_map:
         variants.add(emoji)
         variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
         variants.add(emoji + chr(0xFE0F))
@@ -572,7 +584,7 @@ def _custom_emoji_entities(text: str) -> list[MessageEntity]:
     pattern = re.compile("|".join(re.escape(item) for item in sorted(variants, key=len, reverse=True))) if variants else re.compile(r"(?!)")
     entities = []
     for match in pattern.finditer(text or ""):
-        emoji_id = _custom_emoji_id(match.group())
+        emoji_id = _custom_emoji_id(match.group(), emoji_map=emoji_map)
         if not emoji_id:
             continue
         prefix = (text or "")[:match.start()]
@@ -591,16 +603,19 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
     first = True
     for item in items:
         if item.kind == "text" and item.value.strip():
-            text_value = _strip_unmapped_emoji(item.value)[:4000]
+            # Chat output is strict: if Telegram cannot load the requested pack,
+            # ordinary Unicode emoji are removed rather than silently substituted.
+            chat_emoji_map = _chat_emoji_id_map()
+            text_value = _strip_unmapped_emoji(item.value, emoji_map=chat_emoji_map)[:4000]
             if not text_value.strip():
                 continue
-            entities = _custom_emoji_entities(text_value)
+            entities = _custom_emoji_entities(text_value, emoji_map=chat_emoji_map)
             if not entities:
                 pack_emoji = _pack_emoji_for_context(text_value) or _random_pack_emoji()
                 if pack_emoji:
                     suffix = " " + pack_emoji
                     text_value = (text_value[:4000 - len(suffix)].rstrip() + suffix)
-                    entities = _custom_emoji_entities(text_value)
+                    entities = _custom_emoji_entities(text_value, emoji_map=chat_emoji_map)
             if first and placeholder is not None:
                 await placeholder.edit_text(text_value, entities=entities or None)
             elif first:
@@ -615,7 +630,7 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                 )
             first = False
         elif item.kind == "emoji" and item.value:
-            emoji_id = _custom_emoji_id(item.value)
+            emoji_id = _custom_emoji_id(item.value, emoji_map=_chat_emoji_id_map())
             if emoji_id:
                 if first and placeholder is not None:
                     try:
