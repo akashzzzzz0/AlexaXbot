@@ -183,8 +183,20 @@ def _emoji_id_map() -> dict[str, list[str]]:
 
 
 def _chat_emoji_id_map() -> dict[str, list[str]]:
-    """Use the owner's explicit Telegram custom-emoji IDs; never wait for pack lookup."""
-    return _CUSTOM_EMOJI_IDS
+    """Combine owner-supplied IDs with IDs verified from the live animated pack.
+
+    Explicit IDs remain available if Telegram pack lookup is unavailable. When
+    lookup succeeds, pack IDs are added instead of replacing the owner's mapping.
+    """
+    merged = {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}
+    if _EMOJI_PACK_LOADED:
+        for emoji, ids in _EMOJI_PACK_CUSTOM_IDS.items():
+            target = merged.setdefault(emoji, [])
+            for custom_id in ids:
+                custom_id = str(custom_id)
+                if custom_id not in target:
+                    target.append(custom_id)
+    return merged
 
 
 def _pack_emoji_for_context(text: str) -> str | None:
