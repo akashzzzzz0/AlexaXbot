@@ -465,3 +465,54 @@ def test_local_greetings_use_actual_mumbai_time_without_blind_echo():
     assert "subah" in _local_greeting_reply("good night", now=morning).casefold()
     assert _local_greeting_reply("good night", now=night).startswith("Good night")
     assert _local_greeting_reply("good morning", now=night) != "Good morning! Aaj ka din acha guzre 🌸"
+
+
+
+def test_provider_key_cooldowns_are_staggered_and_do_not_block_other_keys(monkeypatch):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "alexa_ai.providers", Path("bot/services/alexa_ai_provider_override.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["alexa_ai.providers"] = module
+    spec.loader.exec_module(module)
+
+    keys = [
+        module.Endpoint("groq", index, "https://groq.invalid/v1", "model", f"key-{index+1}", 0, {})
+        for index in range(3)
+    ]
+    pool = module.ProviderPool(keys, ["groq"], timeout=1)
+    clock = [2000.0]
+    monkeypatch.setattr(module.time, "time", lambda: clock[0])
+    pool.deadline = 240
+    attempted = []
+
+    async def fake_call(endpoint, messages, max_tokens, temperature):
+        attempted.append(endpoint.key)
+        return ""
+
+    pool._call = fake_call
+    try:
+        assert asyncio.run(pool.chat([{"role": "user", "content": "first"}])) is None
+        assert attempted == ["key-1", "key-2", "key-3"]
+        assert [round(ep.cooldown_until - clock[0]) for ep in keys] == [30, 40, 50]
+
+        # During key #1's cooldown, the other two keys remain eligible.
+        clock[0] = 2030.0
+        attempted.clear()
+        keys[0].cooldown_until = 2030.1
+        async def second_call(endpoint, messages, max_tokens, temperature):
+            attempted.append(endpoint.key)
+            return "recovered"
+        pool._call = second_call
+        assert asyncio.run(pool.chat([{"role": "user", "content": "second"}])) == "recovered"
+        assert attempted == ["key-2"]
+
+        # Each key returns independently when its own staggered cooldown expires.
+        clock[0] = 2040.1
+        attempted.clear()
+        assert asyncio.run(pool.chat([{"role": "user", "content": "third"}])) == "recovered"
+        assert attempted == ["key-1"]
+    finally:
+        asyncio.run(pool.client.aclose())
