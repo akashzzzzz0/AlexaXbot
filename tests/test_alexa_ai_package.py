@@ -488,30 +488,31 @@ def test_provider_key_cooldowns_are_staggered_and_do_not_block_other_keys(monkey
     pool.deadline = 240
     attempted = []
 
-    async def fake_call(endpoint, messages, max_tokens, temperature):
+    async def first_call(endpoint, messages, max_tokens, temperature):
         attempted.append(endpoint.key)
-        return ""
+        return "" if endpoint is keys[0] else "recovered"
 
-    pool._call = fake_call
+    pool._call = first_call
     try:
-        assert asyncio.run(pool.chat([{"role": "user", "content": "first"}])) is None
-        assert attempted == ["key-1", "key-2", "key-3"]
-        assert [round(ep.cooldown_until - clock[0]) for ep in keys] == [30, 40, 50]
+        assert [pool._key_cooldown_seconds(ep) for ep in keys] == [30, 40, 50]
+        assert asyncio.run(pool.chat([{"role": "user", "content": "first"}])) == "recovered"
+        assert attempted == ["key-1", "key-2"]
+        assert keys[0].cooldown_until == 2030.0
+        assert keys[1].cooldown_until == 0.0
+        assert keys[2].cooldown_until == 0.0
 
-        # During key #1's cooldown, the other two keys remain eligible.
-        clock[0] = 2030.0
+        # While key #1 is cooling down, key #2 is still used immediately.
         attempted.clear()
-        keys[0].cooldown_until = 2030.1
-        async def second_call(endpoint, messages, max_tokens, temperature):
-            attempted.append(endpoint.key)
-            return "recovered"
-        pool._call = second_call
         assert asyncio.run(pool.chat([{"role": "user", "content": "second"}])) == "recovered"
         assert attempted == ["key-2"]
 
-        # Each key returns independently when its own staggered cooldown expires.
-        clock[0] = 2040.1
+        # Key #1 becomes eligible again after its own 30-second cooldown.
+        clock[0] = 2030.0
         attempted.clear()
+        async def recovered_first(endpoint, messages, max_tokens, temperature):
+            attempted.append(endpoint.key)
+            return "recovered"
+        pool._call = recovered_first
         assert asyncio.run(pool.chat([{"role": "user", "content": "third"}])) == "recovered"
         assert attempted == ["key-1"]
     finally:
