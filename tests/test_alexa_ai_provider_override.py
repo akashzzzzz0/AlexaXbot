@@ -107,14 +107,10 @@ def test_permanently_invalid_key_is_not_retried_on_every_message():
 
 def test_sqlite_middleware_bounds_concurrent_update_handlers(monkeypatch):
     from types import SimpleNamespace
-    import bot.database.connection as connection
+    from bot.config import settings
     from bot.middlewares.database import DatabaseMiddleware
 
-    monkeypatch.setattr(
-        connection,
-        "_engine",
-        SimpleNamespace(dialect=SimpleNamespace(name="sqlite")),
-    )
+    monkeypatch.setattr(settings, "DATABASE_URL", "sqlite+aiosqlite:///:memory:")
     active = 0
     maximum = 0
 
