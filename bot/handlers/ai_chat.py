@@ -29,11 +29,38 @@ _STICKER_PACK_NAME = "video6104468803_by_vzrobot"
 _EMOJI_PACK_LOADED = False
 _STICKER_PACK_LOADED = False
 _PACK_STICKERS = []
+_EMOJI_PACK_CUSTOM_IDS: dict[str, list[str]] = {}
+_GROUP_GREETING_RE = re.compile(
+    r"^(?:hi+|hello+|helo+|hey+|hui(?:\\s+hui)+|good\\s*morning|good\\s*night|"
+    r"good\\s*evening|good\\s*afternoon|gm|gn)$",
+    re.IGNORECASE,
+)
+_GROUP_CHAT_REPLY_CHANCE = 0.70
+_GROUP_GREETING_COOLDOWN_SECONDS = 30.0
+_GROUP_GREETING_LAST_REPLY: dict[tuple[int, int], float] = {}
+
+
+def _is_group_greeting(text: str) -> bool:
+    normalized = re.sub(r"[\\W_]+", " ", str(text or "").casefold()).strip()
+    return bool(_GROUP_GREETING_RE.fullmatch(normalized))
+
+
+def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
+    """Always answer greetings (with a per-member anti-repeat cooldown); answer 70% of other group messages."""
+    if _is_group_greeting(text):
+        now = time.monotonic()
+        key = (chat_id, user_id)
+        previous = _GROUP_GREETING_LAST_REPLY.get(key)
+        if previous is not None and now - previous < _GROUP_GREETING_COOLDOWN_SECONDS:
+            return False
+        _GROUP_GREETING_LAST_REPLY[key] = now
+        return True
+    return random.random() < _GROUP_CHAT_REPLY_CHANCE
 
 
 async def _load_reaction_packs(bot) -> None:
     """Load the owner's public emoji/sticker packs once per process."""
-    global _EMOJI_PACK_LOADED, _STICKER_PACK_LOADED, _PACK_STICKERS
+    global _EMOJI_PACK_LOADED, _STICKER_PACK_LOADED, _PACK_STICKERS, _EMOJI_PACK_CUSTOM_IDS
     if not _EMOJI_PACK_LOADED:
         try:
             emoji_set = await bot.get_sticker_set(name=_EMOJI_PACK_NAME)
@@ -41,8 +68,11 @@ async def _load_reaction_packs(bot) -> None:
                 emoji = getattr(sticker, "emoji", None)
                 custom_id = getattr(sticker, "custom_emoji_id", None)
                 if emoji and custom_id:
-                    ids = _CUSTOM_EMOJI_IDS.setdefault(emoji, [])
                     custom_id = str(custom_id)
+                    pack_ids = _EMOJI_PACK_CUSTOM_IDS.setdefault(emoji, [])
+                    if custom_id not in pack_ids:
+                        pack_ids.append(custom_id)
+                    ids = _CUSTOM_EMOJI_IDS.setdefault(emoji, [])
                     if custom_id not in ids:
                         ids.append(custom_id)
             _EMOJI_PACK_LOADED = True
@@ -86,21 +116,35 @@ def _pack_emoji_for_context(text: str) -> str | None:
     )
     for triggers, candidates in themes:
         if any(trigger in value for trigger in triggers):
-            available = [emoji for emoji in candidates if _custom_emoji_id(emoji)]
+            available = [
+                emoji for emoji in candidates
+                if _EMOJI_PACK_CUSTOM_IDS.get(emoji)
+            ]
             return random.choice(available) if available else None
     return None
 
 
+def _random_pack_emoji() -> str | None:
+    """Choose an emoji glyph only from the configured animated custom-emoji pack."""
+    available = [emoji for emoji, ids in _EMOJI_PACK_CUSTOM_IDS.items() if ids]
+    return random.choice(available) if available else None
+
+
 async def _maybe_send_pack_emoji(message: Message, items) -> bool:
-    """Occasionally send a context-matched custom emoji from the loaded premium pack."""
-    if random.random() >= 0.45:
+    """Ensure replies without inline text/custom emoji still receive one pack emoji."""
+    if any(getattr(item, "kind", None) == "text" and str(getattr(item, "value", "")).strip() for item in items):
         return False
-    # Match the emoji to Alexa's own reply, not only the user's incoming text.
+    if any(
+        getattr(item, "kind", None) == "emoji"
+        and _custom_emoji_id(str(getattr(item, "value", "")))
+        for item in items
+    ):
+        return False
     combined = " ".join(
         str(getattr(item, "value", "")) for item in items
         if getattr(item, "kind", None) in {"text", "emoji"}
     )
-    emoji = _pack_emoji_for_context(combined)
+    emoji = _pack_emoji_for_context(combined) or _random_pack_emoji()
     emoji_id = _custom_emoji_id(emoji) if emoji else None
     if not emoji_id:
         return False
@@ -439,14 +483,14 @@ def _strip_unmapped_emoji(text: str) -> str:
     """Keep only owner-mapped emoji glyphs; never leak ordinary Unicode emoji."""
     value = text or ""
     variants = set()
-    for emoji in _CUSTOM_EMOJI_IDS:
+    for emoji in _EMOJI_PACK_CUSTOM_IDS:
         variants.add(emoji)
         variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
         variants.add(emoji + chr(0xFE0F))
         variants.add(emoji + chr(0xFE0E))
     mapped_pattern = re.compile("|".join(
         re.escape(item) for item in sorted(variants, key=len, reverse=True)
-    ))
+    )) if variants else re.compile(r"(?!)")
     protected = []
 
     def protect(match):
@@ -474,10 +518,10 @@ def _strip_unmapped_emoji(text: str) -> str:
 def _custom_emoji_id(value: str) -> str | None:
     normalized = value.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "")
     ids = (
-        _CUSTOM_EMOJI_IDS.get(value)
-        or _CUSTOM_EMOJI_IDS.get(normalized)
+        _EMOJI_PACK_CUSTOM_IDS.get(value)
+        or _EMOJI_PACK_CUSTOM_IDS.get(normalized)
         or next(
-            (candidate_ids for candidate, candidate_ids in _CUSTOM_EMOJI_IDS.items()
+            (candidate_ids for candidate, candidate_ids in _EMOJI_PACK_CUSTOM_IDS.items()
              if candidate.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "") == normalized),
             None,
         )
@@ -491,12 +535,12 @@ def _custom_emoji_id(value: str) -> str | None:
 def _custom_emoji_entities(text: str) -> list[MessageEntity]:
     """Create Telegram custom-emoji entities for mapped emoji anywhere in a text reply."""
     variants = set()
-    for emoji in _CUSTOM_EMOJI_IDS:
+    for emoji in _EMOJI_PACK_CUSTOM_IDS:
         variants.add(emoji)
         variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
         variants.add(emoji + chr(0xFE0F))
         variants.add(emoji + chr(0xFE0E))
-    pattern = re.compile("|".join(re.escape(item) for item in sorted(variants, key=len, reverse=True)))
+    pattern = re.compile("|".join(re.escape(item) for item in sorted(variants, key=len, reverse=True))) if variants else re.compile(r"(?!)")
     entities = []
     for match in pattern.finditer(text or ""):
         emoji_id = _custom_emoji_id(match.group())
@@ -522,6 +566,12 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             if not text_value.strip():
                 continue
             entities = _custom_emoji_entities(text_value)
+            if not entities:
+                pack_emoji = _pack_emoji_for_context(text_value) or _random_pack_emoji()
+                if pack_emoji:
+                    suffix = " " + pack_emoji
+                    text_value = (text_value[:4000 - len(suffix)].rstrip() + suffix)
+                    entities = _custom_emoji_entities(text_value)
             if first and placeholder is not None:
                 await placeholder.edit_text(text_value, entities=entities or None)
             elif first:
@@ -596,11 +646,18 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
         # send an ellipsis placeholder: slow/empty provider responses must not
         # look like Alexa is replying with "…" to every message.
         if is_group and not direct:
-            # The supplied package observes group conversation and speaks only
-            # when its own chime rules decide a natural contribution is useful.
-            items = await brain.maybe_chime(
-                message.chat.id, user.id, user.full_name or user.username or "Member", text
-            )
+            # Greetings always receive a response; ordinary group messages use
+            # the requested 70/30 speak/silence selector.
+            if _should_reply_to_group_message(message.chat.id, user.id, text):
+                items = await brain.reply_rich(
+                    message.chat.id,
+                    user.id,
+                    user.full_name or user.username or "Member",
+                    text,
+                    is_group=True,
+                )
+            else:
+                items = []
         else:
             clean = _clean_direct_text(text, _bot_username or "")
             if message.reply_to_message and not clean and message.reply_to_message.text:
@@ -614,9 +671,8 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
             )
         if items:
             await _send_items(message, items, placeholder=placeholder)
-            sticker_sent = await _maybe_send_pack_sticker(message, items)
-            if not sticker_sent:
-                await _maybe_send_pack_emoji(message, items)
+            await _maybe_send_pack_sticker(message, items)
+            await _maybe_send_pack_emoji(message, items)
         elif placeholder is not None:
             await placeholder.delete()
     except Exception:
