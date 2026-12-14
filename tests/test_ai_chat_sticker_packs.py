@@ -55,6 +55,7 @@ def test_live_custom_emoji_pack_loader_keeps_only_animated_pack_ids(monkeypatch)
 def test_pack_custom_emoji_ids_are_used_for_telegram_entities(monkeypatch):
     from bot.handlers import ai_chat
 
+    monkeypatch.setattr(ai_chat, "_CUSTOM_EMOJI_IDS", {})
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", True)
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["animated-rose"]})
     entities = ai_chat._custom_emoji_entities("Hello 🌸")
