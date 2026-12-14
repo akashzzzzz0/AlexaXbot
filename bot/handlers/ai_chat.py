@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot.database.models import GlobalSetting
 from bot.services.alexa_chat_switch import is_chat_enabled
 from bot.services.alexa_ai_runtime import get_brain
+from bot.services.alexa_chat_enhancements import build_context, is_identity_question, looks_robotic, split_message_items
 
 router = Router(name="alexa_ai_chat")
 logger = logging.getLogger(__name__)
@@ -391,6 +392,29 @@ async def _owner_chat_enabled(db_session: AsyncSession | None) -> bool:
         return True
 
 
+async def _reply_with_enhancements(brain, chat_id, user_id, display_name, text, is_group):
+    """Keep the existing provider chain; add context, one style retry, and Telegram splitting."""
+    prompt = build_context(chat_id, user_id, text)
+    items = await brain.reply_rich(
+        chat_id, user_id, display_name, prompt, is_group=is_group,
+    )
+    reply_text = " ".join(
+        str(getattr(item, "value", "")) for item in (items or [])
+        if getattr(item, "kind", None) == "text"
+    )
+    # A direct identity question must never be rewritten to conceal Alexa's nature.
+    if reply_text and looks_robotic(reply_text) and not is_identity_question(text):
+        repair_prompt = (
+            prompt + "\\n[Rewrite instruction: Pichla jawab robot jaisa tha. "
+            "Pichli baat ka seedha jawab Roman Urdu/Hinglish ya user ki language mein "
+            "natural, concise aur honest andaaz mein dobara likho.]"
+        )
+        items = await brain.reply_rich(
+            chat_id, user_id, display_name, repair_prompt, is_group=is_group,
+        )
+    return split_message_items(items or [])
+
+
 async def _keep_typing(bot, chat_id: int) -> None:
     """Refresh Telegram's short-lived typing status until generation ends."""
     while True:
@@ -702,6 +726,7 @@ def _custom_emoji_entities(
 async def _send_items(message: Message, items, placeholder: Message | None = None) -> None:
     await _load_reaction_packs(message.bot)
     first = True
+    sent_text_count = 0
     for item in items:
         if item.kind == "text" and item.value.strip():
             # Chat output is strict: if Telegram cannot load the requested pack,
@@ -710,6 +735,8 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             text_value = _strip_unmapped_emoji(item.value, emoji_map=chat_emoji_map)[:4000]
             if not text_value.strip():
                 continue
+            if sent_text_count:
+                await asyncio.sleep(min(3.0, max(1.0, len(text_value) / 120)))
             entities = _custom_emoji_entities(text_value, emoji_map=chat_emoji_map)
             if not entities:
                 # Inline mood emoji, as in the original Alexa chat implementation.
@@ -736,6 +763,7 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
             first = False
+            sent_text_count += 1
         elif item.kind == "emoji" and item.value:
             emoji_id = _custom_emoji_id(item.value, emoji_map=_chat_emoji_id_map())
             if emoji_id:
@@ -810,12 +838,10 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
                 if _should_reply_to_group_message(message.chat.id, user.id, text):
                     typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
                     brain = get_brain()
-                    items = await brain.reply_rich(
-                        message.chat.id,
-                        user.id,
+                    items = await _reply_with_enhancements(
+                        brain, message.chat.id, user.id,
                         user.full_name or user.username or "Member",
-                        text,
-                        is_group=True,
+                        text, is_group=True,
                     )
                 else:
                     items = []
@@ -825,12 +851,10 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
                     clean = message.reply_to_message.text
                 typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
                 brain = get_brain()
-                items = await brain.reply_rich(
-                    message.chat.id,
-                    user.id,
+                items = await _reply_with_enhancements(
+                    brain, message.chat.id, user.id,
                     user.full_name or user.username or "Member",
-                    clean,
-                    is_group=is_group,
+                    clean, is_group=is_group,
                 )
         if items:
             await _send_items(message, items, placeholder=placeholder)
