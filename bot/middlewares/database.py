@@ -102,9 +102,9 @@ class DatabaseMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: Dict[str, Any],
     ) -> Any:
-        from bot.database.connection import engine
+        from bot.config import settings
 
-        if engine.dialect.name == "sqlite":
+        if str(settings.DATABASE_URL).startswith("sqlite+"):
             async with _SQLITE_UPDATE_SEMAPHORE:
                 return await self._process(handler, event, data)
         return await self._process(handler, event, data)
