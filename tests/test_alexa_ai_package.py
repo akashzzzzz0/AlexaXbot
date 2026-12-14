@@ -98,6 +98,11 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "Latin script is mandatory" in source
     assert "Never repeat a canned English refusal on follow-up messages" in source
     assert "Use the recent conversation history to resolve short follow-ups" in source
+    assert "UNDERSTANDING FIRST" in source
+    assert "Do not answer from one keyword" in source
+    assert "treat it as teasing/challenge, not a request for a catalogue of services" in source
+    assert "revisit the last user message and your last reply" in source
+    assert "Never offer a list of capabilities unless the user explicitly asks what you can do" in source
     assert "CONVERSATION CONTINUITY IS CRITICAL" in source
     assert "Once the user has answered a question" in source
     assert "Treat short name-only messages in an ongoing conversation" in source
