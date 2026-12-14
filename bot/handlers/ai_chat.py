@@ -31,8 +31,8 @@ _STICKER_PACK_LOADED = False
 _PACK_STICKERS = []
 _EMOJI_PACK_CUSTOM_IDS: dict[str, list[str]] = {}
 _GROUP_GREETING_RE = re.compile(
-    r"^(?:hi+|hello+|helo+|hey+|hui(?:\\s+hui)+|good\\s*morning|good\\s*night|"
-    r"good\\s*evening|good\\s*afternoon|gm|gn)$",
+    r"^(?:hi+|hello+|helo+|hey+|hui(?:\s+hui)+|good\s*morning|good\s*night|"
+    r"good\s*evening|good\s*afternoon|gm|gn)$",
     re.IGNORECASE,
 )
 _GROUP_CHAT_REPLY_CHANCE = 0.70
@@ -41,7 +41,7 @@ _GROUP_GREETING_LAST_REPLY: dict[tuple[int, int], float] = {}
 
 
 def _is_group_greeting(text: str) -> bool:
-    normalized = re.sub(r"[\\W_]+", " ", str(text or "").casefold()).strip()
+    normalized = re.sub(r"[\W_]+", " ", str(text or "").casefold()).strip()
     return bool(_GROUP_GREETING_RE.fullmatch(normalized))
 
 
