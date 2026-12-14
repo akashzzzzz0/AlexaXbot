@@ -536,13 +536,13 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                 )
             first = False
         elif item.kind == "emoji" and item.value:
-            if first and placeholder is not None:
-                try:
-                    await placeholder.delete()
-                except Exception:
-                    logger.debug("Could not remove temporary chat placeholder", exc_info=True)
             emoji_id = _custom_emoji_id(item.value)
             if emoji_id:
+                if first and placeholder is not None:
+                    try:
+                        await placeholder.delete()
+                    except Exception:
+                        logger.debug("Could not remove temporary chat placeholder", exc_info=True)
                 entity_length = len(item.value.encode("utf-16-le")) // 2
                 await message.bot.send_message(
                     message.chat.id, item.value,
