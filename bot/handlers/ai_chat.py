@@ -279,7 +279,10 @@ async def _maybe_send_pack_emoji(message: Message, items) -> bool:
         return False
     if any(
         getattr(item, "kind", None) == "emoji"
-        and _custom_emoji_id(str(getattr(item, "value", "")))
+        and _custom_emoji_id(
+            str(getattr(item, "value", "")),
+            emoji_map=_alexa_ai_chat_emoji_id_map(),
+        )
         for item in items
     ):
         return False
