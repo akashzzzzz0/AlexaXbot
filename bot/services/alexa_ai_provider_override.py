@@ -86,6 +86,7 @@ class ProviderPool:
             if item.strip()
         ]
         pool = cls(eps, order, float(os.getenv("REQUEST_TIMEOUT", "25")))
+        log.info("AI provider order: %s", " -> ".join(pool.order))
         log.info("AI keys loaded: %s", {provider: len(items) for provider, items in pool.by_provider.items()})
         return pool
 
@@ -138,7 +139,7 @@ class ProviderPool:
                 try:
                     reset_at = email.utils.parsedate_to_datetime(value)
                     if reset_at.tzinfo is None:
-                        reset_at = reset_at.replace(tzinfo=datetime.timezone.utc)
+                        reset_at = reset_at.replace(tzinfo=timezone.utc)
                     return max(1.0, reset_at.timestamp() - now)
                 except (TypeError, ValueError, OverflowError):
                     pass
@@ -215,6 +216,14 @@ class ProviderPool:
                 ):
                     cooldown = 365 * 24 * 60 * 60
                     endpoint.hard = True
+                elif status == 429 and "daily free allocation" in body_lower and "neurons" in body_lower:
+                    # Cloudflare Workers AI daily free allocation is exhausted for this account.
+                    # Park this credential until the next UTC daily reset instead of retrying every 30s.
+                    now_utc = datetime.now(timezone.utc)
+                    next_reset = (now_utc + timedelta(days=1)).replace(
+                        hour=0, minute=0, second=30, microsecond=0
+                    )
+                    cooldown = max(60.0, (next_reset - now_utc).total_seconds())
                 elif status == 429:
                     if "tokens per day" in body_lower or "tokens per-day" in body_lower:
                         has_reset = any(
