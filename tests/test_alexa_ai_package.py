@@ -258,8 +258,8 @@ def test_groq_keys_rotate_between_chat_requests():
     runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     provider = Path("bot/services/alexa_ai_provider_override.py").read_text(encoding="utf-8")
     assert 'os.getenv("GROQ_API_KEYS", "")' in runtime
-    assert 'for index in range(1, 9)' in runtime
-    assert "groq_numbered" in runtime
+    assert 'os.getenv(f"GROQ_API_KEY_{i}", "")' in runtime
+    assert 'os.getenv(f"GROQ_API_KEY_{i}", "")' in runtime
     assert 'by_provider[provider]' in provider
     assert "Round-robin the starting credential independently per provider" in provider
     assert "self._next_key_index[provider] = (start + 1) % len(endpoints)" in provider
