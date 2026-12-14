@@ -337,9 +337,11 @@ def test_chat_runtime_explicitly_checks_contextual_time_meaning_and_feminine_gra
     assert "Do not force a follow-up question into every reply" in source
 
 
-def test_custom_emoji_chat_map_is_scoped_to_the_verified_animated_pack():
+def test_custom_emoji_chat_map_is_scoped_to_the_verified_animated_pack(monkeypatch):
     import bot.handlers.ai_chat as chat
 
+    monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", False)
+    monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {})
     # Legacy IDs remain available to non-chat features, but Alexa chat must
     # not use them until Telegram confirms the requested animated pack.
     assert chat._emoji_id_map() == chat._CUSTOM_EMOJI_IDS
