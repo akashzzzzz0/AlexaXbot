@@ -133,3 +133,40 @@ def test_sqlite_middleware_bounds_concurrent_update_handlers(monkeypatch):
     asyncio.run(run())
     assert maximum <= 3
     assert maximum == 3
+
+def test_compound_reset_header_is_respected():
+    module = _provider_module()
+    endpoint = module.Endpoint("groq", 0, "https://groq.invalid/v1", "model", "token", 0, {})
+    pool = module.ProviderPool([endpoint], ["groq"], timeout=1)
+    response = httpx.Response(
+        429,
+        headers={"x-ratelimit-reset-tokens": "2h3m"},
+        request=httpx.Request("POST", "https://groq.invalid/v1/chat/completions"),
+    )
+    try:
+        assert pool._cooldown_seconds(response) == 7380
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_openai_empty_billing_quota_is_not_retried():
+    module = _provider_module()
+    endpoint = module.Endpoint("openai", 0, "https://openai.invalid/v1", "model", "token", 0, {})
+    pool = module.ProviderPool([endpoint], ["openai"], timeout=1)
+    request = httpx.Request("POST", "https://openai.invalid/v1/chat/completions")
+    response = httpx.Response(
+        429,
+        request=request,
+        json={"error": {"message": "You have no credits remaining"}},
+    )
+
+    async def fail(*args, **kwargs):
+        raise httpx.HTTPStatusError("429", request=request, response=response)
+
+    pool._call = fail
+    try:
+        asyncio.run(pool._try(endpoint, [], 100, 0.2))
+        assert endpoint.hard is True
+        assert pool._candidates() == []
+    finally:
+        asyncio.run(pool.client.aclose())
