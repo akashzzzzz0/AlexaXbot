@@ -38,7 +38,8 @@ class ProviderPool:
         # Prevent simultaneous requests from racing the same failing credential.
         import asyncio
         self._key_locks = {id(ep): asyncio.Lock() for ep in endpoints}
-        self.key_cooldown_seconds = 30.0
+        self.key_cooldown_base_seconds = 30.0
+        self.key_cooldown_step_seconds = 10.0
 
     @classmethod
     def from_env(cls):
@@ -163,6 +164,10 @@ class ProviderPool:
             pass
         return 30.0
 
+    def _key_cooldown_seconds(self, endpoint):
+        """Stagger retry windows per key: #1=30s, #2=40s, #3=50s, etc."""
+        return self.key_cooldown_base_seconds + max(0, endpoint.idx) * self.key_cooldown_step_seconds
+
     async def _try(self, endpoint, messages, max_tokens, temperature):
         # Re-check after acquiring the key lock; another chat may have cooled it.
         async with self._key_locks[id(endpoint)]:
@@ -177,19 +182,21 @@ class ProviderPool:
                 raise RuntimeError("provider returned an empty response")
             except httpx.HTTPStatusError as error:
                 status = error.response.status_code
-                endpoint.cooldown_until = time.time() + self.key_cooldown_seconds
+                cooldown = self._key_cooldown_seconds(endpoint)
+                endpoint.cooldown_until = time.time() + cooldown
                 endpoint.hard = status in (400, 401, 403, 404, 422)
                 log.warning(
                     "%s failed HTTP %s; key cooldown %.0fs: %s",
-                    endpoint.label, status, self.key_cooldown_seconds,
+                    endpoint.label, status, cooldown,
                     error.response.text[:200],
                 )
             except Exception as error:
-                endpoint.cooldown_until = time.time() + self.key_cooldown_seconds
+                cooldown = self._key_cooldown_seconds(endpoint)
+                endpoint.cooldown_until = time.time() + cooldown
                 endpoint.hard = False
                 log.warning(
                     "%s failed; key cooldown %.0fs: %r",
-                    endpoint.label, self.key_cooldown_seconds, error,
+                    endpoint.label, cooldown, error,
                 )
             return None
 
