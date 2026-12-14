@@ -184,7 +184,6 @@ def test_runtime_collects_all_eight_groq_key_slots():
     config = Path("bot/config.py").read_text(encoding="utf-8")
     assert 'os.getenv("GROQ_API_KEYS", "")' in runtime
     assert 'os.getenv(f"GROQ_API_KEY_{i}", "")' in runtime
-    assert 'os.getenv(f"GROQ_API_KEY_{i}", "")' in runtime
     for index in range(1, 9):
         assert f"GROQ_API_KEY_{index}: str = \"\"" in config
 
