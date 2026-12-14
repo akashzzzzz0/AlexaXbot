@@ -587,7 +587,7 @@ def test_animated_emoji_pack_empty_response_is_retried_and_ids_are_loaded(monkey
     assert len(calls) == 2
 
 
-def test_normal_chat_text_gets_animated_custom_emoji_entity_not_unicode_emoji(monkeypatch):
+def test_normal_chat_text_uses_owner_custom_emoji_before_live_pack_id(monkeypatch):
     from types import SimpleNamespace
     import bot.handlers.ai_chat as chat
 
@@ -618,7 +618,7 @@ def test_normal_chat_text_gets_animated_custom_emoji_entity_not_unicode_emoji(mo
     assert "🌸" in sent["text"]
     assert len(sent["entities"]) == 1
     assert sent["entities"][0].type == "custom_emoji"
-    assert sent["entities"][0].custom_emoji_id == "animated-id-1"
+    assert sent["entities"][0].custom_emoji_id == "legacy-id-must-not-leak"
 
 
 def test_mood_emoji_prefers_alexas_reply_and_uses_user_message_as_fallback():
