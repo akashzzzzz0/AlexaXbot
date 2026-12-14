@@ -29,7 +29,7 @@ class ProviderPool:
     """Per-key cooldown with immediate provider fallback."""
 
     def __init__(self, endpoints, order, timeout=25):
-        self.deadline = float(os.getenv("REPLY_DEADLINE", "45"))
+        self.deadline = float(os.getenv("REPLY_DEADLINE", "240"))
         self.by_provider = {}
         for ep in endpoints:
             self.by_provider.setdefault(ep.provider, []).append(ep)
