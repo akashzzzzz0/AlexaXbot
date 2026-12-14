@@ -50,15 +50,6 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: str = ""
     OPENROUTER_MODEL: str = "openrouter/free"
 
-    # SambaNova and Z.AI optional OpenAI-compatible chat fallbacks.
-    SAMBANOVA_API_KEY: str = ""
-    SAMBANOVA_BASE_URL: str = "https://api.sambanova.ai/v1"
-    SAMBANOVA_MODEL: str = "GLM-5.3"
-
-    ZAI_API_KEY: str = ""
-    ZAI_BASE_URL: str = "https://api.z.ai/api/paas/v4"
-    ZAI_MODEL: str = "glm-4.7-flash"
-
     # Gemini key is loaded from private runtime config; never commit a real key.
     GEMINI_API_KEY: str = ""
     GEMINI_API_KEY_1: str = ""

@@ -124,21 +124,14 @@ def _configure_environment() -> None:
     mappings = {
         "OPENAI_API_KEY": "OPENAI_API_KEY", "OPENAI_MODEL": "OPENAI_MODEL",
         "OPENROUTER_API_KEY": "OPENROUTER_API_KEY", "OPENROUTER_MODEL": "OPENROUTER_MODEL",
-        "ZAI_API_KEY": "ZAI_API_KEY", "ZAI_BASE_URL": "ZAI_BASE_URL", "ZAI_MODEL": "ZAI_MODEL",
-        "SAMBANOVA_API_KEY": "SAMBANOVA_API_KEY", "SAMBANOVA_BASE_URL": "SAMBANOVA_BASE_URL",
-        "SAMBANOVA_MODEL": "SAMBANOVA_MODEL", "OLLAMA_API_KEY": "OLLAMA_API_KEY",
+        "OLLAMA_API_KEY": "OLLAMA_API_KEY",
         "OLLAMA_MODEL": "OLLAMA_MODEL", "OLLAMA_BASE_URL": "OLLAMA_BASE_URL",
-        "TOGETHER_API_KEY": "TOGETHER_API_KEY", "TOGETHER_MODEL": "TOGETHER_MODEL",
     }
     for env_name, setting_name in mappings.items():
         # Explicit host environment values must not be overwritten by cached Settings defaults.
         value = os.getenv(env_name) or getattr(settings, setting_name, "")
         if value:
             os.environ[env_name] = str(value)
-
-    hf = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_TOKEN") or getattr(settings, "HF_TOKEN", "")
-    if hf:
-        os.environ["HF_TOKEN"] = str(hf)
 
     ollama_base = str(os.getenv("OLLAMA_BASE_URL") or "https://ollama.com").rstrip("/")
     if not ollama_base.endswith("/v1"):
@@ -324,7 +317,7 @@ def _configure_environment() -> None:
         "USER_COOLDOWN": "0",
         "REQUEST_TIMEOUT": "10",
         "REPLY_DEADLINE": "240",
-        "PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,zai,sambanova,huggingface,openrouter,together",
+        "PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,openrouter",
         "DB_PATH": os.getenv("ALEXA_AI_DB_PATH", "alexa_ai_memory.db"),
     })
 

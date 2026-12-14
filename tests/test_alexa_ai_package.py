@@ -114,7 +114,16 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "1-2 short sentences" not in source
     assert '"HISTORY_LIMIT": "20"' in source
     assert '"MAX_TOKENS": "320"' in source
-    assert '"PROVIDER_ORDER": "groq,cloudflare,gemini,' in source
+    assert '"PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,openrouter"' in source
+    assert all(name not in source for name in (
+        "ZAI_API_KEY", "SAMBANOVA_API_KEY", "HF_TOKEN", "HUGGINGFACE_TOKEN",
+        "TOGETHER_API_KEY", "TOGETHER_MODEL",
+    ))
+    config = Path("bot/config.py").read_text(encoding="utf-8")
+    assert all(name not in config for name in (
+        "ZAI_API_KEY", "SAMBANOVA_API_KEY", "SAMBANOVA_BASE_URL",
+        "SAMBANOVA_MODEL", "ZAI_BASE_URL", "ZAI_MODEL",
+    ))
 
 
 def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
