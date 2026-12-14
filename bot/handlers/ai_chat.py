@@ -226,6 +226,47 @@ def _random_pack_emoji() -> str | None:
     return random.choice(available) if available else None
 
 
+# Restore the original Alexa mood categories and owner-supplied animated IDs.
+# Selection is based on Alexa's generated reply first, then the user's message.
+_MOOD_EMOJI_CANDIDATES = {
+    "funny": ("😆", "😋", "😜", "😛", "😁"),
+    "happy": ("🌟", "🤩", "🎊", "✨"),
+    "sad": ("😔", "😥", "😪", "😭", "🥹"),
+    "angry": ("🙄", "😠", "😏"),
+    "love": ("😍", "🥰", "😘", "🫶", "❤️", "💜", "🖤"),
+    "surprise": ("😳", "🤩", "😨", "😰"),
+    "greeting": ("☺️", "🌼", "😁", "🌸", "🙂"),
+    "attitude": ("😎", "😏", "🦕", "🦦", "🥱"),
+}
+
+
+def _emotion_category(text: str) -> str | None:
+    value = (text or "").casefold()
+    rules = (
+        ("funny", r"haha|hehe|lol|lmao|rofl|mazak|mazaak|funny|😂|🤣|😹|😆|😜"),
+        ("sad", r"sad|cry|dukhi|udaas|udas|mood off|miss you|bura lag|😢|😭|🥺|💔|😔|😞"),
+        ("angry", r"angry|gussa|ghussa|naraz|irritated|🙄|😡|🤬|😠|😤"),
+        ("love", r"thanks|thank you|shukriya|pyaar|pyar|cute|beautiful|love|😍|🥰|😘|💕|💜|🖤"),
+        ("surprise", r"wow|omg|shocked|surprised|seriously|really|no way|😮|😱|🤯|😳"),
+        ("happy", r"congrats|congratulations|mubarak|well done|shabash|zabardast|amazing|awesome|great|maza|mazza|khushi|khush|enjoy|fun|🎉|🥳|🏆|💯"),
+        ("greeting", r"^\s*(?:hi+|hello+|helo+|hey+|salam|assalamualaikum|aoa|bye+|good\s+(?:morning|afternoon|evening|night)|good day|gm|gn|morning|afternoon|evening)\b"),
+        ("attitude", r"attitude|boss|savage|swag|😎|😏|🗿"),
+    )
+    for category, pattern in rules:
+        if re.search(pattern, value, re.IGNORECASE):
+            return category
+    return None
+
+
+def _mood_custom_emoji(reply_text: str, user_text: str = "", emoji_map=None) -> str | None:
+    """Return one owner-mapped animated emoji for a clear reply/user mood; neutral stays clean."""
+    mapping = _chat_emoji_id_map() if emoji_map is None else emoji_map
+    category = _emotion_category(reply_text) or _emotion_category(user_text)
+    candidates = _MOOD_EMOJI_CANDIDATES.get(category or "", ())
+    available = [emoji for emoji in candidates if mapping.get(emoji)]
+    return random.choice(available) if available else None
+
+
 async def _maybe_send_pack_emoji(message: Message, items) -> bool:
     """Ensure replies without inline text/custom emoji still receive one pack emoji."""
     if any(getattr(item, "kind", None) == "text" and str(getattr(item, "value", "")).strip() for item in items):
@@ -671,10 +712,16 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                 continue
             entities = _custom_emoji_entities(text_value, emoji_map=chat_emoji_map)
             if not entities:
-                pack_emoji = _pack_emoji_for_context(text_value) or _random_pack_emoji()
-                if pack_emoji:
-                    suffix = " " + pack_emoji
-                    text_value = (text_value[:4000 - len(suffix)].rstrip() + suffix)
+                # Inline mood emoji, as in the original Alexa chat implementation.
+                # Prefer the model's reply mood; use the incoming message as fallback.
+                mood_emoji = _mood_custom_emoji(
+                    text_value,
+                    str(message.text or message.caption or ""),
+                    emoji_map=chat_emoji_map,
+                )
+                if mood_emoji:
+                    suffix = " " + mood_emoji
+                    text_value = text_value[:4000 - len(suffix)].rstrip() + suffix
                     entities = _custom_emoji_entities(text_value, emoji_map=chat_emoji_map)
             if first and placeholder is not None:
                 await placeholder.edit_text(text_value, entities=entities or None)
