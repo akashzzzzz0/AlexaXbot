@@ -32,7 +32,7 @@ _STICKER_PACK_LOADED = False
 _PACK_STICKERS = []
 _EMOJI_PACK_CUSTOM_IDS: dict[str, list[str]] = {}
 _GROUP_GREETING_RE = re.compile(
-    r"^(?:hi+|hello+|helo+|hey+|hui(?:\s+hui)+|good\s*morning|good\s*night|"
+    r"^(?:hi+|hii+|hello+|helo+|hey+|alexa|hui(?:\s+hui)+|good\s*morning|good\s*night|"
     r"good\s*evening|good\s*afternoon|gm|gn)$",
     re.IGNORECASE,
 )
@@ -48,7 +48,7 @@ def _is_group_greeting(text: str) -> bool:
 
 def _local_greeting_reply(text: str) -> str | None:
     """Reply to greetings locally instead of depending on AI provider availability."""
-    normalized = re.sub(r"[\\W_]+", " ", str(text or "").casefold()).strip()
+    normalized = re.sub(r"[\W_]+", " ", str(text or "").casefold()).strip()
     if not _is_group_greeting(normalized):
         return None
     if normalized in {"good morning", "gm"}:
