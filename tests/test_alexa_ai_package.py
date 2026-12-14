@@ -635,3 +635,19 @@ def test_chat_emoji_ids_are_available_without_pack_lookup():
     entities = chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._chat_emoji_id_map())
     assert len(entities) == 1
     assert entities[0].custom_emoji_id == "6334598469746952256"
+
+
+
+def test_silent_group_chat_never_sends_an_ellipsis_placeholder():
+    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    handler_start = source.index("async def alexa_ai_chat(")
+    handler = source[handler_start:]
+    group_start = handler.index("if is_group and not direct:")
+    direct_start = handler.index("else:\n                clean = _clean_direct_text", group_start)
+    group_path = handler[group_start:direct_start]
+
+    # A silent 30% group turn must finish with no visible placeholder or typing task.
+    assert "items = []" in group_path
+    assert "message.answer(" not in group_path
+    assert 'message.answer("…")' not in handler
+    assert "placeholder = None" in handler
