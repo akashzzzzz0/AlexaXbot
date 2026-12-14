@@ -32,7 +32,7 @@ _STICKER_PACK_LOADED = False
 _PACK_STICKERS = []
 _EMOJI_PACK_CUSTOM_IDS: dict[str, list[str]] = {}
 _GROUP_GREETING_RE = re.compile(
-    r"^(?:hi+|hii+|hello+|helo+|hey+|alexa|hui(?:\s+hui)+|good\s*morning|good\s*night|"
+    r"^(?:hi+|hello+|helo+|hey+|hui(?:\\s+hui)+|hii+|alexa|good\\s*morning|good\\s*night|"
     r"good\s*evening|good\s*afternoon|gm|gn)$",
     re.IGNORECASE,
 )
