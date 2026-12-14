@@ -48,7 +48,8 @@ def test_live_custom_emoji_pack_loader_keeps_only_animated_pack_ids(monkeypatch)
         "🌸": ["animated-rose"],
         "❤️": ["video-heart"],
     }
-    assert ai_chat._emoji_id_map() == ai_chat._EMOJI_PACK_CUSTOM_IDS
+    assert ai_chat._chat_emoji_id_map() == ai_chat._EMOJI_PACK_CUSTOM_IDS
+    assert ai_chat._CUSTOM_EMOJI_IDS == {}
 
 
 def test_pack_custom_emoji_ids_are_used_for_telegram_entities(monkeypatch):
@@ -60,3 +61,25 @@ def test_pack_custom_emoji_ids_are_used_for_telegram_entities(monkeypatch):
     assert len(entities) == 1
     assert entities[0].custom_emoji_id == "animated-rose"
     assert (entities[0].offset, entities[0].length) == (6, 2)
+
+
+
+def test_alexa_chat_never_falls_back_to_legacy_or_unicode_emoji(monkeypatch):
+    from bot.handlers import ai_chat
+
+    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", False)
+    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {})
+    # Even though legacy IDs exist for other bot features, Alexa chat must use
+    # only the exact emoji pack supplied by the owner.
+    assert ai_chat._emoji_id_map()
+    assert ai_chat._chat_emoji_id_map() == {}
+    assert ai_chat._strip_unmapped_emoji("Hello 😊 🌸", emoji_map={}) == "Hello"
+
+
+def test_alexa_chat_entities_are_built_only_from_the_requested_pack(monkeypatch):
+    from bot.handlers import ai_chat
+
+    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", True)
+    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["pack-rose-id"]})
+    assert ai_chat._custom_emoji_entities("Hello 🌸", emoji_map=ai_chat._chat_emoji_id_map())[0].custom_emoji_id == "pack-rose-id"
+    assert ai_chat._custom_emoji_entities("Hello 😊", emoji_map=ai_chat._chat_emoji_id_map()) == []
