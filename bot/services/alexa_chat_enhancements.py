@@ -76,7 +76,7 @@ def update_emotion(chat_id: int, user_id: int, text: str) -> EmotionState:
     state.recent = state.recent[-30:]
     if state.messages % 15 == 0:
         # A compact rolling note; the actual transcript remains in the package memory.
-        state.summary = "\\n".join(part.replace("\\n", " ") for part in state.recent[-3:])[:600]
+        state.summary = "\n".join(part.replace("\n", " ") for part in state.recent[-3:])[:600]
     return state
 
 
