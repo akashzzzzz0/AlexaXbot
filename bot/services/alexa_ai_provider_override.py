@@ -35,6 +35,11 @@ class ProviderPool:
             self.by_provider.setdefault(ep.provider, []).append(ep)
         self.order = [p for p in order if p in self.by_provider]
         self.client = httpx.AsyncClient(timeout=timeout)
+        # Prevent simultaneous requests from racing the same failing credential.
+        import asyncio
+        self._key_locks = {id(ep): asyncio.Lock() for ep in endpoints}
+        self.key_cooldown_base_seconds = 30.0
+        self.key_cooldown_step_seconds = 10.0
 
     @classmethod
     def from_env(cls):
@@ -159,30 +164,41 @@ class ProviderPool:
             pass
         return 30.0
 
+    def _key_cooldown_seconds(self, endpoint):
+        """Stagger retry windows per key: #1=30s, #2=40s, #3=50s, etc."""
+        return self.key_cooldown_base_seconds + max(0, endpoint.idx) * self.key_cooldown_step_seconds
+
     async def _try(self, endpoint, messages, max_tokens, temperature):
-        try:
-            answer = await self._call(endpoint, messages, max_tokens, temperature)
-            if answer:
+        # Re-check after acquiring the key lock; another chat may have cooled it.
+        async with self._key_locks[id(endpoint)]:
+            if endpoint.cooldown_until > time.time():
+                return None
+            try:
+                answer = await self._call(endpoint, messages, max_tokens, temperature)
+                if answer and answer.strip():
+                    endpoint.hard = False
+                    endpoint.cooldown_until = 0.0
+                    return answer.strip()
+                raise RuntimeError("provider returned an empty response")
+            except httpx.HTTPStatusError as error:
+                status = error.response.status_code
+                cooldown = self._key_cooldown_seconds(endpoint)
+                endpoint.cooldown_until = time.time() + cooldown
+                endpoint.hard = status in (400, 401, 403, 404, 422)
+                log.warning(
+                    "%s failed HTTP %s; key cooldown %.0fs: %s",
+                    endpoint.label, status, cooldown,
+                    error.response.text[:200],
+                )
+            except Exception as error:
+                cooldown = self._key_cooldown_seconds(endpoint)
+                endpoint.cooldown_until = time.time() + cooldown
                 endpoint.hard = False
-                endpoint.cooldown_until = 0.0
-                return answer
-            endpoint.cooldown_until = time.time() + 10
-        except httpx.HTTPStatusError as error:
-            status = error.response.status_code
-            if status == 429:
-                endpoint.cooldown_until = time.time() + self._cooldown_seconds(error.response)
-                endpoint.hard = False
-            elif status in (401, 403):
-                endpoint.cooldown_until, endpoint.hard = time.time() + 600, True
-            elif status in (400, 404, 422):
-                endpoint.cooldown_until, endpoint.hard = time.time() + 300, True
-            else:
-                endpoint.cooldown_until = time.time() + 15
-            log.warning("%s failed HTTP %s: %s", endpoint.label, status, error.response.text[:200])
-        except Exception as error:
-            endpoint.cooldown_until = time.time() + 15
-            log.warning("%s failed: %r", endpoint.label, error)
-        return None
+                log.warning(
+                    "%s failed; key cooldown %.0fs: %r",
+                    endpoint.label, cooldown, error,
+                )
+            return None
 
     async def _call(self, endpoint, messages, max_tokens, temperature):
         headers = {"Content-Type": "application/json"}

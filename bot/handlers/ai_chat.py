@@ -46,19 +46,38 @@ def _is_group_greeting(text: str) -> bool:
     return bool(_GROUP_GREETING_RE.fullmatch(normalized))
 
 
-def _local_greeting_reply(text: str) -> str | None:
-    """Reply to greetings locally instead of depending on AI provider availability."""
+def _local_greeting_reply(text: str, now=None) -> str | None:
+    """Answer greetings according to actual Mumbai-local time, not by echoing blindly."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
     normalized = re.sub(r"[\W_]+", " ", str(text or "").casefold()).strip()
     if not _is_group_greeting(normalized):
         return None
+    current = now or datetime.now(ZoneInfo("Asia/Kolkata"))
+    hour = current.hour
     if normalized in {"good morning", "gm"}:
-        return "Good morning! Aaj ka din acha guzre 🌸"
+        if 5 <= hour < 12:
+            return "Good morning! Aaj ka din acha guzre 🌸"
+        if hour < 12:
+            return "Abhi to subah hai 😄"
+        return "Abhi " + ("raat" if hour >= 21 or hour < 5 else "din ka doosra hissa") + " hai 😄"
     if normalized == "good afternoon":
-        return "Good afternoon! Kaisa ja raha hai din?"
+        if 12 <= hour < 17:
+            return "Good afternoon! Din kaisa ja raha hai?"
+        if hour < 12:
+            return "Abhi to subah hai 😄 Afternoon thodi der mein hoga."
+        return "Abhi afternoon guzar chuki hai 😄"
     if normalized == "good evening":
-        return "Good evening! Din kaisa raha?"
+        if 17 <= hour < 21:
+            return "Good evening! Sab theek chal raha?"
+        return "Abhi evening nahi hui 😄"
     if normalized in {"good night", "gn"}:
-        return "Good night! Aaram se sona ✨"
+        if hour >= 21 or hour < 5:
+            return "Good night! Aaram se sona ✨"
+        if hour < 12:
+            return "Abhi to subah hai 😄 Itni jaldi good night?"
+        return "Abhi to din hai 😄 Itni jaldi good night?"
     if normalized == "alexa":
         return "Haan, bolo? 😊"
     return "Hey! Kya haal hai? 😊"

@@ -98,6 +98,13 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "Latin script is mandatory" in source
     assert "Never repeat a canned English refusal on follow-up messages" in source
     assert "Use the recent conversation history to resolve short follow-ups" in source
+    assert "UNDERSTANDING FIRST" in source
+    assert "Do not answer from one keyword" in source
+    assert "treat it as teasing/challenge, not a " in source
+    assert "catalogue of services" in source
+    assert "revisit" in source
+    assert "your last reply" in source
+    assert "Never offer a list of capabilities unless the user explicitly asks what you can do" in source
     assert "CONVERSATION CONTINUITY IS CRITICAL" in source
     assert "Once the user has answered a question" in source
     assert "Treat short name-only messages in an ongoing conversation" in source
@@ -403,3 +410,110 @@ def test_runtime_gives_full_primary_chain_a_bounded_reply_budget():
     assert '"REQUEST_TIMEOUT": "10"' in source
     assert '"REPLY_DEADLINE": "240"' in source
     assert 'os.getenv("REPLY_DEADLINE", "240")' in provider
+
+
+
+def test_provider_key_has_independent_30_second_cooldown_and_retries_after_expiry(monkeypatch):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "alexa_ai.providers", Path("bot/services/alexa_ai_provider_override.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["alexa_ai.providers"] = module
+    spec.loader.exec_module(module)
+
+    first = module.Endpoint("groq", 0, "https://groq.invalid/v1", "model", "key-1", 0, {})
+    second = module.Endpoint("groq", 1, "https://groq.invalid/v1", "model", "key-2", 0, {})
+    pool = module.ProviderPool([first, second], ["groq"], timeout=1)
+    clock = [1000.0]
+    monkeypatch.setattr(module.time, "time", lambda: clock[0])
+    pool.deadline = 240
+    attempted = []
+
+    async def fake_call(endpoint, messages, max_tokens, temperature):
+        attempted.append(endpoint.key)
+        if endpoint is first and clock[0] < 1030:
+            return ""
+        return "answer"
+
+    pool._call = fake_call
+    try:
+        assert asyncio.run(pool.chat([{"role": "user", "content": "hello"}])) == "answer"
+        assert attempted == ["key-1", "key-2"]
+        assert first.cooldown_until == 1030.0
+        attempted.clear()
+
+        assert asyncio.run(pool.chat([{"role": "user", "content": "again"}])) == "answer"
+        assert attempted == ["key-2"]
+
+        clock[0] = 1030.1
+        attempted.clear()
+        assert asyncio.run(pool.chat([{"role": "user", "content": "retry"}])) == "answer"
+        assert attempted == ["key-1"]
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_local_greetings_use_actual_mumbai_time_without_blind_echo():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from bot.handlers.ai_chat import _local_greeting_reply
+
+    morning = datetime(2026, 12, 14, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata"))
+    night = datetime(2026, 12, 14, 22, 0, tzinfo=ZoneInfo("Asia/Kolkata"))
+    assert "subah" in _local_greeting_reply("good night", now=morning).casefold()
+    assert _local_greeting_reply("good night", now=night).startswith("Good night")
+    assert _local_greeting_reply("good morning", now=night) != "Good morning! Aaj ka din acha guzre 🌸"
+
+
+
+def test_provider_key_cooldowns_are_staggered_and_do_not_block_other_keys(monkeypatch):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "alexa_ai.providers", Path("bot/services/alexa_ai_provider_override.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["alexa_ai.providers"] = module
+    spec.loader.exec_module(module)
+
+    keys = [
+        module.Endpoint("groq", index, "https://groq.invalid/v1", "model", f"key-{index+1}", 0, {})
+        for index in range(3)
+    ]
+    pool = module.ProviderPool(keys, ["groq"], timeout=1)
+    clock = [2000.0]
+    monkeypatch.setattr(module.time, "time", lambda: clock[0])
+    pool.deadline = 240
+    attempted = []
+
+    async def first_call(endpoint, messages, max_tokens, temperature):
+        attempted.append(endpoint.key)
+        return "" if endpoint is keys[0] else "recovered"
+
+    pool._call = first_call
+    try:
+        assert [pool._key_cooldown_seconds(ep) for ep in keys] == [30, 40, 50]
+        assert asyncio.run(pool.chat([{"role": "user", "content": "first"}])) == "recovered"
+        assert attempted == ["key-1", "key-2"]
+        assert keys[0].cooldown_until == 2030.0
+        assert keys[1].cooldown_until == 0.0
+        assert keys[2].cooldown_until == 0.0
+
+        # While key #1 is cooling down, key #2 is still used immediately.
+        attempted.clear()
+        assert asyncio.run(pool.chat([{"role": "user", "content": "second"}])) == "recovered"
+        assert attempted == ["key-2"]
+
+        # Key #1 becomes eligible again after its own 30-second cooldown.
+        clock[0] = 2030.0
+        attempted.clear()
+        async def recovered_first(endpoint, messages, max_tokens, temperature):
+            attempted.append(endpoint.key)
+            return "recovered"
+        pool._call = recovered_first
+        assert asyncio.run(pool.chat([{"role": "user", "content": "third"}])) == "recovered"
+        assert attempted == ["key-1"]
+    finally:
+        asyncio.run(pool.client.aclose())
