@@ -34,3 +34,13 @@ def test_alexa_does_not_claim_to_drink_or_make_chai():
     assert "PHYSICAL ACTIVITY HONESTY" in source
     assert "chai pee lo na" in source
     assert "do not dodge, invent an activity" in source
+
+
+def test_alexa_persona_preserves_contextual_emotion_and_emoji_understanding():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "EMOTION AND EMOJI UNDERSTANDING" in source
+    assert "anger, annoyance, frustration, disappointment" in source
+    assert "Do not assume" in source
+    assert "calm empathy" in source
+    assert "When a user is angry or speaks sharply" in source
+    assert "brief, assertive boundary" in source
