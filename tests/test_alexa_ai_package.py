@@ -345,11 +345,11 @@ def test_custom_emoji_chat_map_is_scoped_to_the_verified_animated_pack(monkeypat
     # Legacy IDs remain available to non-chat features, but Alexa chat must
     # not use them until Telegram confirms the requested animated pack.
     assert chat._emoji_id_map() == chat._CUSTOM_EMOJI_IDS
-    assert chat._chat_emoji_id_map() == {}
-    assert chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._chat_emoji_id_map()) == []
+    assert chat._alexa_ai_chat_emoji_id_map() == {}
+    assert chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._alexa_ai_chat_emoji_id_map()) == []
 
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
+    assert "def _alexa_ai_chat_emoji_id_map() -> dict[str, list[str]]:" in source
     assert "if not _EMOJI_PACK_LOADED:" in source
     assert "_EMOJI_PACK_CUSTOM_IDS.items()" in source
     assert "def _custom_emoji_entities(" in source
@@ -362,7 +362,7 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert "def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:" in source
     assert "text_value = _strip_unmapped_emoji(item.value, emoji_map=chat_emoji_map)[:4000]" in source
-    assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
+    assert "def _alexa_ai_chat_emoji_id_map() -> dict[str, list[str]]:" in source
     assert "if not _EMOJI_PACK_LOADED:" in source
     assert "Unmapped emoji-only items are intentionally dropped" in source
     emoji_branch = source.split('elif item.kind == "emoji" and item.value:', 1)[1].split(
@@ -640,12 +640,12 @@ def test_chat_emoji_ids_require_the_requested_pack_but_legacy_ids_remain_for_oth
     monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", False)
     monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {})
     assert chat._emoji_id_map() == chat._CUSTOM_EMOJI_IDS
-    assert chat._chat_emoji_id_map() == {}
-    assert chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._chat_emoji_id_map()) == []
+    assert chat._alexa_ai_chat_emoji_id_map() == {}
+    assert chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._alexa_ai_chat_emoji_id_map()) == []
 
     monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", True)
     monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["verified-pack-id"]})
     assert chat._chat_emoji_id_map() == {"🌸": ["verified-pack-id"]}
-    entities = chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._chat_emoji_id_map())
+    entities = chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._alexa_ai_chat_emoji_id_map())
     assert len(entities) == 1
     assert entities[0].custom_emoji_id == "verified-pack-id"
