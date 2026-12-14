@@ -38,6 +38,7 @@ def test_live_custom_emoji_pack_loader_keeps_only_animated_pack_ids(monkeypatch)
             return SimpleNamespace(stickers=[])
 
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", False)
+    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LAST_ATTEMPT", 0.0)
     monkeypatch.setattr(ai_chat, "_STICKER_PACK_LOADED", False)
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {})
     monkeypatch.setattr(ai_chat, "_CUSTOM_EMOJI_IDS", {})
