@@ -517,3 +517,79 @@ def test_provider_key_cooldowns_are_staggered_and_do_not_block_other_keys(monkey
         assert attempted == ["key-1"]
     finally:
         asyncio.run(pool.client.aclose())
+
+
+def test_animated_emoji_pack_empty_response_is_retried_and_ids_are_loaded(monkeypatch):
+    from types import SimpleNamespace
+    import bot.handlers.ai_chat as chat
+
+    clock = [100.0]
+    calls = []
+    async def get_sticker_set(name):
+        calls.append(name)
+        if len(calls) == 1:
+            return SimpleNamespace(stickers=[])
+        return SimpleNamespace(stickers=[
+            SimpleNamespace(
+                emoji="✨", custom_emoji_id="animated-id-1",
+                is_animated=True, is_video=False,
+            ),
+            SimpleNamespace(
+                emoji="🌸", custom_emoji_id="static-id",
+                is_animated=False, is_video=False,
+            ),
+        ])
+
+    bot = SimpleNamespace(get_sticker_set=get_sticker_set)
+    monkeypatch.setattr(chat.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", False)
+    monkeypatch.setattr(chat, "_EMOJI_PACK_LAST_ATTEMPT", 0.0)
+    monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {})
+    monkeypatch.setattr(chat, "_STICKER_PACK_LOADED", True)
+
+    asyncio.run(chat._load_reaction_packs(bot))
+    assert chat._EMOJI_PACK_LOADED is False
+    assert chat._EMOJI_PACK_CUSTOM_IDS == {}
+
+    # The retry throttle prevents repeated API calls inside the cooldown.
+    clock[0] = 120.0
+    asyncio.run(chat._load_reaction_packs(bot))
+    assert len(calls) == 1
+
+    clock[0] = 161.0
+    asyncio.run(chat._load_reaction_packs(bot))
+    assert chat._EMOJI_PACK_LOADED is True
+    assert chat._EMOJI_PACK_CUSTOM_IDS == {"✨": ["animated-id-1"]}
+    assert len(calls) == 2
+
+
+def test_normal_chat_text_gets_animated_custom_emoji_entity_not_unicode_emoji(monkeypatch):
+    from types import SimpleNamespace
+    import bot.handlers.ai_chat as chat
+
+    sent = {}
+    async def get_sticker_set(name):
+        return SimpleNamespace(stickers=[])
+
+    async def reply(text, **kwargs):
+        sent["text"] = text
+        sent.update(kwargs)
+
+    message = SimpleNamespace(
+        bot=SimpleNamespace(get_sticker_set=get_sticker_set),
+        chat=SimpleNamespace(id=123),
+        message_id=456,
+        reply=reply,
+    )
+    monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", True)
+    monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {"✨": ["animated-id-1"]})
+    monkeypatch.setattr(chat, "_STICKER_PACK_LOADED", True)
+
+    item = SimpleNamespace(kind="text", value="Hello there 😊")
+    asyncio.run(chat._send_items(message, [item]))
+
+    assert "😊" not in sent["text"]
+    assert "✨" in sent["text"]
+    assert len(sent["entities"]) == 1
+    assert sent["entities"][0].type == "custom_emoji"
+    assert sent["entities"][0].custom_emoji_id == "animated-id-1"
