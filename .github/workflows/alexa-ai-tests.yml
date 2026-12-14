@@ -7,7 +7,11 @@ on:
       - "bot/handlers/ai_chat.py"
       - "bot/handlers/owner_ai_control.py"
       - "bot/services/alexa_ai_runtime.py"
+      - "bot/services/alexa_ai_provider_override.py"
       - "bot/services/alexa_ai_chat_package.zip"
+      - "bot/middlewares/database.py"
+      - "bot/database/connection.py"
+      - "tests/test_alexa_ai_provider_override.py"
       - "tests/test_alexa_ai_package.py"
       - "tests/test_ai_chat_reply_context.py"
       - ".github/workflows/alexa-ai-tests.yml"
@@ -39,5 +43,9 @@ jobs:
         run: python -m pytest tests/test_alexa_ai_package.py -q
       - name: Test Telegram reply context and animated custom emojis
         run: python -m pytest tests/test_ai_chat_reply_context.py -q
-      - name: Compile chat integration and package runtime
-        run: python -m py_compile bot/handlers/ai_chat.py bot/handlers/owner_ai_control.py bot/services/alexa_ai_runtime.py
+      - name: Test provider fallback parsing and SQLite concurrency guard
+        run: python -m pytest tests/test_alexa_ai_provider_override.py -q
+      - name: Test database schema compatibility
+        run: python -m pytest tests/test_sqlite_schema.py -q
+      - name: Compile chat integration and database middleware
+        run: python -m py_compile bot/handlers/ai_chat.py bot/handlers/owner_ai_control.py bot/services/alexa_ai_runtime.py bot/services/alexa_ai_provider_override.py bot/middlewares/database.py bot/database/connection.py
