@@ -53,6 +53,34 @@ class CustomEmojiExtractionTests(unittest.TestCase):
             "6334598469746952256",
         )
 
+
+    def test_owner_supplied_animated_ids_are_used_for_chat_entities(self):
+        from bot.handlers import ai_chat
+
+        supplied = {
+            "🌸": "6334598469746952256",
+            "🙅‍♀": "6334771638533359276",
+            "😣": "6334492173601343643",
+        }
+        for emoji, expected_id in supplied.items():
+            entity = _custom_emoji_entities(emoji, emoji_map=ai_chat._CUSTOM_EMOJI_IDS)
+            self.assertEqual(len(entity), 1)
+            self.assertEqual(entity[0].type, "custom_emoji")
+            self.assertEqual(entity[0].custom_emoji_id, expected_id)
+
+    def test_chat_mapping_merges_explicit_ids_with_live_animated_pack(self):
+        from bot.handlers import ai_chat
+
+        with patch.object(ai_chat, "_EMOJI_PACK_LOADED", True), patch.object(
+            ai_chat, "_CUSTOM_EMOJI_IDS", {"🌸": ["owner-id"], "😣": ["owner-sad"]}
+        ), patch.object(
+            ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["live-pack-id"], "✨": ["live-star"]}
+        ):
+            mapping = ai_chat._chat_emoji_id_map()
+            self.assertEqual(mapping["🌸"], ["owner-id", "live-pack-id"])
+            self.assertEqual(mapping["😣"], ["owner-sad"])
+            self.assertEqual(mapping["✨"], ["live-star"])
+
     def test_empty_entities_return_no_matches(self):
         self.assertEqual(_extract_custom_emoji_ids("plain text", []), [])
         self.assertEqual(_extract_custom_emoji_ids("plain text", None), [])
