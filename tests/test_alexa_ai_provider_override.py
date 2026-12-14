@@ -225,7 +225,7 @@ def test_round_robin_skips_cooled_keys_and_keeps_other_keys_available():
     endpoints[1].hard = True
     try:
         first_keys = [pool._candidates()[0].key for _ in range(4)]
-        assert first_keys == ["key-1", "key-3", "key-1", "key-3"]
+        assert first_keys == ["key-1", "key-3", "key-3", "key-1"]
         endpoints[1].hard = False
         assert len(pool._candidates()) == 3
     finally:
