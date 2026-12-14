@@ -24,3 +24,18 @@ def test_local_greetings_still_process_when_owner_ai_chat_is_off():
 
     assert not _should_process_chat_message("how are you?", chat_enabled=False)
     assert _should_process_chat_message("how are you?", chat_enabled=True)
+
+
+def test_social_checkins_and_combined_greetings_are_recognized():
+    from bot.handlers.ai_chat import _is_group_greeting
+
+    for text in (
+        "How are you?", "how r u", "hru", "What's up", "wassup",
+        "Kya haal hai", "Kaise ho", "Hi how are you", "Hello, how r u?",
+    ):
+        assert _is_group_greeting(text), text
+
+
+def test_social_checkins_get_a_local_reply_without_provider_calls():
+    for text in ("how are you?", "hru", "what's up", "kya haal hai", "hi how are you"):
+        assert _local_greeting_reply(text)
