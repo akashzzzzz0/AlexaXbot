@@ -22,6 +22,25 @@ def _provider_module():
     return module
 
 
+def test_runtime_key_normalization_accepts_comma_lists_and_split_lists():
+    from bot.services.alexa_ai_runtime import _parts, _unique
+
+    assert _parts("first, second") == ["first", "second"]
+    assert _parts(["first", "second"]) == ["first", "second"]
+    assert _unique(["first", "second"], "second, third") == [
+        "first", "second", "third"
+    ]
+
+
+def test_runtime_model_environment_overrides_settings_defaults(monkeypatch):
+    from bot.services.alexa_ai_runtime import _configured_model
+
+    monkeypatch.setenv("GROQ_MODEL", "host-groq-model")
+    monkeypatch.setenv("GEMINI_MODEL", "host-gemini-model")
+    assert _configured_model("GROQ_MODEL", "settings-groq-default", "fallback") == "host-groq-model"
+    assert _configured_model("GEMINI_MODEL", "settings-gemini-default", "fallback") == "host-gemini-model"
+
+
 def test_cloudflare_native_response_is_extracted():
     module = _provider_module()
     endpoint = module.Endpoint("cloudflare", 0, "https://cf.invalid/v1", "model", "token", 0, {})
@@ -106,7 +125,6 @@ def test_permanently_invalid_key_is_not_retried_on_every_message():
 
 
 def test_sqlite_middleware_bounds_concurrent_update_handlers(monkeypatch):
-    from types import SimpleNamespace
     from bot.config import settings
     from bot.middlewares.database import DatabaseMiddleware
 
@@ -133,6 +151,7 @@ def test_sqlite_middleware_bounds_concurrent_update_handlers(monkeypatch):
     asyncio.run(run())
     assert maximum <= 3
     assert maximum == 3
+
 
 def test_compound_reset_header_is_respected():
     module = _provider_module()
