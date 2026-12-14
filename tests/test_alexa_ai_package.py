@@ -363,3 +363,43 @@ def test_group_chat_answers_greetings_and_uses_seventy_thirty_participation():
     assert "def _should_reply_to_group_message(" in source
     assert "brain.maybe_chime(" not in source
     assert "brain.reply_rich(" in source
+
+
+def test_full_primary_key_chain_fits_within_reply_deadline(monkeypatch):
+    _load_package()
+    from alexa_ai.providers import Endpoint, ProviderPool
+
+    endpoints = [
+        *[Endpoint("groq", i, "https://groq.invalid/v1", "model", f"g{i}", 0, {}) for i in range(8)],
+        *[Endpoint("cloudflare", i, "https://cf.invalid/v1", "model", f"c{i}", 0, {}) for i in range(5)],
+        *[Endpoint("gemini", i, "https://gemini.invalid/v1", "model", f"m{i}", 0, {}) for i in range(7)],
+    ]
+    pool = ProviderPool(endpoints, ["groq", "cloudflare", "gemini"], timeout=10)
+    pool.deadline = 240
+    clock = [1000.0]
+    monkeypatch.setattr("alexa_ai.providers.time.time", lambda: clock[0])
+    attempted = []
+
+    async def fake_try(endpoint, messages, max_tokens, temperature):
+        attempted.append((endpoint.provider, endpoint.key))
+        clock[0] += 9.0  # simulate a slow request just below the 10s request timeout
+        return "answer-from-last-key" if endpoint.key == "m6" else None
+
+    pool._try = fake_try
+    try:
+        answer = asyncio.run(pool.chat([{"role": "user", "content": "hello"}]))
+        assert answer == "answer-from-last-key"
+        assert len(attempted) == 20
+        assert attempted[:8] == [("groq", f"g{i}") for i in range(8)]
+        assert attempted[8:13] == [("cloudflare", f"c{i}") for i in range(5)]
+        assert attempted[13:] == [("gemini", f"m{i}") for i in range(7)]
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_runtime_gives_full_primary_chain_a_bounded_reply_budget():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    provider = Path("bot/services/alexa_ai_provider_override.py").read_text(encoding="utf-8")
+    assert '"REQUEST_TIMEOUT": "10"' in source
+    assert '"REPLY_DEADLINE": "240"' in source
+    assert 'os.getenv("REPLY_DEADLINE", "240")' in provider
