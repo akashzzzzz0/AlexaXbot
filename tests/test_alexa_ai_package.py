@@ -338,12 +338,13 @@ def test_chat_runtime_explicitly_checks_contextual_time_meaning_and_feminine_gra
 
 def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert "_EMOJI_PACK_CUSTOM_IDS" in source
-    assert 'getattr(sticker, "is_animated", False) or getattr(sticker, "is_video", False)' in source
+    assert "_CUSTOM_EMOJI_IDS = {" in source
+    assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
+    assert "return _CUSTOM_EMOJI_IDS" in source
+    assert "def _custom_emoji_entities(" in source
+    assert "custom_emoji_id=emoji_id" in source
     assert "def _random_pack_emoji()" in source
     assert "if not entities:" in source
-    assert "text_value = (text_value[:4000 - len(suffix)].rstrip() + suffix)" in source
-    assert "if random.random() >= 0.45" not in source
     assert "async def _maybe_send_pack_sticker(message: Message, items) -> bool:" in source
 
 def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
@@ -351,7 +352,7 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     assert "def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:" in source
     assert "text_value = _strip_unmapped_emoji(item.value, emoji_map=chat_emoji_map)[:4000]" in source
     assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
-    assert "return _EMOJI_PACK_CUSTOM_IDS if _EMOJI_PACK_LOADED else {}" in source
+    assert "return _CUSTOM_EMOJI_IDS" in source
     assert "Unmapped emoji-only items are intentionally dropped" in source
     emoji_branch = source.split('elif item.kind == "emoji" and item.value:', 1)[1].split(
         'elif item.kind == "sticker"', 1
@@ -517,3 +518,92 @@ def test_provider_key_cooldowns_are_staggered_and_do_not_block_other_keys(monkey
         assert attempted == ["key-1"]
     finally:
         asyncio.run(pool.client.aclose())
+
+
+def test_animated_emoji_pack_empty_response_is_retried_and_ids_are_loaded(monkeypatch):
+    from types import SimpleNamespace
+    import bot.handlers.ai_chat as chat
+
+    clock = [100.0]
+    calls = []
+    async def get_sticker_set(name):
+        calls.append(name)
+        if len(calls) == 1:
+            return SimpleNamespace(stickers=[])
+        return SimpleNamespace(stickers=[
+            SimpleNamespace(
+                emoji="✨", custom_emoji_id="animated-id-1",
+                is_animated=True, is_video=False,
+            ),
+            SimpleNamespace(
+                emoji="🌸", custom_emoji_id="static-id",
+                is_animated=False, is_video=False,
+            ),
+        ])
+
+    bot = SimpleNamespace(get_sticker_set=get_sticker_set)
+    monkeypatch.setattr(chat.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", False)
+    monkeypatch.setattr(chat, "_EMOJI_PACK_LAST_ATTEMPT", 0.0)
+    monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {})
+    monkeypatch.setattr(chat, "_STICKER_PACK_LOADED", True)
+
+    asyncio.run(chat._load_reaction_packs(bot))
+    assert chat._EMOJI_PACK_LOADED is False
+    assert chat._EMOJI_PACK_CUSTOM_IDS == {}
+
+    # The retry throttle prevents repeated API calls inside the cooldown.
+    clock[0] = 120.0
+    asyncio.run(chat._load_reaction_packs(bot))
+    assert len(calls) == 1
+
+    clock[0] = 161.0
+    asyncio.run(chat._load_reaction_packs(bot))
+    assert chat._EMOJI_PACK_LOADED is True
+    assert chat._EMOJI_PACK_CUSTOM_IDS == {"✨": ["animated-id-1"]}
+    assert len(calls) == 2
+
+
+def test_normal_chat_text_gets_animated_custom_emoji_entity_not_unicode_emoji(monkeypatch):
+    from types import SimpleNamespace
+    import bot.handlers.ai_chat as chat
+
+    sent = {}
+    async def get_sticker_set(name):
+        return SimpleNamespace(stickers=[])
+
+    async def reply(text, **kwargs):
+        sent["text"] = text
+        sent.update(kwargs)
+
+    message = SimpleNamespace(
+        bot=SimpleNamespace(get_sticker_set=get_sticker_set),
+        chat=SimpleNamespace(id=123),
+        message_id=456,
+        reply=reply,
+    )
+    monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", True)
+    monkeypatch.setattr(chat, "_CUSTOM_EMOJI_IDS", {"✨": ["animated-id-1"]})
+    monkeypatch.setattr(chat, "_STICKER_PACK_LOADED", True)
+
+    item = SimpleNamespace(kind="text", value="Hello there 😊")
+    asyncio.run(chat._send_items(message, [item]))
+
+    assert "😊" not in sent["text"]
+    assert "✨" in sent["text"]
+    assert len(sent["entities"]) == 1
+    assert sent["entities"][0].type == "custom_emoji"
+    assert sent["entities"][0].custom_emoji_id == "animated-id-1"
+
+
+def test_chat_emoji_ids_are_available_without_pack_lookup():
+    import bot.handlers.ai_chat as chat
+
+    # The owner supplied these Telegram IDs directly; chat must not depend on
+    # get_sticker_set succeeding before it can create custom_emoji entities.
+    assert chat._chat_emoji_id_map() is chat._CUSTOM_EMOJI_IDS
+    assert "6334598469746952256" in chat._chat_emoji_id_map()["🌸"]
+    assert "5433660888215221686" in chat._chat_emoji_id_map()["😛"]
+    entities = chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._chat_emoji_id_map())
+    assert len(entities) == 1
+    assert entities[0].custom_emoji_id == "6334598469746952256"
