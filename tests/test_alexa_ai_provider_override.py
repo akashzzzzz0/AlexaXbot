@@ -1,0 +1,132 @@
+import asyncio
+import importlib.util
+import sys
+from pathlib import Path
+
+import httpx
+
+PROVIDER_PATH = Path("bot/services/alexa_ai_provider_override.py")
+
+
+def _provider_module():
+    spec = importlib.util.spec_from_file_location("alexa_ai.providers_override_test", PROVIDER_PATH)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_cloudflare_native_response_is_extracted():
+    module = _provider_module()
+    endpoint = module.Endpoint("cloudflare", 0, "https://cf.invalid/v1", "model", "token", 0, {})
+    pool = module.ProviderPool([endpoint], ["cloudflare"], timeout=1)
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, "result": {"response": "Hello from Cloudflare"}}
+
+    class FakeClient:
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    pool.client = FakeClient()
+    try:
+        answer = asyncio.run(pool._call(endpoint, [{"role": "user", "content": "hello"}], 100, 0.2))
+        assert answer == "Hello from Cloudflare"
+    finally:
+        # FakeClient owns no network resources.
+        pass
+
+
+def test_openai_compatible_response_is_still_supported():
+    module = _provider_module()
+    endpoint = module.Endpoint("groq", 0, "https://groq.invalid/v1", "model", "token", 0, {})
+    pool = module.ProviderPool([endpoint], ["groq"], timeout=1)
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": "Hello from Groq"}}]}
+
+    class FakeClient:
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    pool.client = FakeClient()
+    try:
+        assert asyncio.run(pool._call(endpoint, [], 100, 0.2)) == "Hello from Groq"
+    finally:
+        pass
+
+
+def test_daily_token_quota_uses_long_cooldown_not_short_stagger():
+    module = _provider_module()
+    endpoint = module.Endpoint("groq", 0, "https://groq.invalid/v1", "model", "token", 0, {})
+    pool = module.ProviderPool([endpoint], ["groq"], timeout=1)
+    request = httpx.Request("POST", "https://groq.invalid/v1/chat/completions")
+    response = httpx.Response(
+        429,
+        request=request,
+        json={"error": {"message": "Rate limit reached on tokens per day (TPD)"}},
+    )
+
+    async def fail(*args, **kwargs):
+        raise httpx.HTTPStatusError("429", request=request, response=response)
+
+    pool._call = fail
+    try:
+        asyncio.run(pool._try(endpoint, [], 100, 0.2))
+        assert endpoint.cooldown_until - module.time.time() > 3600
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_permanently_invalid_key_is_not_retried_on_every_message():
+    module = _provider_module()
+    bad = module.Endpoint("cloudflare", 0, "https://cf.invalid/v1", "model", "bad", 0, {})
+    good = module.Endpoint("cloudflare", 1, "https://cf.invalid/v1", "model", "good", 0, {})
+    pool = module.ProviderPool([bad, good], ["cloudflare"], timeout=1)
+    bad.hard = True
+    try:
+        assert pool._candidates() == [good]
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_sqlite_middleware_bounds_concurrent_update_handlers(monkeypatch):
+    from types import SimpleNamespace
+    import bot.database.connection as connection
+    from bot.middlewares.database import DatabaseMiddleware
+
+    monkeypatch.setattr(
+        connection,
+        "_engine",
+        SimpleNamespace(dialect=SimpleNamespace(name="sqlite")),
+    )
+    active = 0
+    maximum = 0
+
+    async def fake_process(self, handler, event, data):
+        nonlocal active, maximum
+        active += 1
+        maximum = max(maximum, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+        return "ok"
+
+    monkeypatch.setattr(DatabaseMiddleware, "_process", fake_process)
+
+    async def run():
+        middleware = DatabaseMiddleware()
+        await asyncio.gather(*[
+            middleware(None, object(), {}) for _ in range(12)
+        ])
+
+    asyncio.run(run())
+    assert maximum <= 3
+    assert maximum == 3
