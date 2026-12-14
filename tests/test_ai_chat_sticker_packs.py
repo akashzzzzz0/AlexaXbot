@@ -91,3 +91,22 @@ def test_alexa_chat_entities_merge_owner_and_live_pack_ids(monkeypatch):
     emoji_map = ai_chat._chat_emoji_id_map()
     assert ai_chat._custom_emoji_entities("Hello 🌸", emoji_map=emoji_map)[0].custom_emoji_id == "pack-rose-id"
     assert ai_chat._custom_emoji_entities("Hello 😊", emoji_map=emoji_map) == []
+
+
+
+def test_plain_unicode_reaction_is_replaced_with_mapped_animated_pack_emoji():
+    from bot.handlers.ai_chat import _prepare_chat_text_emojis
+
+    text, entities = _prepare_chat_text_emojis("Theek hai 😊", emoji_map={"😄": ["animated-happy"]})
+    assert text == "Theek hai 😄"
+    assert len(entities) == 1
+    assert entities[0].custom_emoji_id == "animated-happy"
+
+
+def test_emoji_only_model_reply_becomes_pack_custom_emoji():
+    from bot.handlers.ai_chat import _prepare_chat_text_emojis
+
+    text, entities = _prepare_chat_text_emojis("😄", emoji_map={"😄": ["animated-happy"]})
+    assert text == "😄"
+    assert len(entities) == 1
+    assert entities[0].custom_emoji_id == "animated-happy"
