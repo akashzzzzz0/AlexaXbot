@@ -434,6 +434,43 @@ _CUSTOM_EMOJI_IDS = {
     ]
 }
 
+
+def _strip_unmapped_emoji(text: str) -> str:
+    """Keep only owner-mapped emoji glyphs; never leak ordinary Unicode emoji."""
+    value = text or ""
+    variants = set()
+    for emoji in _CUSTOM_EMOJI_IDS:
+        variants.add(emoji)
+        variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
+        variants.add(emoji + chr(0xFE0F))
+        variants.add(emoji + chr(0xFE0E))
+    mapped_pattern = re.compile("|".join(
+        re.escape(item) for item in sorted(variants, key=len, reverse=True)
+    ))
+    protected = []
+
+    def protect(match):
+        protected.append(match.group())
+        return f"\uE000{len(protected) - 1}\uE001"
+
+    value = mapped_pattern.sub(protect, value)
+    # Emoji presentation blocks, regional flags, keycap marks, skin tones,
+    # joiners and variation selectors. Mapped glyphs are protected above.
+    value = re.sub(
+        r"[\U0001F000-\U0001FAFF\U0001FC00-\U0001FFFF"
+        r"\U00002600-\U000027BF\U00002300-\U000023FF"
+        r"\U0001F1E6-\U0001F1FF\U0001F3FB-\U0001F3FF"
+        r"\u20E3\uFE0E\uFE0F\u200D]",
+        "",
+        value,
+    )
+    for index, emoji in enumerate(protected):
+        value = value.replace(f"\uE000{index}\uE001", emoji)
+    value = re.sub(r"[ \t]{2,}", " ", value)
+    value = re.sub(r"\s+([,.;!?])", r"\1", value)
+    return value.strip()
+
+
 def _custom_emoji_id(value: str) -> str | None:
     normalized = value.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "")
     ids = (
@@ -481,7 +518,9 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
     first = True
     for item in items:
         if item.kind == "text" and item.value.strip():
-            text_value = item.value[:4000]
+            text_value = _strip_unmapped_emoji(item.value)[:4000]
+            if not text_value.strip():
+                continue
             entities = _custom_emoji_entities(text_value)
             if first and placeholder is not None:
                 await placeholder.edit_text(text_value, entities=entities or None)
@@ -504,19 +543,17 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                     logger.debug("Could not remove temporary chat placeholder", exc_info=True)
             emoji_id = _custom_emoji_id(item.value)
             if emoji_id:
-                entity_length = len(item.value.encode('utf-16-le')) // 2
+                entity_length = len(item.value.encode("utf-16-le")) // 2
                 await message.bot.send_message(
                     message.chat.id, item.value,
-                    entities=[MessageEntity(type='custom_emoji', offset=0, length=entity_length, custom_emoji_id=emoji_id)],
+                    entities=[MessageEntity(
+                        type="custom_emoji", offset=0, length=entity_length,
+                        custom_emoji_id=emoji_id,
+                    )],
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
-            else:
-                await message.bot.send_message(
-                    message.chat.id,
-                    item.value,
-                    reply_parameters=ReplyParameters(message_id=message.message_id),
-                )
-            first = False
+                first = False
+            # Unmapped emoji-only items are intentionally dropped: no Unicode fallback.
         elif item.kind == "sticker" and item.value:
             if first and placeholder is not None:
                 try:
