@@ -34,13 +34,18 @@ _STICKER_PACK_LOADED = False
 _PACK_STICKERS = []
 _EMOJI_PACK_CUSTOM_IDS: dict[str, list[str]] = {}
 _GROUP_GREETING_RE = re.compile(
-    r"^(?:hi+|hello+|helo+|hey+|hui(?:\s+hui)+|hii+|alexa|good\s*morning|good\s*night|"
-    r"good\s*evening|good\s*afternoon|gm|gn)$",
+    r"^(?:"
+    r"(?:hi+|hello+|helo+|hey+|hui(?:\s+hui)+|hii+|alexa)"
+    r"(?:\s+(?:how\s+are\s+you|how\s+r\s+u|how\s+are\s+u|hru|"
+    r"how\s+you\s+doing|what\s+s\s+up|wassup|sup|kya\s+haal(?:\s+hai)?|"
+    r"kaise\s+ho|kaisi\s+ho|kese\s+ho))?"
+    r"|good\s*morning|good\s*night|good\s*evening|good\s*afternoon|gm|gn"
+    r"|how\s+(?:are\s+you|r\s+u|are\s+u|you\s+doing)|hru"
+    r"|what\s+s\s+up|wassup|sup|kya\s+haal(?:\s+hai)?|kaise\s+ho|kaisi\s+ho|kese\s+ho"
+    r")$",
     re.IGNORECASE,
 )
 _GROUP_CHAT_REPLY_CHANCE = 0.70
-_GROUP_GREETING_COOLDOWN_SECONDS = 5.0
-_GROUP_GREETING_LAST_REPLY: dict[tuple[int, int], float] = {}
 
 
 def _is_group_greeting(text: str) -> bool:
@@ -63,6 +68,11 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
         return None
     current = now or datetime.now(ZoneInfo("Asia/Kolkata"))
     hour = current.hour
+    if any(phrase in normalized for phrase in (
+        "how are you", "how r u", "how are u", "hru", "how you doing",
+        "what s up", "wassup", "sup", "kya haal", "kaise ho", "kaisi ho", "kese ho",
+    )):
+        return "Main mast hoon 😄 Tum sunao, kaise ho?"
     if normalized in {"good morning", "gm"}:
         if 5 <= hour < 12:
             return "Good morning! Aaj ka din acha guzre 🌸"
@@ -92,12 +102,8 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
 def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
     """Always answer greetings (with a per-member anti-repeat cooldown); answer 70% of other group messages."""
     if _is_group_greeting(text):
-        now = time.monotonic()
-        key = (chat_id, user_id)
-        previous = _GROUP_GREETING_LAST_REPLY.get(key)
-        if previous is not None and now - previous < _GROUP_GREETING_COOLDOWN_SECONDS:
-            return False
-        _GROUP_GREETING_LAST_REPLY[key] = now
+        # Greetings and short social check-ins are always answered. The 70/30
+        # silence policy applies only to ordinary, non-greeting group messages.
         return True
     return random.random() < _GROUP_CHAT_REPLY_CHANCE
 
