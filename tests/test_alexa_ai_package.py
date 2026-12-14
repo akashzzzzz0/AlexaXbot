@@ -329,13 +329,15 @@ def test_chat_runtime_explicitly_checks_contextual_time_meaning_and_feminine_gra
     assert "Do not force a follow-up question into every reply" in source
 
 
-def test_custom_emoji_reaction_is_reply_matched_and_not_suppressed_by_sticker_return_bug():
+def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert "if random.random() >= 0.45" in source
-    assert "Match the emoji to Alexa's own reply" in source
+    assert "_EMOJI_PACK_CUSTOM_IDS" in source
+    assert 'getattr(sticker, "is_animated", False) or getattr(sticker, "is_video", False)' in source
+    assert "def _random_pack_emoji()" in source
+    assert "if not entities:" in source
+    assert "text_value = (text_value[:4000 - len(suffix)].rstrip() + suffix)" in source
+    assert "if random.random() >= 0.45" not in source
     assert "async def _maybe_send_pack_sticker(message: Message, items) -> bool:" in source
-    assert "return True\n    except Exception:\n        logger.debug(\"Could not send Alexa pack sticker\"" in source
-
 
 def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
@@ -350,3 +352,14 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     assert "item.value," not in emoji_branch.split("# Unmapped emoji-only items", 1)[0].replace(
         "message.chat.id, item.value,", ""
     )
+
+
+def test_group_chat_answers_greetings_and_uses_seventy_thirty_participation():
+    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    assert "def _is_group_greeting(text: str) -> bool:" in source
+    assert "hi+|hello+|helo+|hey+|hui" in source
+    assert "_GROUP_CHAT_REPLY_CHANCE = 0.70" in source
+    assert "return random.random() < _GROUP_CHAT_REPLY_CHANCE" in source
+    assert "def _should_reply_to_group_message(" in source
+    assert "brain.maybe_chime(" not in source
+    assert "brain.reply_rich(" in source

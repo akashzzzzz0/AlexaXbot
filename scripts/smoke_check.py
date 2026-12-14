@@ -166,10 +166,10 @@ for callback in keyboard_callbacks:
 # Alexa conversation quality contract: the supplied package owns chat behavior and memory.
 ai_chat_source = (ROOT / "bot" / "handlers" / "ai_chat.py").read_text(encoding="utf-8")
 runtime_source = (ROOT / "bot" / "services" / "alexa_ai_runtime.py").read_text(encoding="utf-8")
-for needle in ("get_brain", "brain.reply_rich", "brain.maybe_chime", "is_chat_enabled"):
+for needle in ("get_brain", "brain.reply_rich", "_should_reply_to_group_message", "is_chat_enabled"):
     if needle not in ai_chat_source:
         errors.append(f"Alexa chat integration regression: missing {needle!r}")
-for needle in ('"HISTORY_LIMIT": "20"', '"PROVIDER_ORDER": "gemini,groq,cloudflare,openai,ollama,zai,sambanova,huggingface,openrouter,together"', '"ROMANCE": "off"'):
+for needle in ('"HISTORY_LIMIT": "20"', '"PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,zai,sambanova,huggingface,openrouter,together"', '"ROMANCE": "off"'):
     if needle not in runtime_source:
         errors.append(f"Supplied Alexa AI runtime configuration missing {needle!r}")
 persona_contract = (
