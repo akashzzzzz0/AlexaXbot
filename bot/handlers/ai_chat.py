@@ -108,9 +108,15 @@ def _sticker_reaction_emoji(text: str) -> set[str]:
     return set()
 
 
+def _emoji_id_map() -> dict[str, list[str]]:
+    """Use live IDs from the requested pack after it loads; keep static IDs for offline/unit-test fallback."""
+    return _EMOJI_PACK_CUSTOM_IDS if _EMOJI_PACK_LOADED else _CUSTOM_EMOJI_IDS
+
+
 def _pack_emoji_for_context(text: str) -> str | None:
     """Choose an already-mapped premium emoji only when the message has a clear theme."""
     value = (text or "").casefold()
+    available_ids = _emoji_id_map()
     themes = (
         (("namaste", "salaam", "hello", "hi ", "hey", "good morning", "good night"), ("🙂", "🌸", "✨", "🌼", "🌟")),
         (("thank", "shukriya", "thanks", "appreciate"), ("🫶", "❤️", "🥹", "😘")),
@@ -122,7 +128,7 @@ def _pack_emoji_for_context(text: str) -> str | None:
         if any(trigger in value for trigger in triggers):
             available = [
                 emoji for emoji in candidates
-                if _EMOJI_PACK_CUSTOM_IDS.get(emoji)
+                if available_ids.get(emoji)
             ]
             return random.choice(available) if available else None
     return None
@@ -130,7 +136,7 @@ def _pack_emoji_for_context(text: str) -> str | None:
 
 def _random_pack_emoji() -> str | None:
     """Choose an emoji glyph only from the configured animated custom-emoji pack."""
-    available = [emoji for emoji, ids in _EMOJI_PACK_CUSTOM_IDS.items() if ids]
+    available = [emoji for emoji, ids in _emoji_id_map().items() if ids]
     return random.choice(available) if available else None
 
 
@@ -487,7 +493,7 @@ def _strip_unmapped_emoji(text: str) -> str:
     """Keep only owner-mapped emoji glyphs; never leak ordinary Unicode emoji."""
     value = text or ""
     variants = set()
-    for emoji in _EMOJI_PACK_CUSTOM_IDS:
+    for emoji in _emoji_id_map():
         variants.add(emoji)
         variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
         variants.add(emoji + chr(0xFE0F))
@@ -521,11 +527,12 @@ def _strip_unmapped_emoji(text: str) -> str:
 
 def _custom_emoji_id(value: str) -> str | None:
     normalized = value.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "")
+    emoji_ids = _emoji_id_map()
     ids = (
-        _EMOJI_PACK_CUSTOM_IDS.get(value)
-        or _EMOJI_PACK_CUSTOM_IDS.get(normalized)
+        emoji_ids.get(value)
+        or emoji_ids.get(normalized)
         or next(
-            (candidate_ids for candidate, candidate_ids in _EMOJI_PACK_CUSTOM_IDS.items()
+            (candidate_ids for candidate, candidate_ids in emoji_ids.items()
              if candidate.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "") == normalized),
             None,
         )
@@ -539,7 +546,7 @@ def _custom_emoji_id(value: str) -> str | None:
 def _custom_emoji_entities(text: str) -> list[MessageEntity]:
     """Create Telegram custom-emoji entities for mapped emoji anywhere in a text reply."""
     variants = set()
-    for emoji in _EMOJI_PACK_CUSTOM_IDS:
+    for emoji in _emoji_id_map():
         variants.add(emoji)
         variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
         variants.add(emoji + chr(0xFE0F))
