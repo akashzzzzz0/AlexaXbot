@@ -337,21 +337,31 @@ def test_chat_runtime_explicitly_checks_contextual_time_meaning_and_feminine_gra
     assert "Do not force a follow-up question into every reply" in source
 
 
-def test_custom_emoji_chat_map_is_scoped_to_the_verified_animated_pack(monkeypatch):
+def test_custom_emoji_chat_map_merges_owner_ids_before_verified_pack_ids(monkeypatch):
     import bot.handlers.ai_chat as chat
 
+    monkeypatch.setattr(chat, "_CUSTOM_EMOJI_IDS", {"🌸": ["owner-rose-id"]})
     monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", False)
     monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {})
-    # Legacy IDs remain available to non-chat features, but Alexa chat must
-    # not use them until Telegram confirms the requested animated pack.
-    assert chat._emoji_id_map() == chat._CUSTOM_EMOJI_IDS
-    assert chat._alexa_ai_chat_emoji_id_map() == {}
-    assert chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._alexa_ai_chat_emoji_id_map()) == []
+
+    # Owner-provided premium emoji remain usable even when Telegram pack loading fails.
+    assert chat._emoji_id_map() == {"🌸": ["owner-rose-id"]}
+    assert chat._alexa_ai_chat_emoji_id_map() == {"🌸": ["owner-rose-id"]}
+    owner_entities = chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._emoji_id_map())
+    assert len(owner_entities) == 1
+    assert owner_entities[0].custom_emoji_id == "owner-rose-id"
+    assert (owner_entities[0].offset, owner_entities[0].length) == (6, 2)
+
+    monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", True)
+    monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["pack-rose-id"], "✨": ["pack-sparkle-id"]})
+    merged = chat._emoji_id_map()
+    assert merged["🌸"] == ["owner-rose-id", "pack-rose-id"]
+    assert merged["✨"] == ["pack-sparkle-id"]
+    assert chat._alexa_ai_chat_emoji_id_map() == merged
 
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert "def _alexa_ai_chat_emoji_id_map() -> dict[str, list[str]]:" in source
-    assert "if not _EMOJI_PACK_LOADED:" in source
-    assert "_EMOJI_PACK_CUSTOM_IDS.items()" in source
+    assert "return _emoji_id_map()" in source
     assert "def _custom_emoji_entities(" in source
     assert "custom_emoji_id=emoji_id" in source
     assert "def _random_pack_emoji()" in source
@@ -363,7 +373,7 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     assert "def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:" in source
     assert "text_value = _strip_unmapped_emoji(item.value, emoji_map=chat_emoji_map)[:4000]" in source
     assert "def _alexa_ai_chat_emoji_id_map() -> dict[str, list[str]]:" in source
-    assert "if not _EMOJI_PACK_LOADED:" in source
+    assert "return _emoji_id_map()" in source
     assert "Unmapped emoji-only items are intentionally dropped" in source
     emoji_branch = source.split('elif item.kind == "emoji" and item.value:', 1)[1].split(
         'elif item.kind == "sticker"', 1
