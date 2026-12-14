@@ -89,8 +89,27 @@ def _owner_inbox_preview(message: Message) -> str:
     return (message.text or message.caption or f"[{message.content_type}]")[:1000]
 
 
+# SQLite has a single-writer model and this deployment uses a deliberately
+# small 3+2 SQLAlchemy pool. Bound concurrent update handlers so bursts cannot
+# occupy every connection while handlers await AI/Telegram network operations.
+_SQLITE_UPDATE_SEMAPHORE = asyncio.Semaphore(3)
+
+
 class DatabaseMiddleware(BaseMiddleware):
     async def __call__(
+        self,
+        handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: Dict[str, Any],
+    ) -> Any:
+        from bot.database.connection import engine
+
+        if engine.dialect.name == "sqlite":
+            async with _SQLITE_UPDATE_SEMAPHORE:
+                return await self._process(handler, event, data)
+        return await self._process(handler, event, data)
+
+    async def _process(
         self,
         handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
         event: TelegramObject,
