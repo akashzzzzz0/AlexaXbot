@@ -37,7 +37,7 @@ _GROUP_GREETING_RE = re.compile(
     re.IGNORECASE,
 )
 _GROUP_CHAT_REPLY_CHANCE = 0.70
-_GROUP_GREETING_COOLDOWN_SECONDS = 30.0
+_GROUP_GREETING_COOLDOWN_SECONDS = 5.0
 _GROUP_GREETING_LAST_REPLY: dict[tuple[int, int], float] = {}
 
 
@@ -45,6 +45,23 @@ def _is_group_greeting(text: str) -> bool:
     normalized = re.sub(r"[\W_]+", " ", str(text or "").casefold()).strip()
     return bool(_GROUP_GREETING_RE.fullmatch(normalized))
 
+
+def _local_greeting_reply(text: str) -> str | None:
+    """Reply to greetings locally instead of depending on AI provider availability."""
+    normalized = re.sub(r"[\\W_]+", " ", str(text or "").casefold()).strip()
+    if not _is_group_greeting(normalized):
+        return None
+    if normalized in {"good morning", "gm"}:
+        return "Good morning! Aaj ka din acha guzre 🌸"
+    if normalized == "good afternoon":
+        return "Good afternoon! Kaisa ja raha hai din?"
+    if normalized == "good evening":
+        return "Good evening! Din kaisa raha?"
+    if normalized in {"good night", "gn"}:
+        return "Good night! Aaram se sona ✨"
+    if normalized == "alexa":
+        return "Haan, bolo? 😊"
+    return "Hey! Kya haal hai? 😊"
 
 def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
     """Always answer greetings (with a per-member anti-repeat cooldown); answer 70% of other group messages."""
@@ -657,9 +674,11 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
         # Keep Telegram's typing indicator while providers generate. Do not
         # send an ellipsis placeholder: slow/empty provider responses must not
         # look like Alexa is replying with "…" to every message.
-        if is_group and not direct:
-            # Greetings always receive a response; ordinary group messages use
-            # the requested 70/30 speak/silence selector.
+        local_greeting = _local_greeting_reply(text)
+        if local_greeting and (not is_group or direct or _should_reply_to_group_message(message.chat.id, user.id, text)):
+            items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
+        elif is_group and not direct:
+            # Ordinary group messages use the requested 70/30 speak/silence selector.
             if _should_reply_to_group_message(message.chat.id, user.id, text):
                 items = await brain.reply_rich(
                     message.chat.id,
