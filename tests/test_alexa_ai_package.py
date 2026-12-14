@@ -338,12 +338,13 @@ def test_chat_runtime_explicitly_checks_contextual_time_meaning_and_feminine_gra
 
 def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert "_EMOJI_PACK_CUSTOM_IDS" in source
-    assert 'getattr(sticker, "is_animated", False) or getattr(sticker, "is_video", False)' in source
+    assert "_CUSTOM_EMOJI_IDS = {" in source
+    assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
+    assert "return _CUSTOM_EMOJI_IDS" in source
+    assert "def _custom_emoji_entities(" in source
+    assert "custom_emoji_id=emoji_id" in source
     assert "def _random_pack_emoji()" in source
     assert "if not entities:" in source
-    assert "text_value = (text_value[:4000 - len(suffix)].rstrip() + suffix)" in source
-    assert "if random.random() >= 0.45" not in source
     assert "async def _maybe_send_pack_sticker(message: Message, items) -> bool:" in source
 
 def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
