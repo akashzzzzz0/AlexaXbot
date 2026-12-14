@@ -100,7 +100,7 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
     return "Hey! Kya haal hai? 😊"
 
 def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
-    """Always answer greetings (with a per-member anti-repeat cooldown); answer 70% of other group messages."""
+    """Always answer greetings and social check-ins; answer 70% of other group messages."""
     if _is_group_greeting(text):
         # Greetings and short social check-ins are always answered. The 70/30
         # silence policy applies only to ordinary, non-greeting group messages.
