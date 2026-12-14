@@ -336,6 +336,9 @@ def test_chat_runtime_explicitly_checks_contextual_time_meaning_and_feminine_gra
     assert "FEMININE GRAMMAR CHECK" in source
     assert "Never use masculine self-reference" in source
     assert "Do not force a follow-up question into every reply" in source
+    assert "CASUAL CHAT FLOW" in source
+    assert "Do not invent human hobbies" in source
+    assert "Avoid malformed constructions such as 'main ko'" in source
 
 
 def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
@@ -345,14 +348,16 @@ def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
     assert "return merged" in source
     assert "def _custom_emoji_entities(" in source
     assert "custom_emoji_id=emoji_id" in source
-    assert "def _random_pack_emoji()" in source
-    assert "if not entities:" in source
+    assert "def _random_pack_emoji(emoji_map=None)" in source
+    assert "def _prepare_chat_text_emojis(" in source
+    assert "if raw_text != cleaned and not entities:" in source
     assert "async def _maybe_send_pack_sticker(message: Message, items) -> bool:" in source
 
 def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert "def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:" in source
-    assert "text_value = _strip_unmapped_emoji(item.value, emoji_map=chat_emoji_map)[:4000]" in source
+    assert "text_value, entities = _prepare_chat_text_emojis(" in source
+    assert "raw_text != cleaned and not entities" in source
     assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
     assert "return merged" in source
     assert "Unmapped emoji-only items are intentionally dropped" in source
