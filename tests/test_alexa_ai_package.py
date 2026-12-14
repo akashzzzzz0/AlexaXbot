@@ -580,20 +580,44 @@ def test_normal_chat_text_gets_animated_custom_emoji_entity_not_unicode_emoji(mo
         bot=SimpleNamespace(get_sticker_set=get_sticker_set),
         chat=SimpleNamespace(id=123),
         message_id=456,
+        text="hello",
         reply=reply,
     )
     monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", True)
-    monkeypatch.setattr(chat, "_CUSTOM_EMOJI_IDS", {"✨": ["animated-id-1"]})
+    monkeypatch.setattr(chat, "_CUSTOM_EMOJI_IDS", {"🌸": ["animated-id-1"]})
     monkeypatch.setattr(chat, "_STICKER_PACK_LOADED", True)
 
     item = SimpleNamespace(kind="text", value="Hello there 😊")
     asyncio.run(chat._send_items(message, [item]))
 
     assert "😊" not in sent["text"]
-    assert "✨" in sent["text"]
+    assert "🌸" in sent["text"]
     assert len(sent["entities"]) == 1
     assert sent["entities"][0].type == "custom_emoji"
     assert sent["entities"][0].custom_emoji_id == "animated-id-1"
+
+
+def test_mood_emoji_prefers_alexas_reply_and_uses_user_message_as_fallback():
+    import bot.handlers.ai_chat as chat
+
+    mapping = {
+        "😆": ["funny-id"],
+        "😔": ["sad-id"],
+        "🌸": ["greeting-id"],
+    }
+    assert chat._mood_custom_emoji("That was hilarious 😂", "hello", mapping) == "😆"
+    assert chat._mood_custom_emoji("Hello there", "hello", mapping) == "🌸"
+    assert chat._mood_custom_emoji("The database migration completed.", "", mapping) is None
+
+
+def test_mood_emoji_does_not_force_random_emojis_for_neutral_replies():
+    import bot.handlers.ai_chat as chat
+
+    assert chat._mood_custom_emoji(
+        "The database migration completed.",
+        "Please check the latest commit.",
+        {"🌸": ["animated-id"]},
+    ) is None
 
 
 def test_chat_emoji_ids_are_available_without_pack_lookup():
