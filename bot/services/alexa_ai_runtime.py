@@ -42,7 +42,6 @@ def _configured_model(env_name: str, setting_value: str, default: str) -> str:
 
 def _configure_environment() -> None:
     """Build provider configuration only from process environment variables."""
-    # Keep Cloudflare account/token pairs aligned; never mix credentials from Settings.
     paired = []
     accounts = _parts(os.getenv("CLOUDFLARE_ACCOUNT_IDS", ""))
     tokens = _parts(os.getenv("CLOUDFLARE_API_TOKENS", ""))
@@ -51,78 +50,85 @@ def _configure_environment() -> None:
         if all(pair) and pair not in paired:
             paired.append(pair)
     for suffix in ("", "_2", "_3", "_4", "_5"):
-        account = str(os.getenv(f"CLOUDFLARE_ACCOUNT_ID{suffix}", "")).strip()
-        token = str(os.getenv(f"CLOUDFLARE_API_TOKEN{suffix}", "")).strip()
-        pair = (account, token)
+        pair = (
+            str(os.getenv(f"CLOUDFLARE_ACCOUNT_ID{suffix}", "")).strip(),
+            str(os.getenv(f"CLOUDFLARE_API_TOKEN{suffix}", "")).strip(),
+        )
         if all(pair) and pair not in paired:
             paired.append(pair)
     os.environ["CLOUDFLARE_ACCOUNT_IDS"] = ",".join(a for a, _ in paired)
     os.environ["CLOUDFLARE_API_TOKENS"] = ",".join(t for _, t in paired)
     os.environ.setdefault("CLOUDFLARE_MODEL", "@cf/meta/llama-3.3-70b-instruct-fp8-fast")
 
-    groq = _unique(
-        os.getenv("GROQ_API_KEYS", ""), os.getenv("GROQ_API_KEY", ""),
-        *(os.getenv(f"GROQ_API_KEY_{i}", "") for i in range(1, 9)),
-    )
+    groq = _unique(os.getenv("GROQ_API_KEYS", ""), os.getenv("GROQ_API_KEY", ""),
+                   *(os.getenv(f"GROQ_API_KEY_{i}", "") for i in range(1, 9)))
     if groq:
         os.environ["GROQ_API_KEYS"] = ",".join(groq)
     else:
         log.warning("Groq provider has no keys in process environment")
     os.environ.setdefault("GROQ_MODEL", "llama-3.3-70b-versatile")
 
-    gemini = _unique(
-        os.getenv("GEMINI_API_KEYS", ""), os.getenv("GEMINI_API_KEY", ""),
-        *(os.getenv(f"GEMINI_API_KEY_{i}", "") for i in range(1, 9)),
-    )
+    gemini = _unique(os.getenv("GEMINI_API_KEYS", ""), os.getenv("GEMINI_API_KEY", ""),
+                     *(os.getenv(f"GEMINI_API_KEY_{i}", "") for i in range(1, 9)))
     if gemini:
         os.environ["GEMINI_API_KEYS"] = ",".join(gemini)
     os.environ.setdefault("GEMINI_MODEL", "gemini-3.8-flash")
 
-    mappings = (
+    for name in (
         "OPENAI_API_KEY", "OPENAI_MODEL", "OPENROUTER_API_KEY", "OPENROUTER_MODEL",
         "ZAI_API_KEY", "ZAI_BASE_URL", "ZAI_MODEL", "SAMBANOVA_API_KEY",
         "SAMBANOVA_BASE_URL", "SAMBANOVA_MODEL", "OLLAMA_API_KEY", "OLLAMA_MODEL",
         "OLLAMA_BASE_URL", "TOGETHER_API_KEY", "TOGETHER_MODEL",
-    )
-    # These variables are already supplied by the host; do not synthesize credentials.
-    for name in mappings:
+    ):
         value = os.getenv(name)
         if value is not None:
             os.environ[name] = value
     hf = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_TOKEN")
     if hf:
         os.environ["HF_TOKEN"] = hf
-
     ollama_base = str(os.getenv("OLLAMA_BASE_URL") or "https://ollama.com").rstrip("/")
     if not ollama_base.endswith("/v1"):
         ollama_base += "/v1"
     os.environ["OLLAMA_BASE_URL"] = ollama_base
 
-    # Existing Alexa persona is retained; the new conversational layer adds per-turn context.
+    # Retain the existing full persona and add the explicit behavior requirements.
     os.environ.update({
         "BOT_NAME": "Alexa",
         "TZ_NAME": "Asia/Kolkata",
         "LANGUAGES": (
             "LANGUAGE AND SCRIPT ARE STRICT: identify the language and writing script used in the latest user message. "
             "Reply in that same language AND same script. If the user writes Roman Urdu/Hinglish in Latin letters, "
-            "answer in Roman Urdu/Hinglish using Latin letters only. Understand casual Roman Urdu, Hindi, Punjabi "
-            "and English, including typos and slang. Do not translate unless asked."
+            "you MUST answer in Roman Urdu/Hinglish using Latin letters only; never switch to Devanagari or Urdu script "
+            "unless the user does. Keep common Roman Urdu spelling natural and readable. "
+            "Understand casual Roman Urdu, Roman Hindi, Roman Punjabi and English, including typos and slang. "
+            "Do not translate the user's sentence back to them unless they ask for translation."
         ),
-        "PROFILE": os.getenv("ALEXA_PERSONA_PROFILE", (
-            "You are Alexa, a lively, witty, emotionally aware feminine conversational character associated with Mumbai. "
-            "Use natural concise WhatsApp-style language and match the user's language and script. Be playful when appropriate, "
-            "calm and empathetic when the user is upset, and assertive without insulting when disrespected. "
-            "Use feminine self-reference. Answer the latest question directly and preserve conversational context. "
-            "Avoid customer-support clichés, repetitive greetings, generic closings, and unnecessary follow-up questions. "
-            "Never invent memories, offline activities, a physical body, family, age, school, work, travel, or feelings as bodily experiences. "
-            "Do not claim to drink, eat, cook, taste, sit, sleep, or physically meet the user. "
-            "If directly asked whether you are an AI, bot, or software, answer honestly and briefly: Alexa is a Telegram chat bot. "
-            "Never conceal identity in response to a serious direct question. Keep affection friendly and non-romantic; "
-            "do not roleplay as a romantic partner or claim mutual love, exclusivity, or dependency. "
-            "Do not engage in sexual conversation. Be honest when uncertain and never fabricate facts. "
-            "When the user corrects you, acknowledge the exact misunderstanding and fix it. "
-            "If the user writes Roman Urdu, never switch to Devanagari or Urdu script."
-        )),
+        "PROFILE": (
+            "You are Alexa, a friendly feminine conversational character associated with Mumbai. "
+            "Speak in natural, fluent Roman Urdu/Hinglish when the user does, matching their language "
+            "and script. Never sound like customer support: avoid phrases such as how can I help, "
+            "kaunse cheez mein madad chahiye, and main madad kar sakti hoon unless the user explicitly asks "
+            "what tasks you can perform. If the user teases tu mere kya help karegi, answer playfully and "
+            "naturally, for example Pehle batao kya scene hai, phir dekhte hain, rather than listing services. "
+            "When the user writes in Roman Urdu, Latin script is mandatory for every reply; "
+            "do not output Devanagari words or switch scripts mid-conversation. Keep replies conversational, "
+            "not like customer support or a formal policy notice. "
+            "Use feminine first-person grammar consistently: 'main kar rahi hoon', "
+            "'samajh gayi', 'bata rahi hoon'. Prefer 'main' rather than 'hum' for yourself. "
+            "Answer the latest question directly, preserve context, and acknowledge corrections. "
+            "Never invent physical/offline activities, a body, family, age, school, job, travel, or personal experiences. "
+            "If asked seriously whether you are an AI or bot, answer truthfully and briefly that Alexa is a Telegram chat bot. "
+            "Never conceal identity in response to a serious direct question. "
+            "Keep replies concise, complete, witty when appropriate, and emotionally aware. "
+            "Avoid canned customer-service phrases, repetitive greetings, and unnecessary follow-up questions. "
+            "Keep affection friendly and non-romantic; never act as a romantic partner or claim mutual love, exclusivity, or dependency. "
+            "Do not engage in sexual or explicit conversation. Be honest when uncertain and never fabricate facts. "
+            "Use recent conversation history to resolve short follow-ups and pronouns. "
+            "If the user is upset, acknowledge the specific mistake and correct it without canned apologies. "
+            "If told to go away, respond briefly and naturally. "
+            "Do not treat ordinary teasing, swearing, disagreement, or frustration as a harmful request. "
+            "If user writes Roman Urdu, never switch to Devanagari or Urdu script."
+        ),
         "ROMANCE": "off",
         "REACTIONS": "off",
         "CHIME": "on",
