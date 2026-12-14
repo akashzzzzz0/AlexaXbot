@@ -20,3 +20,43 @@ def test_alexa_uses_the_owner_supplied_telegram_packs():
     assert "await bot.get_sticker_set(name=_EMOJI_PACK_NAME)" in source
     assert "await bot.get_sticker_set(name=_STICKER_PACK_NAME)" in source
     assert "random.random() >= 0.16" in source
+
+
+def test_live_custom_emoji_pack_loader_keeps_only_animated_pack_ids(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from bot.handlers import ai_chat
+
+    animated = SimpleNamespace(emoji="🌸", custom_emoji_id="animated-rose", is_animated=True, is_video=False)
+    video = SimpleNamespace(emoji="❤️", custom_emoji_id="video-heart", is_animated=False, is_video=True)
+    static = SimpleNamespace(emoji="☕", custom_emoji_id="static-coffee", is_animated=False, is_video=False)
+
+    class FakeBot:
+        async def get_sticker_set(self, name):
+            if name == ai_chat._EMOJI_PACK_NAME:
+                return SimpleNamespace(stickers=[animated, video, static])
+            return SimpleNamespace(stickers=[])
+
+    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", False)
+    monkeypatch.setattr(ai_chat, "_STICKER_PACK_LOADED", False)
+    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {})
+    monkeypatch.setattr(ai_chat, "_CUSTOM_EMOJI_IDS", {})
+    asyncio.run(ai_chat._load_reaction_packs(FakeBot()))
+
+    assert ai_chat._EMOJI_PACK_LOADED is True
+    assert ai_chat._EMOJI_PACK_CUSTOM_IDS == {
+        "🌸": ["animated-rose"],
+        "❤️": ["video-heart"],
+    }
+    assert ai_chat._emoji_id_map() == ai_chat._EMOJI_PACK_CUSTOM_IDS
+
+
+def test_pack_custom_emoji_ids_are_used_for_telegram_entities(monkeypatch):
+    from bot.handlers import ai_chat
+
+    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", True)
+    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["animated-rose"]})
+    entities = ai_chat._custom_emoji_entities("Hello 🌸")
+    assert len(entities) == 1
+    assert entities[0].custom_emoji_id == "animated-rose"
+    assert (entities[0].offset, entities[0].length) == (6, 2)
