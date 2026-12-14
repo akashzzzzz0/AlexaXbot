@@ -172,8 +172,8 @@ def _emoji_id_map() -> dict[str, list[str]]:
 
 
 def _chat_emoji_id_map() -> dict[str, list[str]]:
-    """Alexa chat may use only IDs fetched from the exact animated pack configured above."""
-    return _EMOJI_PACK_CUSTOM_IDS if _EMOJI_PACK_LOADED else {}
+    """Use the owner's explicit Telegram custom-emoji IDs; never wait for pack lookup."""
+    return _CUSTOM_EMOJI_IDS
 
 
 def _pack_emoji_for_context(text: str) -> str | None:
