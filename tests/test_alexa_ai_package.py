@@ -348,7 +348,7 @@ def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
     assert "return merged" in source
     assert "def _custom_emoji_entities(" in source
     assert "custom_emoji_id=emoji_id" in source
-    assert "def _random_pack_emoji()" in source
+    assert "def _random_pack_emoji(emoji_map=None)" in source
     assert "def _prepare_chat_text_emojis(" in source
     assert "if raw_text != cleaned and not entities:" in source
     assert "async def _maybe_send_pack_sticker(message: Message, items) -> bool:" in source
