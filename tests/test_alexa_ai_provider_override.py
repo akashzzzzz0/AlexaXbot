@@ -203,14 +203,14 @@ def test_provider_keys_rotate_round_robin_without_changing_provider_priority():
         module.Endpoint("gemini", i, "https://gemini.invalid/v1", "model", f"gemini-{i+1}", 0, {})
         for i in range(7)
     ]
-    pool = module.ProviderPool(endpoints, ["groq", "cloudflare", "gemini"], timeout=1)
+    pool = module.ProviderPool(endpoints, ["groq", "gemini", "cloudflare"], timeout=1)
     try:
         first_keys = [pool._candidates()[0].key for _ in range(8)]
         assert first_keys == [f"groq-{i}" for i in range(1, 9)]
         ordered = pool._candidates()
         assert ordered[0].provider == "groq"
-        assert ordered[8].provider == "cloudflare"
-        assert ordered[13].provider == "gemini"
+        assert ordered[8].provider == "gemini"
+        assert ordered[15].provider == "cloudflare"
     finally:
         asyncio.run(pool.client.aclose())
 
