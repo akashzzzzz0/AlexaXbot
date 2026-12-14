@@ -645,7 +645,10 @@ def test_chat_emoji_ids_require_the_requested_pack_but_legacy_ids_remain_for_oth
 
     monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", True)
     monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["verified-pack-id"]})
-    assert chat._chat_emoji_id_map() == {"🌸": ["verified-pack-id"]}
+    assert chat._chat_emoji_id_map()["🌸"] == [
+        *chat._CUSTOM_EMOJI_IDS["🌸"], "verified-pack-id",
+    ]
+    assert chat._alexa_ai_chat_emoji_id_map() == {"🌸": ["verified-pack-id"]}
     entities = chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._alexa_ai_chat_emoji_id_map())
     assert len(entities) == 1
     assert entities[0].custom_emoji_id == "verified-pack-id"
