@@ -14,6 +14,11 @@ on:
       - "tests/test_alexa_ai_provider_override.py"
       - "tests/test_alexa_ai_package.py"
       - "tests/test_ai_chat_reply_context.py"
+      - "tests/test_ai_chat_telegram_entities.py"
+      - "tests/test_ai_chat_greetings.py"
+      - "tests/test_ai_chat_local_greetings.py"
+      - "tests/test_ai_chat_sticker_packs.py"
+      - "tests/test_alexa_natural_persona.py"
       - ".github/workflows/alexa-ai-tests.yml"
   push:
     branches: [main]
