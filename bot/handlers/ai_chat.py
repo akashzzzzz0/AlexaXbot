@@ -93,10 +93,12 @@ def _pack_emoji_for_context(text: str) -> str | None:
 
 async def _maybe_send_pack_emoji(message: Message, items) -> bool:
     """Occasionally send a context-matched custom emoji from the loaded premium pack."""
-    if random.random() >= 0.18:
+    if random.random() >= 0.45:
         return False
-    combined = (message.text or message.caption or "") + " " + " ".join(
+    # Match the emoji to Alexa's own reply, not only the user's incoming text.
+    combined = " ".join(
         str(getattr(item, "value", "")) for item in items
+        if getattr(item, "kind", None) in {"text", "emoji"}
     )
     emoji = _pack_emoji_for_context(combined)
     emoji_id = _custom_emoji_id(emoji) if emoji else None
@@ -119,14 +121,14 @@ async def _maybe_send_pack_emoji(message: Message, items) -> bool:
         return False
 
 
-async def _maybe_send_pack_sticker(message: Message, items) -> None:
+async def _maybe_send_pack_sticker(message: Message, items) -> bool:
     """Occasionally add one context-matched pack sticker, never on every reply."""
     import random
 
     if not _PACK_STICKERS or not items:
-        return
+        return False
     if any(getattr(item, "kind", None) == "sticker" for item in items):
-        return
+        return False
     reply_text = " ".join(
         str(getattr(item, "value", "")) for item in items
         if getattr(item, "kind", None) == "text"
@@ -135,13 +137,13 @@ async def _maybe_send_pack_sticker(message: Message, items) -> None:
         (message.text or message.caption or "") + " " + reply_text
     )
     if not theme or random.random() >= 0.16:
-        return
+        return False
     candidates = [
         sticker for sticker in _PACK_STICKERS
         if getattr(sticker, "emoji", None) in theme
     ]
     if not candidates:
-        return
+        return False
     sticker = random.choice(candidates)
     try:
         await message.bot.send_sticker(
@@ -149,8 +151,10 @@ async def _maybe_send_pack_sticker(message: Message, items) -> None:
             sticker.file_id,
             reply_parameters=ReplyParameters(message_id=message.message_id),
         )
+        return True
     except Exception:
         logger.debug("Could not send Alexa pack sticker", exc_info=True)
+        return False
 
 
 
@@ -430,6 +434,43 @@ _CUSTOM_EMOJI_IDS = {
     ]
 }
 
+
+def _strip_unmapped_emoji(text: str) -> str:
+    """Keep only owner-mapped emoji glyphs; never leak ordinary Unicode emoji."""
+    value = text or ""
+    variants = set()
+    for emoji in _CUSTOM_EMOJI_IDS:
+        variants.add(emoji)
+        variants.add(emoji.replace(chr(0xFE0F), "").replace(chr(0xFE0E), ""))
+        variants.add(emoji + chr(0xFE0F))
+        variants.add(emoji + chr(0xFE0E))
+    mapped_pattern = re.compile("|".join(
+        re.escape(item) for item in sorted(variants, key=len, reverse=True)
+    ))
+    protected = []
+
+    def protect(match):
+        protected.append(match.group())
+        return f"\uE000{len(protected) - 1}\uE001"
+
+    value = mapped_pattern.sub(protect, value)
+    # Emoji presentation blocks, regional flags, keycap marks, skin tones,
+    # joiners and variation selectors. Mapped glyphs are protected above.
+    value = re.sub(
+        r"[\U0001F000-\U0001FAFF\U0001FC00-\U0001FFFF"
+        r"\U00002600-\U000027BF\U00002300-\U000023FF"
+        r"\U0001F1E6-\U0001F1FF\U0001F3FB-\U0001F3FF"
+        r"\u20E3\uFE0E\uFE0F\u200D]",
+        "",
+        value,
+    )
+    for index, emoji in enumerate(protected):
+        value = value.replace(f"\uE000{index}\uE001", emoji)
+    value = re.sub(r"[ \t]{2,}", " ", value)
+    value = re.sub(r"\s+([,.;!?])", r"\1", value)
+    return value.strip()
+
+
 def _custom_emoji_id(value: str) -> str | None:
     normalized = value.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "")
     ids = (
@@ -477,7 +518,9 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
     first = True
     for item in items:
         if item.kind == "text" and item.value.strip():
-            text_value = item.value[:4000]
+            text_value = _strip_unmapped_emoji(item.value)[:4000]
+            if not text_value.strip():
+                continue
             entities = _custom_emoji_entities(text_value)
             if first and placeholder is not None:
                 await placeholder.edit_text(text_value, entities=entities or None)
@@ -493,26 +536,24 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                 )
             first = False
         elif item.kind == "emoji" and item.value:
-            if first and placeholder is not None:
-                try:
-                    await placeholder.delete()
-                except Exception:
-                    logger.debug("Could not remove temporary chat placeholder", exc_info=True)
             emoji_id = _custom_emoji_id(item.value)
             if emoji_id:
-                entity_length = len(item.value.encode('utf-16-le')) // 2
+                if first and placeholder is not None:
+                    try:
+                        await placeholder.delete()
+                    except Exception:
+                        logger.debug("Could not remove temporary chat placeholder", exc_info=True)
+                entity_length = len(item.value.encode("utf-16-le")) // 2
                 await message.bot.send_message(
                     message.chat.id, item.value,
-                    entities=[MessageEntity(type='custom_emoji', offset=0, length=entity_length, custom_emoji_id=emoji_id)],
+                    entities=[MessageEntity(
+                        type="custom_emoji", offset=0, length=entity_length,
+                        custom_emoji_id=emoji_id,
+                    )],
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
-            else:
-                await message.bot.send_message(
-                    message.chat.id,
-                    item.value,
-                    reply_parameters=ReplyParameters(message_id=message.message_id),
-                )
-            first = False
+                first = False
+            # Unmapped emoji-only items are intentionally dropped: no Unicode fallback.
         elif item.kind == "sticker" and item.value:
             if first and placeholder is not None:
                 try:
