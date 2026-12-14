@@ -351,7 +351,7 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     assert "def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:" in source
     assert "text_value = _strip_unmapped_emoji(item.value, emoji_map=chat_emoji_map)[:4000]" in source
     assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
-    assert "return _EMOJI_PACK_CUSTOM_IDS if _EMOJI_PACK_LOADED else {}" in source
+    assert "return _CUSTOM_EMOJI_IDS" in source
     assert "Unmapped emoji-only items are intentionally dropped" in source
     emoji_branch = source.split('elif item.kind == "emoji" and item.value:', 1)[1].split(
         'elif item.kind == "sticker"', 1
