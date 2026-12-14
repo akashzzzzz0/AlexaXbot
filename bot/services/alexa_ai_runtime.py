@@ -16,8 +16,14 @@ _BRAIN = None
 log = logging.getLogger(__name__)
 
 
-def _parts(value: str) -> list[str]:
-    return [part.strip() for part in str(value or "").split(",") if part.strip()]
+def _parts(value) -> list[str]:
+    """Normalize either a comma-separated value or an already split list."""
+    if value is None:
+        return []
+    values = value.split(",") if isinstance(value, str) else value
+    if not isinstance(values, (list, tuple, set)):
+        values = [values]
+    return [part for item in values if (part := str(item).strip())]
 
 
 def _unique(*values) -> list[str]:
@@ -27,6 +33,11 @@ def _unique(*values) -> list[str]:
             if item not in result:
                 result.append(item)
     return result
+
+
+def _configured_model(env_name: str, setting_value: str, default: str) -> str:
+    """Host environment overrides take precedence over cached Settings defaults."""
+    return str(os.getenv(env_name) or setting_value or default)
 
 
 def _configure_environment() -> None:
@@ -65,8 +76,8 @@ def _configure_environment() -> None:
     )
     if gemini:
         os.environ["GEMINI_API_KEYS"] = ",".join(gemini)
-    os.environ["GEMINI_MODEL"] = str(
-        getattr(settings, "GEMINI_MODEL", "") or os.getenv("GEMINI_MODEL") or "gemini-3.8-flash"
+    os.environ["GEMINI_MODEL"] = _configured_model(
+        "GEMINI_MODEL", getattr(settings, "GEMINI_MODEL", ""), "gemini-3.8-flash"
     )
 
     groq_list_env = _parts(os.getenv("GROQ_API_KEYS", ""))
@@ -106,8 +117,8 @@ def _configure_environment() -> None:
             "Groq provider has zero loaded keys; checked GROQ_API_KEYS, "
             "GROQ_API_KEY and GROQ_API_KEY_1..8 environment/settings slots"
         )
-    os.environ["GROQ_MODEL"] = str(
-        getattr(settings, "GROQ_MODEL", "") or os.getenv("GROQ_MODEL") or "llama-3.3-70b-versatile"
+    os.environ["GROQ_MODEL"] = _configured_model(
+        "GROQ_MODEL", getattr(settings, "GROQ_MODEL", ""), "llama-3.3-70b-versatile"
     )
 
     mappings = {
@@ -120,7 +131,8 @@ def _configure_environment() -> None:
         "TOGETHER_API_KEY": "TOGETHER_API_KEY", "TOGETHER_MODEL": "TOGETHER_MODEL",
     }
     for env_name, setting_name in mappings.items():
-        value = getattr(settings, setting_name, "")
+        # Explicit host environment values must not be overwritten by cached Settings defaults.
+        value = os.getenv(env_name) or getattr(settings, setting_name, "")
         if value:
             os.environ[env_name] = str(value)
 
