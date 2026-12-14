@@ -55,3 +55,38 @@ def test_split_keeps_non_text_rich_items_in_order():
     ])
     assert [item.kind for item in parts] == ["text", "text", "emoji"]
     assert parts[-1] is emoji
+
+def test_fake_invalid_credential_fails_over_without_real_secrets():
+    import asyncio
+    import sys
+    from pathlib import Path
+
+    archive = Path("bot/services/alexa_ai_chat_package.zip").resolve()
+    if str(archive) not in sys.path:
+        sys.path.insert(0, str(archive))
+    from alexa_ai.providers import Endpoint, ProviderPool
+
+    bad = Endpoint("groq", 0, "https://groq.invalid/v1", "model", "FAKE_INVALID_KEY_FOR_TEST", 0, {})
+    good = Endpoint("gemini", 0, "https://gemini.invalid/v1", "model", "FAKE_TEST_KEY_ONLY", 0, {})
+    pool = ProviderPool([bad, good], ["groq", "gemini"], timeout=1)
+    attempts = []
+
+    async def fake_request(endpoint, messages, max_tokens, temperature):
+        attempts.append(endpoint.key)
+        return None if endpoint.key == "FAKE_INVALID_KEY_FOR_TEST" else "fallback-ok"
+
+    pool._try = fake_request
+    try:
+        answer = asyncio.run(pool.chat([{"role": "user", "content": "test"}]))
+        assert answer == "fallback-ok"
+        assert attempts == ["FAKE_INVALID_KEY_FOR_TEST", "FAKE_TEST_KEY_ONLY"]
+        assert all("FAKE_" in key for key in attempts)
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_robot_filter_does_not_override_serious_identity_answer():
+    from bot.services.alexa_chat_enhancements import is_identity_question, looks_robotic
+    assert is_identity_question("Are you a bot?")
+    assert not is_identity_question("Hello, how are you?")
+    assert looks_robotic("As an AI, I can help with that")
