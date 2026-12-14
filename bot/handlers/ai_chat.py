@@ -47,6 +47,8 @@ _GROUP_GREETING_RE = re.compile(
     re.IGNORECASE,
 )
 _GROUP_CHAT_REPLY_CHANCE = 0.70
+_GROUP_GREETING_COOLDOWN_SECONDS = 60.0
+_GROUP_GREETING_LAST_REPLY: dict[tuple[int, int], float] = {}
 
 
 def _is_group_greeting(text: str) -> bool:
@@ -103,8 +105,14 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
 def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
     """Always answer greetings and social check-ins; answer 70% of other group messages."""
     if _is_group_greeting(text):
-        # Greetings and short social check-ins are always answered. The 70/30
-        # silence policy applies only to ordinary, non-greeting group messages.
+        # Greetings bypass random silence, but repeated greetings from the same
+        # member are rate-limited to avoid flooding busy groups.
+        key = (chat_id, user_id)
+        now = time.monotonic()
+        previous = _GROUP_GREETING_LAST_REPLY.get(key)
+        if previous is not None and now - previous < _GROUP_GREETING_COOLDOWN_SECONDS:
+            return False
+        _GROUP_GREETING_LAST_REPLY[key] = now
         return True
     return random.random() < _GROUP_CHAT_REPLY_CHANCE
 
@@ -184,20 +192,18 @@ def _emoji_id_map() -> dict[str, list[str]]:
 
 
 def _chat_emoji_id_map() -> dict[str, list[str]]:
-    """Combine owner-supplied IDs with IDs verified from the live animated pack.
+    """Return only IDs verified from the exact animated pack requested for Alexa chat.
 
-    Explicit IDs remain available if Telegram pack lookup is unavailable. When
-    lookup succeeds, pack IDs are added instead of replacing the owner's mapping.
+    The legacy mapping remains available through _emoji_id_map() to unrelated
+    bot features, but must never leak into Alexa chat or its Telegram entities.
     """
-    merged = {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}
-    if _EMOJI_PACK_LOADED:
-        for emoji, ids in _EMOJI_PACK_CUSTOM_IDS.items():
-            target = merged.setdefault(emoji, [])
-            for custom_id in ids:
-                custom_id = str(custom_id)
-                if custom_id not in target:
-                    target.append(custom_id)
-    return merged
+    if not _EMOJI_PACK_LOADED:
+        return {}
+    return {
+        str(emoji): [str(custom_id) for custom_id in ids if custom_id]
+        for emoji, ids in _EMOJI_PACK_CUSTOM_IDS.items()
+        if ids
+    }
 
 
 def _pack_emoji_for_context(text: str) -> str | None:
@@ -643,7 +649,7 @@ _CUSTOM_EMOJI_IDS = {
 def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:
     """Keep only emoji mapped to the selected set; never leak ordinary Unicode emoji."""
     value = text or ""
-    emoji_map = _emoji_id_map() if emoji_map is None else emoji_map
+    emoji_map = _chat_emoji_id_map() if emoji_map is None else emoji_map
     variants = set()
     for emoji in emoji_map:
         variants.add(emoji)
@@ -679,7 +685,7 @@ def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = No
 
 def _custom_emoji_id(value: str, emoji_map: dict[str, list[str]] | None = None) -> str | None:
     normalized = value.replace(chr(0xFE0F), "").replace(chr(0xFE0E), "")
-    emoji_ids = _emoji_id_map() if emoji_map is None else emoji_map
+    emoji_ids = _chat_emoji_id_map() if emoji_map is None else emoji_map
     ids = (
         emoji_ids.get(value)
         or emoji_ids.get(normalized)
@@ -699,7 +705,7 @@ def _custom_emoji_entities(
     text: str, emoji_map: dict[str, list[str]] | None = None
 ) -> list[MessageEntity]:
     """Create Telegram custom-emoji entities for mapped emoji anywhere in a text reply."""
-    emoji_map = _emoji_id_map() if emoji_map is None else emoji_map
+    emoji_map = _chat_emoji_id_map() if emoji_map is None else emoji_map
     variants = set()
     for emoji in emoji_map:
         variants.add(emoji)
