@@ -145,7 +145,7 @@ class ProviderPool:
                 return max(1.0, reset - now if reset > 1_000_000_000 else reset)
             except (TypeError, ValueError):
                 duration = re.fullmatch(
-                    r"(?:(\\d+)d)?(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s)?",
+                    r"(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?",
                     str(value).strip().lower(),
                 )
                 if duration and any(duration.groups()):
