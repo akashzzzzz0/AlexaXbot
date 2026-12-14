@@ -67,22 +67,38 @@ def test_pack_custom_emoji_ids_are_used_for_telegram_entities(monkeypatch):
 
 
 
-def test_alexa_chat_never_falls_back_to_legacy_or_unicode_emoji(monkeypatch):
+def test_alexa_chat_uses_owner_custom_emoji_when_live_pack_load_fails(monkeypatch):
     from bot.handlers import ai_chat
 
+    monkeypatch.setattr(ai_chat, "_CUSTOM_EMOJI_IDS", {"🌸": ["owner-rose-id"]})
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", False)
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {})
-    # Even though legacy IDs exist for other bot features, Alexa chat must use
-    # only the exact emoji pack supplied by the owner.
-    assert ai_chat._emoji_id_map()
-    assert ai_chat._chat_emoji_id_map() == {}
-    assert ai_chat._strip_unmapped_emoji("Hello 😊 🌸", emoji_map={}) == "Hello"
+
+    mapping = ai_chat._emoji_id_map()
+    assert mapping == {"🌸": ["owner-rose-id"]}
+    assert ai_chat._chat_emoji_id_map() == mapping
+    assert ai_chat._alexa_ai_chat_emoji_id_map() == mapping
+
+    entities = ai_chat._custom_emoji_entities("Hello 🌸", emoji_map=mapping)
+    assert len(entities) == 1
+    assert entities[0].type == "custom_emoji"
+    assert entities[0].custom_emoji_id == "owner-rose-id"
+    # Telegram entity offsets are UTF-16 code units, not Python code points.
+    assert (entities[0].offset, entities[0].length) == (6, 2)
+    assert ai_chat._strip_unmapped_emoji("Hello 😊 🌸", emoji_map=mapping) == "Hello  🌸"
 
 
-def test_alexa_chat_entities_are_built_only_from_the_requested_pack(monkeypatch):
+def test_alexa_chat_entities_prefer_owner_ids_then_append_live_pack_ids(monkeypatch):
     from bot.handlers import ai_chat
 
+    monkeypatch.setattr(ai_chat, "_CUSTOM_EMOJI_IDS", {"🌸": ["owner-rose-id"]})
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", True)
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["pack-rose-id"]})
-    assert ai_chat._custom_emoji_entities("Hello 🌸", emoji_map=ai_chat._chat_emoji_id_map())[0].custom_emoji_id == "pack-rose-id"
-    assert ai_chat._custom_emoji_entities("Hello 😊", emoji_map=ai_chat._chat_emoji_id_map()) == []
+    mapping = ai_chat._chat_emoji_id_map()
+
+    assert mapping["🌸"] == ["owner-rose-id", "pack-rose-id"]
+    entities = ai_chat._custom_emoji_entities("Hello 🌸", emoji_map=mapping)
+    assert len(entities) == 1
+    assert entities[0].custom_emoji_id == "owner-rose-id"
+    assert (entities[0].offset, entities[0].length) == (6, 2)
+    assert ai_chat._custom_emoji_entities("Hello 😊", emoji_map=mapping) == []
