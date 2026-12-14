@@ -163,7 +163,8 @@ def test_gemini_keys_rotate_between_chat_requests_and_keep_fallback_pool():
     assert 'os.getenv("GEMINI_API_KEYS", "")' in runtime
     assert 'getattr(settings, f"GEMINI_API_KEY_{i}", "")' in runtime
     assert 'by_provider[provider]' in provider
-    assert "Always sweep keys in configured order from key #1" in provider
+    assert "Round-robin the starting credential independently per provider" in provider
+    assert "self._next_key_index[provider] = (start + 1) % len(endpoints)" in provider
     assert "self.rr[provider]" not in provider
 
 
@@ -260,7 +261,8 @@ def test_groq_keys_rotate_between_chat_requests():
     assert 'for index in range(1, 9)' in runtime
     assert "groq_numbered" in runtime
     assert 'by_provider[provider]' in provider
-    assert "Always sweep keys in configured order from key #1" in provider
+    assert "Round-robin the starting credential independently per provider" in provider
+    assert "self._next_key_index[provider] = (start + 1) % len(endpoints)" in provider
     assert "self.rr[provider]" not in provider
 
 
@@ -299,7 +301,7 @@ def test_provider_order_is_groq_then_cloudflare_then_gemini():
         asyncio.run(pool.client.aclose())
 
 
-def test_each_new_request_starts_provider_sweep_from_first_key():
+def test_each_new_request_rotates_provider_sweep_starting_key():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
@@ -322,7 +324,7 @@ def test_each_new_request_starts_provider_sweep_from_first_key():
     try:
         asyncio.run(pool.chat([{"role": "user", "content": "one"}]))
         asyncio.run(pool.chat([{"role": "user", "content": "two"}]))
-        assert attempts == ["r0", "r1", "r2", "r0", "r1", "r2"]
+        assert attempts == ["r0", "r1", "r2", "r1", "r2", "r0"]
     finally:
         asyncio.run(pool.client.aclose())
 
@@ -449,6 +451,7 @@ def test_provider_key_has_independent_30_second_cooldown_and_retries_after_expir
         assert attempted == ["key-2"]
 
         clock[0] = 1030.1
+        pool._next_key_index["groq"] = 0  # isolate expiry recovery from round-robin position
         attempted.clear()
         assert asyncio.run(pool.chat([{"role": "user", "content": "retry"}])) == "answer"
         assert attempted == ["key-1"]
@@ -509,6 +512,7 @@ def test_provider_key_cooldowns_are_staggered_and_do_not_block_other_keys(monkey
 
         # Key #1 becomes eligible again after its own 30-second cooldown.
         clock[0] = 2030.0
+        pool._next_key_index["groq"] = 0  # isolate expiry recovery from round-robin position
         attempted.clear()
         async def recovered_first(endpoint, messages, max_tokens, temperature):
             attempted.append(endpoint.key)
