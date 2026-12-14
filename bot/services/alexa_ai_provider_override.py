@@ -144,6 +144,19 @@ class ProviderPool:
                 reset = float(value)
                 return max(1.0, reset - now if reset > 1_000_000_000 else reset)
             except (TypeError, ValueError):
+                duration = re.fullmatch(
+                    r"(?:(\\d+)d)?(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s)?",
+                    str(value).strip().lower(),
+                )
+                if duration and any(duration.groups()):
+                    days, hours, minutes, seconds = duration.groups()
+                    return max(
+                        1.0,
+                        int(days or 0) * 86400
+                        + int(hours or 0) * 3600
+                        + int(minutes or 0) * 60
+                        + float(seconds or 0),
+                    )
                 continue
         try:
             body = response.json()
@@ -183,8 +196,15 @@ class ProviderPool:
                 raise RuntimeError("provider returned an empty response")
             except httpx.HTTPStatusError as error:
                 status = error.response.status_code
-                if status == 429:
-                    body_lower = error.response.text.lower()
+                body_lower = error.response.text.lower()
+                if status == 429 and (
+                    "no credits remaining" in body_lower
+                    or "insufficient_quota" in body_lower
+                    or "insufficient credits" in body_lower
+                ):
+                    cooldown = 365 * 24 * 60 * 60
+                    endpoint.hard = True
+                elif status == 429:
                     if "tokens per day" in body_lower or "tokens per-day" in body_lower:
                         has_reset = any(
                             error.response.headers.get(name)
