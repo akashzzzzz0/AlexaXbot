@@ -131,7 +131,8 @@ def _configure_environment() -> None:
         "TOGETHER_API_KEY": "TOGETHER_API_KEY", "TOGETHER_MODEL": "TOGETHER_MODEL",
     }
     for env_name, setting_name in mappings.items():
-        value = getattr(settings, setting_name, "")
+        # Explicit host environment values must not be overwritten by cached Settings defaults.
+        value = os.getenv(env_name) or getattr(settings, setting_name, "")
         if value:
             os.environ[env_name] = str(value)
 
