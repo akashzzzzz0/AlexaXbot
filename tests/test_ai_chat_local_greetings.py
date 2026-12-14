@@ -13,3 +13,14 @@ def test_common_greetings_have_local_replies_without_provider_calls():
 
 def test_non_greeting_is_not_intercepted():
     assert _local_greeting_reply("tu mere kya help karegi") is None
+
+
+
+def test_local_greetings_still_process_when_owner_ai_chat_is_off():
+    from bot.handlers.ai_chat import _should_process_chat_message
+
+    for greeting in ("hello", "helo", "hey", "hii", "good morning", "good night"):
+        assert _should_process_chat_message(greeting, chat_enabled=False)
+
+    assert not _should_process_chat_message("how are you?", chat_enabled=False)
+    assert _should_process_chat_message("how are you?", chat_enabled=True)

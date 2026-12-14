@@ -48,6 +48,11 @@ def _is_group_greeting(text: str) -> bool:
     return bool(_GROUP_GREETING_RE.fullmatch(normalized))
 
 
+def _should_process_chat_message(text: str, chat_enabled: bool) -> bool:
+    """Allow deterministic local greetings even while provider-backed AI chat is off."""
+    return bool(chat_enabled or _is_group_greeting(text))
+
+
 def _local_greeting_reply(text: str, now=None) -> str | None:
     """Answer greetings according to actual Mumbai-local time, not by echoing blindly."""
     from datetime import datetime
@@ -712,46 +717,56 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
     if not user or user.is_bot:
         return
     text = (message.text or message.caption or "").strip()
-    if not text or text.startswith("/") or not await _owner_chat_enabled(db_session):
+    if not text or text.startswith("/"):
+        return
+
+    chat_enabled = await _owner_chat_enabled(db_session)
+    if not _should_process_chat_message(text, chat_enabled):
         return
 
     is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
     placeholder = None
     typing_task = None
     try:
-        direct = await _is_direct_call(message, text)
-        brain = get_brain()
-        # Telegram typing status expires quickly; refresh it until generation ends.
-        typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
-        # Keep Telegram's typing indicator while providers generate. Do not
-        # send an ellipsis placeholder: slow/empty provider responses must not
-        # look like Alexa is replying with "…" to every message.
+        # Deterministic greetings do not need the AI package, provider keys,
+        # owner AI switch, or a Telegram typing indicator.
         local_greeting = _local_greeting_reply(text)
-        if local_greeting and (not is_group or direct or _should_reply_to_group_message(message.chat.id, user.id, text)):
+        if local_greeting and (
+            not is_group
+            or _should_reply_to_group_message(message.chat.id, user.id, text)
+        ):
             items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
-        elif is_group and not direct:
-            # Ordinary group messages use the requested 70/30 speak/silence selector.
-            if _should_reply_to_group_message(message.chat.id, user.id, text):
+        elif local_greeting:
+            items = []
+        else:
+            direct = await _is_direct_call(message, text)
+            if is_group and not direct:
+                # Ordinary group messages use the requested 70/30 speak/silence selector.
+                if _should_reply_to_group_message(message.chat.id, user.id, text):
+                    typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
+                    brain = get_brain()
+                    items = await brain.reply_rich(
+                        message.chat.id,
+                        user.id,
+                        user.full_name or user.username or "Member",
+                        text,
+                        is_group=True,
+                    )
+                else:
+                    items = []
+            else:
+                clean = _clean_direct_text(text, _bot_username or "")
+                if message.reply_to_message and not clean and message.reply_to_message.text:
+                    clean = message.reply_to_message.text
+                typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
+                brain = get_brain()
                 items = await brain.reply_rich(
                     message.chat.id,
                     user.id,
                     user.full_name or user.username or "Member",
-                    text,
-                    is_group=True,
+                    clean,
+                    is_group=is_group,
                 )
-            else:
-                items = []
-        else:
-            clean = _clean_direct_text(text, _bot_username or "")
-            if message.reply_to_message and not clean and message.reply_to_message.text:
-                clean = message.reply_to_message.text
-            items = await brain.reply_rich(
-                message.chat.id,
-                user.id,
-                user.full_name or user.username or "Member",
-                clean,
-                is_group=is_group,
-            )
         if items:
             await _send_items(message, items, placeholder=placeholder)
             await _maybe_send_pack_sticker(message, items)
