@@ -34,7 +34,6 @@ class ProviderPool:
         for ep in endpoints:
             self.by_provider.setdefault(ep.provider, []).append(ep)
         self.order = [p for p in order if p in self.by_provider]
-        self.rr = {p: 0 for p in self.by_provider}
         self.client = httpx.AsyncClient(timeout=timeout)
 
     @classmethod
@@ -85,9 +84,10 @@ class ProviderPool:
         candidates = []
         for provider in self.order:
             endpoints = self.by_provider[provider]
-            start = self.rr[provider] % len(endpoints)
-            self.rr[provider] += 1
-            for endpoint in endpoints[start:] + endpoints[:start]:
+            # Always sweep keys in configured order from key #1 for each new
+            # message. A quota-limited key is skipped only for its own cooldown;
+            # it never blocks the remaining keys for this provider.
+            for endpoint in endpoints:
                 if endpoint.cooldown_until <= now:
                     candidates.append(endpoint)
         return candidates
