@@ -230,3 +230,42 @@ def test_round_robin_skips_cooled_keys_and_keeps_other_keys_available():
         assert len(pool._candidates()) == 3
     finally:
         asyncio.run(pool.client.aclose())
+
+
+
+def test_retry_after_http_date_without_timezone_uses_utc_safely():
+    module = _provider_module()
+    endpoint = module.Endpoint("groq", 0, "https://groq.invalid/v1", "model", "token", 0, {})
+    pool = module.ProviderPool([endpoint], ["groq"], timeout=1)
+    response = httpx.Response(
+        429,
+        headers={"retry-after": "Tue, 15 Dec 2026 01:30:00"},
+        request=httpx.Request("POST", "https://groq.invalid/v1/chat/completions"),
+    )
+    try:
+        assert pool._cooldown_seconds(response) > 3600
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_cloudflare_daily_neuron_quota_uses_long_cooldown():
+    module = _provider_module()
+    endpoint = module.Endpoint("cloudflare", 0, "https://cf.invalid/v1", "model", "token", 0, {})
+    pool = module.ProviderPool([endpoint], ["cloudflare"], timeout=1)
+    request = httpx.Request("POST", "https://cf.invalid/v1/chat/completions")
+    response = httpx.Response(
+        429,
+        request=request,
+        json={"errors": [{"message": "you have used up your daily free allocation of 10,000 neurons"}]},
+    )
+
+    async def fail(*args, **kwargs):
+        raise httpx.HTTPStatusError("429", request=request, response=response)
+
+    pool._call = fail
+    try:
+        asyncio.run(pool._try(endpoint, [], 100, 0.2))
+        assert endpoint.cooldown_until - module.time.time() > 3600
+        assert endpoint.hard is False
+    finally:
+        asyncio.run(pool.client.aclose())
