@@ -58,17 +58,27 @@ class CustomEmojiExtractionTests(unittest.TestCase):
 
 
 class ContextMatchedPackEmojiTests(unittest.TestCase):
-    def test_greeting_selects_a_mapped_premium_emoji(self):
-        from bot.handlers.ai_chat import _pack_emoji_for_context
+    def test_greeting_selects_a_mapped_premium_emoji(self, monkeypatch):
+        from bot.handlers import ai_chat
 
-        emoji = _pack_emoji_for_context("Namaste Alexa baby, kaise ho?")
+        monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", True)
+        monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {
+            "🙂": ["pack-hi"], "🌸": ["pack-flower"], "✨": ["pack-sparkle"],
+            "🌼": ["pack-daisy"], "🌟": ["pack-star"],
+        })
+        emoji = ai_chat._pack_emoji_for_context("Namaste Alexa, kaise ho?")
         self.assertIn(emoji, {"🙂", "🌸", "✨", "🌼", "🌟"})
         self.assertTrue(_custom_emoji_entities(emoji))
 
-    def test_thanks_selects_a_mapped_premium_emoji(self):
-        from bot.handlers.ai_chat import _pack_emoji_for_context
+    def test_thanks_selects_a_mapped_premium_emoji(self, monkeypatch):
+        from bot.handlers import ai_chat
 
-        emoji = _pack_emoji_for_context("Shukriya, thank you!")
+        monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", True)
+        monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {
+            "🫶": ["pack-hands"], "❤️": ["pack-heart"],
+            "🥹": ["pack-tears"], "😘": ["pack-kiss"],
+        })
+        emoji = ai_chat._pack_emoji_for_context("Shukriya, thank you!")
         self.assertIn(emoji, {"🫶", "❤️", "🥹", "😘"})
         self.assertTrue(_custom_emoji_entities(emoji))
 
