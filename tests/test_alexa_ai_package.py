@@ -282,3 +282,20 @@ def test_gemini_keys_are_tried_before_groq_and_cloudflare_fallback():
         ]
     finally:
         asyncio.run(pool.client.aclose())
+
+
+def test_chat_runtime_explicitly_checks_contextual_time_meaning_and_feminine_grammar():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "CONTEXT AND MEANING" in source
+    assert "10 bajne wale hain" in source
+    assert "FEMININE GRAMMAR CHECK" in source
+    assert "Never use masculine self-reference" in source
+    assert "Do not force a follow-up question into every reply" in source
+
+
+def test_custom_emoji_reaction_is_reply_matched_and_not_suppressed_by_sticker_return_bug():
+    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    assert "if random.random() >= 0.45" in source
+    assert "Match the emoji to Alexa's own reply" in source
+    assert "async def _maybe_send_pack_sticker(message: Message, items) -> bool:" in source
+    assert "return True\n    except Exception:\n        logger.debug(\"Could not send Alexa pack sticker\"" in source
