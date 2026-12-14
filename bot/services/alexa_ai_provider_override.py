@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime, timezone, timedelta
 
 import httpx
 
@@ -93,7 +94,7 @@ class ProviderPool:
             # message. A quota-limited key is skipped only for its own cooldown;
             # it never blocks the remaining keys for this provider.
             for endpoint in endpoints:
-                if endpoint.cooldown_until <= now:
+                if not endpoint.hard and endpoint.cooldown_until <= now:
                     candidates.append(endpoint)
         return candidates
 
@@ -182,7 +183,30 @@ class ProviderPool:
                 raise RuntimeError("provider returned an empty response")
             except httpx.HTTPStatusError as error:
                 status = error.response.status_code
-                cooldown = self._key_cooldown_seconds(endpoint)
+                if status == 429:
+                    body_lower = error.response.text.lower()
+                    if "tokens per day" in body_lower or "tokens per-day" in body_lower:
+                        has_reset = any(
+                            error.response.headers.get(name)
+                            for name in (
+                                "retry-after", "retry-after-ms", "x-ratelimit-reset",
+                                "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens",
+                                "ratelimit-reset",
+                            )
+                        )
+                        if has_reset:
+                            cooldown = self._cooldown_seconds(error.response)
+                        else:
+                            # Do not retry a daily-quota-exhausted key every few seconds.
+                            now_utc = datetime.now(timezone.utc)
+                            next_reset = (now_utc + timedelta(days=1)).replace(
+                                hour=0, minute=0, second=30, microsecond=0
+                            )
+                            cooldown = max(60.0, (next_reset - now_utc).total_seconds())
+                    else:
+                        cooldown = self._cooldown_seconds(error.response)
+                else:
+                    cooldown = self._key_cooldown_seconds(endpoint)
                 endpoint.cooldown_until = time.time() + cooldown
                 endpoint.hard = status in (400, 401, 403, 404, 422)
                 log.warning(
@@ -217,7 +241,52 @@ class ProviderPool:
             f"{endpoint.base}/chat/completions", json=body, headers=headers
         )
         response.raise_for_status()
-        answer = response.json()["choices"][0]["message"].get("content") or ""
+        payload = response.json()
+        if isinstance(payload, dict) and payload.get("success") is False:
+            errors = payload.get("errors") or []
+            raise RuntimeError(f"provider reported success=false: {str(errors)[:300]}")
+
+        answer = ""
+        if isinstance(payload, dict):
+            choices = payload.get("choices") or []
+            if choices and isinstance(choices[0], dict):
+                message = choices[0].get("message") or {}
+                answer = message.get("content") or message.get("text") or ""
+
+            # Cloudflare Workers AI native response shape.
+            if not answer:
+                result = payload.get("result") or {}
+                if isinstance(result, dict):
+                    answer = (
+                        result.get("response")
+                        or result.get("text")
+                        or result.get("output_text")
+                        or ""
+                    )
+
+            # Also accept common text-generation and Gemini-compatible shapes.
+            if not answer:
+                answer = payload.get("output_text") or payload.get("response") or ""
+            if not answer:
+                candidates = payload.get("candidates") or []
+                if candidates and isinstance(candidates[0], dict):
+                    content = candidates[0].get("content") or {}
+                    parts = content.get("parts") or []
+                    answer = " ".join(
+                        str(part.get("text", ""))
+                        for part in parts
+                        if isinstance(part, dict) and part.get("text")
+                    )
+
+        if isinstance(answer, list):
+            answer = " ".join(
+                str(part.get("text", "")) if isinstance(part, dict) else str(part)
+                for part in answer
+            )
+        if not isinstance(answer, str):
+            answer = str(answer or "")
         answer = _THINK.sub("", answer).strip()
+        if not answer:
+            raise RuntimeError("provider returned an empty or unsupported response payload")
         log.info("reply via %s", endpoint.label)
         return answer
