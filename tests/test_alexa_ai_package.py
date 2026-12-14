@@ -112,9 +112,9 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "do not escalate into romantic-partner roleplay" in source
     assert "do not append another" in source
     assert "1-2 short sentences" not in source
-    assert '"HISTORY_LIMIT": "20"' in source
+    assert '"HISTORY_LIMIT": "30"' in source
     assert '"MAX_TOKENS": "320"' in source
-    assert '"PROVIDER_ORDER": "groq,cloudflare,gemini,' in source
+    assert '"PROVIDER_ORDER": "groq,gemini,cloudflare,' in source
 
 
 def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
@@ -161,7 +161,7 @@ def test_gemini_keys_rotate_between_chat_requests_and_keep_fallback_pool():
     runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     provider = Path("bot/services/alexa_ai_provider_override.py").read_text(encoding="utf-8")
     assert 'os.getenv("GEMINI_API_KEYS", "")' in runtime
-    assert 'getattr(settings, f"GEMINI_API_KEY_{i}", "")' in runtime
+    assert 'os.getenv(f"GEMINI_API_KEY_{i}", "")' in runtime
     assert 'by_provider[provider]' in provider
     assert "Round-robin the starting credential independently per provider" in provider
     assert "self._next_key_index[provider] = (start + 1) % len(endpoints)" in provider
@@ -191,20 +191,20 @@ def test_runtime_collects_all_eight_groq_key_slots():
 
 
 
-def test_runtime_merges_all_eight_groq_setting_slots_into_provider_env(monkeypatch):
+def test_runtime_ignores_cached_settings_credentials(monkeypatch):
     import os
     from bot.config import settings
     from bot.services.alexa_ai_runtime import _configure_environment
 
-    keys = [f"groq-runtime-key-{index}" for index in range(1, 9)]
     monkeypatch.setenv("GROQ_API_KEYS", "")
     monkeypatch.setenv("GROQ_API_KEY", "")
-    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
-    for index, key in enumerate(keys, start=1):
-        monkeypatch.setattr(settings, f"GROQ_API_KEY_{index}", key)
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "must-not-be-used")
+    for index in range(1, 9):
+        monkeypatch.delenv(f"GROQ_API_KEY_{index}", raising=False)
+        monkeypatch.setattr(settings, f"GROQ_API_KEY_{index}", f"settings-only-{index}")
 
     _configure_environment()
-    assert os.environ["GROQ_API_KEYS"].split(",") == keys
+    assert os.environ["GROQ_API_KEYS"] == ""
 
 def test_runtime_reads_numbered_groq_keys_directly_from_process_environment(monkeypatch):
     import os
