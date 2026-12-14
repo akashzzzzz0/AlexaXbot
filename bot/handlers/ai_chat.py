@@ -248,7 +248,7 @@ def _emotion_category(text: str) -> str | None:
         ("angry", r"angry|gussa|ghussa|naraz|irritated|🙄|😡|🤬|😠|😤"),
         ("love", r"thanks|thank you|shukriya|pyaar|pyar|cute|beautiful|love|😍|🥰|😘|💕|💜|🖤"),
         ("surprise", r"wow|omg|shocked|surprised|seriously|really|no way|😮|😱|🤯|😳"),
-        ("happy", r"congrats|congratulations|mubarak|well done|shabash|zabardast|amazing|awesome|great|maza|mazza|khushi|khush|enjoy|fun|🎉|🥳|🏆|💯"),
+        ("happy", r"congrats|congratulations|mubarak|well done|shabash|zabardast|amazing|awesome|great|maza|mazza|khushi|khush|enjoy|fun|🎉|🥳|🏆|💯|😊|😄|😁"),
         ("greeting", r"^\s*(?:hi+|hello+|helo+|hey+|salam|assalamualaikum|aoa|bye+|good\s+(?:morning|afternoon|evening|night)|good day|gm|gn|morning|afternoon|evening)\b"),
         ("attitude", r"attitude|boss|savage|swag|😎|😏|🗿"),
     )
@@ -265,6 +265,26 @@ def _mood_custom_emoji(reply_text: str, user_text: str = "", emoji_map=None) -> 
     candidates = _MOOD_EMOJI_CANDIDATES.get(category or "", ())
     available = [emoji for emoji in candidates if mapping.get(emoji)]
     return random.choice(available) if available else None
+
+
+def _prepare_chat_text_emojis(text: str, user_text: str = "", emoji_map=None):
+    """Replace model-emitted ordinary emoji with one mapped animated pack emoji."""
+    mapping = _chat_emoji_id_map() if emoji_map is None else emoji_map
+    raw_text = str(text or "")
+    cleaned = _strip_unmapped_emoji(raw_text, emoji_map=mapping)
+    entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
+    # Preserve the model's reaction as a Telegram custom-emoji entity instead
+    # of silently dropping an ordinary Unicode emoji from the generated reply.
+    if raw_text != cleaned and not entities:
+        replacement = (
+            _mood_custom_emoji(raw_text, user_text, emoji_map=mapping)
+            or _pack_emoji_for_context(raw_text + " " + user_text)
+            or _random_pack_emoji()
+        )
+        if replacement:
+            cleaned = (cleaned.rstrip() + " " + replacement).strip() if cleaned.strip() else replacement
+            entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
+    return cleaned, entities
 
 
 async def _maybe_send_pack_emoji(message: Message, items) -> bool:
@@ -707,22 +727,14 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             # Chat output is strict: if Telegram cannot load the requested pack,
             # ordinary Unicode emoji are removed rather than silently substituted.
             chat_emoji_map = _chat_emoji_id_map()
-            text_value = _strip_unmapped_emoji(item.value, emoji_map=chat_emoji_map)[:4000]
+            text_value, entities = _prepare_chat_text_emojis(
+                item.value,
+                str(message.text or message.caption or ""),
+                emoji_map=chat_emoji_map,
+            )
+            text_value = text_value[:4000]
             if not text_value.strip():
                 continue
-            entities = _custom_emoji_entities(text_value, emoji_map=chat_emoji_map)
-            if not entities:
-                # Inline mood emoji, as in the original Alexa chat implementation.
-                # Prefer the model's reply mood; use the incoming message as fallback.
-                mood_emoji = _mood_custom_emoji(
-                    text_value,
-                    str(message.text or message.caption or ""),
-                    emoji_map=chat_emoji_map,
-                )
-                if mood_emoji:
-                    suffix = " " + mood_emoji
-                    text_value = text_value[:4000 - len(suffix)].rstrip() + suffix
-                    entities = _custom_emoji_entities(text_value, emoji_map=chat_emoji_map)
             if first and placeholder is not None:
                 await placeholder.edit_text(text_value, entities=entities or None)
             elif first:
