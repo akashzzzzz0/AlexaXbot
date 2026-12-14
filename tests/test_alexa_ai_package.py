@@ -351,9 +351,8 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     )[0]
     assert "if emoji_id:" in emoji_branch
     assert "else:" not in emoji_branch
-    assert "item.value," not in emoji_branch.split("# Unmapped emoji-only items", 1)[0].replace(
-        "message.chat.id, item.value,", ""
-    )
+    assert "message.chat.id, item.value," not in emoji_branch
+    assert "custom_emoji_id=emoji_id" in emoji_branch
 
 
 def test_group_chat_answers_greetings_and_uses_seventy_thirty_participation():
