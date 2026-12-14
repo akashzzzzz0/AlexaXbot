@@ -353,7 +353,7 @@ async def _is_direct_call(message: Message, text: str) -> bool:
             _bot_id = me.id
         except Exception:
             _bot_username, _bot_id = "", message.bot.id
-    entities = message.entities or message.caption_entities or []
+    entities = getattr(message, "entities", None) or getattr(message, "caption_entities", None) or []
     for entity in entities:
         entity_type = getattr(entity.type, "value", entity.type)
         if entity_type == "text_mention" and entity.user and entity.user.id == message.bot.id:
