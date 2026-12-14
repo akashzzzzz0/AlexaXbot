@@ -14,6 +14,11 @@ on:
       - "tests/test_alexa_ai_provider_override.py"
       - "tests/test_alexa_ai_package.py"
       - "tests/test_ai_chat_reply_context.py"
+      - "tests/test_ai_chat_telegram_entities.py"
+      - "tests/test_ai_chat_greetings.py"
+      - "tests/test_ai_chat_local_greetings.py"
+      - "tests/test_ai_chat_sticker_packs.py"
+      - "tests/test_alexa_natural_persona.py"
       - ".github/workflows/alexa-ai-tests.yml"
   push:
     branches: [main]
@@ -47,5 +52,7 @@ jobs:
         run: python -m pytest tests/test_alexa_ai_provider_override.py -q
       - name: Test database schema compatibility
         run: python -m pytest tests/test_sqlite_schema.py -q
+      - name: Test Alexa persona, greetings, context, stickers, and Telegram entities
+        run: python -m pytest tests/test_alexa_natural_persona.py tests/test_ai_chat_greetings.py tests/test_ai_chat_local_greetings.py tests/test_ai_chat_reply_context.py tests/test_ai_chat_sticker_packs.py tests/test_ai_chat_telegram_entities.py -q
       - name: Compile chat integration and database middleware
         run: python -m py_compile bot/handlers/ai_chat.py bot/handlers/owner_ai_control.py bot/services/alexa_ai_runtime.py bot/services/alexa_ai_provider_override.py bot/middlewares/database.py bot/database/connection.py
