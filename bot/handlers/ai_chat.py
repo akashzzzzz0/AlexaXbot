@@ -59,6 +59,8 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
     if normalized in {"good morning", "gm"}:
         if 5 <= hour < 12:
             return "Good morning! Aaj ka din acha guzre 🌸"
+        if hour < 12:
+            return "Abhi to subah hai 😄"
         return "Abhi " + ("raat" if hour >= 21 or hour < 5 else "din ka doosra hissa") + " hai 😄"
     if normalized == "good afternoon":
         if 12 <= hour < 17:
