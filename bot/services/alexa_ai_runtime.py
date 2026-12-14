@@ -57,6 +57,7 @@ def _configure_environment() -> None:
     gemini = _unique(
         os.getenv("GEMINI_API_KEYS", ""),
         os.getenv("GEMINI_API_KEY", ""),
+        *(os.getenv(f"GEMINI_API_KEY_{i}", "") for i in range(1, 9)),
         getattr(settings, "GEMINI_API_KEYS", ""),
         getattr(settings, "GEMINI_API_KEY", ""),
         *(getattr(settings, f"GEMINI_API_KEY_{i}", "") for i in range(1, 9)),
@@ -71,8 +72,15 @@ def _configure_environment() -> None:
     groq_list_env = _parts(os.getenv("GROQ_API_KEYS", ""))
     groq_base_env = str(os.getenv("GROQ_API_KEY", "") or "").strip()
     groq_base_setting = str(getattr(settings, "GROQ_API_KEY", "") or "").strip()
+    # Read numbered slots directly from the process environment as well as
+    # Settings. Some hosts inject secrets after the Settings object is created,
+    # so relying on the cached Settings instance alone can silently omit keys.
     groq_numbered = {
-        index: str(getattr(settings, f"GROQ_API_KEY_{index}", "") or "").strip()
+        index: str(
+            os.getenv(f"GROQ_API_KEY_{index}", "")
+            or getattr(settings, f"GROQ_API_KEY_{index}", "")
+            or ""
+        ).strip()
         for index in range(1, 9)
     }
     groq = _unique(
@@ -92,6 +100,12 @@ def _configure_environment() -> None:
     )
     if groq:
         os.environ["GROQ_API_KEYS"] = ",".join(groq)
+    else:
+        # Keep startup diagnostics explicit without ever logging secret values.
+        log.error(
+            "Groq provider has zero loaded keys; checked GROQ_API_KEYS, "
+            "GROQ_API_KEY and GROQ_API_KEY_1..8 environment/settings slots"
+        )
     os.environ["GROQ_MODEL"] = str(
         getattr(settings, "GROQ_MODEL", "") or os.getenv("GROQ_MODEL") or "llama-3.3-70b-versatile"
     )
