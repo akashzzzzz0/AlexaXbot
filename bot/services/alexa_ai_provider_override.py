@@ -41,6 +41,10 @@ class ProviderPool:
         self._key_locks = {id(ep): asyncio.Lock() for ep in endpoints}
         self.key_cooldown_base_seconds = 30.0
         self.key_cooldown_step_seconds = 10.0
+        # Advance the first key used per provider on every chat request. This
+        # spreads successful traffic across independent credentials while
+        # retaining provider priority and per-key fallback.
+        self._next_key_index = {name: 0 for name in self.by_provider}
 
     @classmethod
     def from_env(cls):
@@ -90,10 +94,17 @@ class ProviderPool:
         candidates = []
         for provider in self.order:
             endpoints = self.by_provider[provider]
-            # Always sweep keys in configured order from key #1 for each new
-            # message. A quota-limited key is skipped only for its own cooldown;
-            # it never blocks the remaining keys for this provider.
-            for endpoint in endpoints:
+            if not endpoints:
+                continue
+
+            # Round-robin the starting credential independently per provider.
+            # Every eligible key remains in the fallback sweep, but the first
+            # successful key changes between requests instead of pinning all
+            # normal traffic to key #1.
+            start = self._next_key_index.get(provider, 0) % len(endpoints)
+            self._next_key_index[provider] = (start + 1) % len(endpoints)
+            rotated = endpoints[start:] + endpoints[:start]
+            for endpoint in rotated:
                 if not endpoint.hard and endpoint.cooldown_until <= now:
                     candidates.append(endpoint)
         return candidates

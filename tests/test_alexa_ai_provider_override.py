@@ -189,3 +189,44 @@ def test_openai_empty_billing_quota_is_not_retried():
         assert pool._candidates() == []
     finally:
         asyncio.run(pool.client.aclose())
+
+
+def test_provider_keys_rotate_round_robin_without_changing_provider_priority():
+    module = _provider_module()
+    endpoints = [
+        module.Endpoint("groq", i, "https://groq.invalid/v1", "model", f"groq-{i+1}", 0, {})
+        for i in range(8)
+    ] + [
+        module.Endpoint("cloudflare", i, "https://cf.invalid/v1", "model", f"cf-{i+1}", 0, {})
+        for i in range(5)
+    ] + [
+        module.Endpoint("gemini", i, "https://gemini.invalid/v1", "model", f"gemini-{i+1}", 0, {})
+        for i in range(7)
+    ]
+    pool = module.ProviderPool(endpoints, ["groq", "cloudflare", "gemini"], timeout=1)
+    try:
+        first_keys = [pool._candidates()[0].key for _ in range(8)]
+        assert first_keys == [f"groq-{i}" for i in range(1, 9)]
+        ordered = pool._candidates()
+        assert ordered[0].provider == "groq"
+        assert ordered[8].provider == "cloudflare"
+        assert ordered[13].provider == "gemini"
+    finally:
+        asyncio.run(pool.client.aclose())
+
+
+def test_round_robin_skips_cooled_keys_and_keeps_other_keys_available():
+    module = _provider_module()
+    endpoints = [
+        module.Endpoint("groq", i, "https://groq.invalid/v1", "model", f"key-{i+1}", 0, {})
+        for i in range(3)
+    ]
+    pool = module.ProviderPool(endpoints, ["groq"], timeout=1)
+    endpoints[1].hard = True
+    try:
+        first_keys = [pool._candidates()[0].key for _ in range(4)]
+        assert first_keys == ["key-1", "key-3", "key-3", "key-1"]
+        endpoints[1].hard = False
+        assert len(pool._candidates()) == 3
+    finally:
+        asyncio.run(pool.client.aclose())
