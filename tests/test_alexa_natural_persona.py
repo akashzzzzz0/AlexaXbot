@@ -3,7 +3,7 @@ from pathlib import Path
 
 def test_alexa_persona_supports_light_flirting_with_clear_boundaries():
     source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
-    assert '"ROMANCE": "on"' in source
+    assert '"ROMANCE": "off"' in source
     assert "mildly romantic tone" in source
     assert "brief, playful, non-intimate banter" in source
     assert "never act as the user's romantic partner" in source
@@ -26,7 +26,7 @@ def test_alexa_gives_complete_but_concise_answers_for_all_fallback_providers():
     assert "one to three natural" in source
     assert "Never pad the answer into a long paragraph" in source
     assert '"MAX_TOKENS": "320"' in source
-    assert '"PROVIDER_ORDER": "gemini,groq,cloudflare,openai,ollama,zai,sambanova,huggingface,openrouter,together"' in source
+    assert '"PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,zai,sambanova,huggingface,openrouter,together"' in source
 
 
 def test_alexa_does_not_claim_to_drink_or_make_chai():
