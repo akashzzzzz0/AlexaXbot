@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import re
+import time
 from typing import Any
 
 _ROBOT_PATTERNS = (
@@ -38,6 +39,7 @@ class EmotionState:
     messages: int = 0
     summary: str = ""
     recent: list[str] = field(default_factory=list)
+    last_updated: float = field(default_factory=time.time)
 
 
 _STATES: dict[tuple[int, int], EmotionState] = {}
@@ -52,7 +54,9 @@ def update_emotion(chat_id: int, user_id: int, text: str) -> EmotionState:
     state = _STATES.setdefault((int(chat_id), int(user_id)), EmotionState())
     value = str(text or "")
     state.messages += 1
-    state.ghussa = _clamp(state.ghussa - 1)
+    elapsed_hours = max(0.0, time.time() - state.last_updated) / 3600.0
+    state.ghussa = _clamp(state.ghussa - int(elapsed_hours * 5))
+    state.last_updated = time.time()
     if _INSULT.search(value):
         state.ghussa = _clamp(state.ghussa + 12)
         state.bharosa = _clamp(state.bharosa - 3)
@@ -72,7 +76,7 @@ def update_emotion(chat_id: int, user_id: int, text: str) -> EmotionState:
     state.recent = state.recent[-30:]
     if state.messages % 15 == 0:
         # A compact rolling note; the actual transcript remains in the package memory.
-        state.summary = " | ".join(part.replace("\\n", " ") for part in state.recent[-3:])[:600]
+        state.summary = "\\n".join(part.replace("\\n", " ") for part in state.recent[-3:])[:600]
     return state
 
 
