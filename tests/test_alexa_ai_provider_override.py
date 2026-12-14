@@ -239,11 +239,11 @@ def test_retry_after_http_date_without_timezone_uses_utc_safely():
     pool = module.ProviderPool([endpoint], ["groq"], timeout=1)
     response = httpx.Response(
         429,
-        headers={"retry-after": "Tue, 15 Dec 2026 01:30:00 GMT"},
+        headers={"retry-after": "Tue, 15 Dec 2026 01:30:00"},
         request=httpx.Request("POST", "https://groq.invalid/v1/chat/completions"),
     )
     try:
-        assert pool._cooldown_seconds(response) >= 1
+        assert pool._cooldown_seconds(response) > 3600
     finally:
         asyncio.run(pool.client.aclose())
 
