@@ -228,7 +228,7 @@ class ProviderPool:
                 else:
                     cooldown = self._key_cooldown_seconds(endpoint)
                 endpoint.cooldown_until = time.time() + cooldown
-                endpoint.hard = status in (400, 401, 403, 404, 422)
+                endpoint.hard = endpoint.hard or status in (400, 401, 403, 404, 422)
                 log.warning(
                     "%s failed HTTP %s; key cooldown %.0fs: %s",
                     endpoint.label, status, cooldown,
