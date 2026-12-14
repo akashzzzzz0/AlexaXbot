@@ -199,10 +199,10 @@ def _chat_emoji_id_map() -> dict[str, list[str]]:
     return merged
 
 
-def _pack_emoji_for_context(text: str) -> str | None:
+def _pack_emoji_for_context(text: str, emoji_map=None) -> str | None:
     """Choose an animated custom emoji only from the exact configured Telegram pack."""
     value = (text or "").casefold()
-    available_ids = _chat_emoji_id_map()
+    available_ids = _chat_emoji_id_map() if emoji_map is None else emoji_map
     themes = (
         (("namaste", "salaam", "hello", "hi ", "hey", "good morning", "good night"), ("🙂", "🌸", "✨", "🌼", "🌟")),
         (("thank", "shukriya", "thanks", "appreciate"), ("🫶", "❤️", "🥹", "😘")),
@@ -220,9 +220,10 @@ def _pack_emoji_for_context(text: str) -> str | None:
     return None
 
 
-def _random_pack_emoji() -> str | None:
+def _random_pack_emoji(emoji_map=None) -> str | None:
     """Choose an emoji glyph only from the configured animated custom-emoji pack."""
-    available = [emoji for emoji, ids in _chat_emoji_id_map().items() if ids]
+    mapping = _chat_emoji_id_map() if emoji_map is None else emoji_map
+    available = [emoji for emoji, ids in mapping.items() if ids]
     return random.choice(available) if available else None
 
 
@@ -278,8 +279,8 @@ def _prepare_chat_text_emojis(text: str, user_text: str = "", emoji_map=None):
     if raw_text != cleaned and not entities:
         replacement = (
             _mood_custom_emoji(raw_text, user_text, emoji_map=mapping)
-            or _pack_emoji_for_context(raw_text + " " + user_text)
-            or _random_pack_emoji()
+            or _pack_emoji_for_context(raw_text + " " + user_text, emoji_map=mapping)
+            or _random_pack_emoji(emoji_map=mapping)
         )
         if replacement:
             cleaned = (cleaned.rstrip() + " " + replacement).strip() if cleaned.strip() else replacement
