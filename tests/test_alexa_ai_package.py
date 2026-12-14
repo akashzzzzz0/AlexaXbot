@@ -332,6 +332,7 @@ def test_chat_runtime_explicitly_checks_contextual_time_meaning_and_feminine_gra
 def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert "_EMOJI_PACK_CUSTOM_IDS" in source
+    assert 'getattr(sticker, "is_animated", False) or getattr(sticker, "is_video", False)' in source
     assert "def _random_pack_emoji()" in source
     assert "if not entities:" in source
     assert "text_value = (text_value[:4000 - len(suffix)].rstrip() + suffix)" in source
