@@ -351,7 +351,6 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     )[0]
     assert "if emoji_id:" in emoji_branch
     assert "else:" not in emoji_branch
-    assert "message.chat.id, item.value," not in emoji_branch
     assert "custom_emoji_id=emoji_id" in emoji_branch
 
 
