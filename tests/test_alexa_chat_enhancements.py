@@ -90,3 +90,27 @@ def test_robot_filter_does_not_override_serious_identity_answer():
     assert is_identity_question("Are you a bot?")
     assert not is_identity_question("Hello, how are you?")
     assert looks_robotic("As an AI, I can help with that")
+
+def test_emotion_meter_clamps_and_creates_compact_summary_every_15_messages():
+    from bot.services.alexa_chat_enhancements import update_emotion
+    state = None
+    for index in range(15):
+        state = update_emotion(9, 90, f"message-{index}")
+    assert state.messages == 15
+    assert state.summary
+    assert len(state.recent) <= 30
+    assert 0 <= state.pyaar <= 100
+    assert 0 <= state.ghussa <= 100
+    assert 0 <= state.bharosa <= 100
+
+
+def test_telegram_adapter_routes_model_output_through_split_and_style_layer():
+    from pathlib import Path
+    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    assert "build_context, is_identity_question, looks_robotic, split_message_items" in source
+    assert "async def _reply_with_enhancements(" in source
+    assert "return split_message_items(items or [])" in source
+    assert "await asyncio.sleep(min(3.0, max(1.0, len(text_value) / 120)))" in source
+    runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert '"HISTORY_LIMIT": "30"' in runtime
+    assert '"PROVIDER_ORDER": "groq,gemini,cloudflare,' in runtime
