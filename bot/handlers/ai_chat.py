@@ -93,10 +93,12 @@ def _pack_emoji_for_context(text: str) -> str | None:
 
 async def _maybe_send_pack_emoji(message: Message, items) -> bool:
     """Occasionally send a context-matched custom emoji from the loaded premium pack."""
-    if random.random() >= 0.18:
+    if random.random() >= 0.45:
         return False
-    combined = (message.text or message.caption or "") + " " + " ".join(
+    # Match the emoji to Alexa's own reply, not only the user's incoming text.
+    combined = " ".join(
         str(getattr(item, "value", "")) for item in items
+        if getattr(item, "kind", None) in {"text", "emoji"}
     )
     emoji = _pack_emoji_for_context(combined)
     emoji_id = _custom_emoji_id(emoji) if emoji else None
@@ -119,14 +121,14 @@ async def _maybe_send_pack_emoji(message: Message, items) -> bool:
         return False
 
 
-async def _maybe_send_pack_sticker(message: Message, items) -> None:
+async def _maybe_send_pack_sticker(message: Message, items) -> bool:
     """Occasionally add one context-matched pack sticker, never on every reply."""
     import random
 
     if not _PACK_STICKERS or not items:
-        return
+        return False
     if any(getattr(item, "kind", None) == "sticker" for item in items):
-        return
+        return False
     reply_text = " ".join(
         str(getattr(item, "value", "")) for item in items
         if getattr(item, "kind", None) == "text"
@@ -135,13 +137,13 @@ async def _maybe_send_pack_sticker(message: Message, items) -> None:
         (message.text or message.caption or "") + " " + reply_text
     )
     if not theme or random.random() >= 0.16:
-        return
+        return False
     candidates = [
         sticker for sticker in _PACK_STICKERS
         if getattr(sticker, "emoji", None) in theme
     ]
     if not candidates:
-        return
+        return False
     sticker = random.choice(candidates)
     try:
         await message.bot.send_sticker(
@@ -149,8 +151,10 @@ async def _maybe_send_pack_sticker(message: Message, items) -> None:
             sticker.file_id,
             reply_parameters=ReplyParameters(message_id=message.message_id),
         )
+        return True
     except Exception:
         logger.debug("Could not send Alexa pack sticker", exc_info=True)
+        return False
 
 
 
