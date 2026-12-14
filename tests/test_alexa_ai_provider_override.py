@@ -5,6 +5,12 @@ from pathlib import Path
 
 import httpx
 
+PACKAGE = Path("bot/services/alexa_ai_chat_package.zip")
+package_path = str(PACKAGE.resolve())
+if package_path not in sys.path:
+    sys.path.insert(0, package_path)
+import alexa_ai
+
 PROVIDER_PATH = Path("bot/services/alexa_ai_provider_override.py")
 
 
@@ -32,13 +38,13 @@ def test_cloudflare_native_response_is_extracted():
         async def post(self, *args, **kwargs):
             return FakeResponse()
 
+    original_client = pool.client
     pool.client = FakeClient()
     try:
         answer = asyncio.run(pool._call(endpoint, [{"role": "user", "content": "hello"}], 100, 0.2))
         assert answer == "Hello from Cloudflare"
     finally:
-        # FakeClient owns no network resources.
-        pass
+        asyncio.run(original_client.aclose())
 
 
 def test_openai_compatible_response_is_still_supported():
@@ -57,11 +63,12 @@ def test_openai_compatible_response_is_still_supported():
         async def post(self, *args, **kwargs):
             return FakeResponse()
 
+    original_client = pool.client
     pool.client = FakeClient()
     try:
         assert asyncio.run(pool._call(endpoint, [], 100, 0.2)) == "Hello from Groq"
     finally:
-        pass
+        asyncio.run(original_client.aclose())
 
 
 def test_daily_token_quota_uses_long_cooldown_not_short_stagger():
