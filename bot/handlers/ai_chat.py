@@ -67,7 +67,11 @@ async def _load_reaction_packs(bot) -> None:
             for sticker in emoji_set.stickers:
                 emoji = getattr(sticker, "emoji", None)
                 custom_id = getattr(sticker, "custom_emoji_id", None)
-                if emoji and custom_id:
+                if (
+                    emoji
+                    and custom_id
+                    and (getattr(sticker, "is_animated", False) or getattr(sticker, "is_video", False))
+                ):
                     custom_id = str(custom_id)
                     pack_ids = _EMOJI_PACK_CUSTOM_IDS.setdefault(emoji, [])
                     if custom_id not in pack_ids:
