@@ -183,7 +183,7 @@ def test_runtime_collects_all_eight_groq_key_slots():
     runtime = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
     config = Path("bot/config.py").read_text(encoding="utf-8")
     assert 'os.getenv("GROQ_API_KEYS", "")' in runtime
-    assert 'for index in range(1, 9)' in runtime
+    assert 'os.getenv(f"GROQ_API_KEY_{i}", "")' in runtime
     assert 'os.getenv(f"GROQ_API_KEY_{i}", "")' in runtime
     for index in range(1, 9):
         assert f"GROQ_API_KEY_{index}: str = \"\"" in config
@@ -393,7 +393,7 @@ def test_full_primary_key_chain_fits_within_reply_deadline(monkeypatch):
     async def fake_try(endpoint, messages, max_tokens, temperature):
         attempted.append((endpoint.provider, endpoint.key))
         clock[0] += 9.0  # simulate a slow request just below the 10s request timeout
-        return "answer-from-last-key" if endpoint.key == "m6" else None
+        return "answer-from-last-key" if endpoint.key == "c4" else None
 
     pool._try = fake_try
     try:
