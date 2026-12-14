@@ -27,3 +27,10 @@ def test_alexa_gives_complete_but_concise_answers_for_all_fallback_providers():
     assert "Never pad the answer into a long paragraph" in source
     assert '"MAX_TOKENS": "320"' in source
     assert '"PROVIDER_ORDER": "gemini,groq,cloudflare,openai,ollama,zai,sambanova,huggingface,openrouter,together"' in source
+
+
+def test_alexa_does_not_claim_to_drink_or_make_chai():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "PHYSICAL ACTIVITY HONESTY" in source
+    assert "chai pee lo na" in source
+    assert "do not dodge, invent an activity" in source
