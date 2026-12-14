@@ -582,7 +582,7 @@ def test_normal_chat_text_gets_animated_custom_emoji_entity_not_unicode_emoji(mo
         reply=reply,
     )
     monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", True)
-    monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {"✨": ["animated-id-1"]})
+    monkeypatch.setattr(chat, "_CUSTOM_EMOJI_IDS", {"✨": ["animated-id-1"]})
     monkeypatch.setattr(chat, "_STICKER_PACK_LOADED", True)
 
     item = SimpleNamespace(kind="text", value="Hello there 😊")
@@ -593,3 +593,16 @@ def test_normal_chat_text_gets_animated_custom_emoji_entity_not_unicode_emoji(mo
     assert len(sent["entities"]) == 1
     assert sent["entities"][0].type == "custom_emoji"
     assert sent["entities"][0].custom_emoji_id == "animated-id-1"
+
+
+def test_chat_emoji_ids_are_available_without_pack_lookup():
+    import bot.handlers.ai_chat as chat
+
+    # The owner supplied these Telegram IDs directly; chat must not depend on
+    # get_sticker_set succeeding before it can create custom_emoji entities.
+    assert chat._chat_emoji_id_map() is chat._CUSTOM_EMOJI_IDS
+    assert "6334598469746952256" in chat._chat_emoji_id_map()["🌸"]
+    assert "5433660888215221686" in chat._chat_emoji_id_map()["😛"]
+    entities = chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._chat_emoji_id_map())
+    assert len(entities) == 1
+    assert entities[0].custom_emoji_id == "6334598469746952256"
