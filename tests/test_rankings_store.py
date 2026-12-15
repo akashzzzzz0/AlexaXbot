@@ -62,6 +62,21 @@ class RankingsStoreTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_tenth_message_triggers_one_time_welcome_and_counts_continue(self):
+        async def scenario():
+            notices = []
+            for number in range(1, 12):
+                notices.append(await rankings_store.record_group_message(
+                    _message(-1001, 42, "New Member", f"message {number}")
+                ))
+
+            self.assertEqual(notices, [False] * 9 + [True, False])
+            rows, total = await rankings_store.get_rankings(-1001, "overall")
+            self.assertEqual(total, 11)
+            self.assertEqual(rows[0]["message_count"], 11)
+
+        asyncio.run(scenario())
+
     def test_rankings_ignore_bot_and_slash_command_messages(self):
         async def scenario():
             bot_message = _message(-1001, 99, "Bot", "hello")

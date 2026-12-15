@@ -35,6 +35,7 @@ async def init_rankings_db() -> None:
                     username TEXT,
                     first_name TEXT NOT NULL,
                     message_count INTEGER NOT NULL DEFAULT 0,
+                    welcome_sent INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (group_id, user_id)
                 );
                 CREATE TABLE IF NOT EXISTS ranking_daily (
@@ -48,6 +49,8 @@ async def init_rankings_db() -> None:
                 );
                 CREATE INDEX IF NOT EXISTS ix_ranking_daily_group_day
                     ON ranking_daily(group_id, day_key);
+                CREATE INDEX IF NOT EXISTS ix_ranking_totals_group_count
+                    ON ranking_totals(group_id, message_count DESC);
                 CREATE TABLE IF NOT EXISTS ranking_messages (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     group_id INTEGER NOT NULL,
@@ -59,24 +62,27 @@ async def init_rankings_db() -> None:
                 CREATE INDEX IF NOT EXISTS ix_ranking_messages_group_date
                     ON ranking_messages(group_id, created_at);
             """)
+            columns = await db.execute_fetchall("PRAGMA table_info(ranking_totals)")
+            if not any(column[1] == "welcome_sent" for column in columns):
+                await db.execute("ALTER TABLE ranking_totals ADD COLUMN welcome_sent INTEGER NOT NULL DEFAULT 0")
             await db.commit()
         _READY = True
 
 
-async def record_group_message(message) -> None:
+async def record_group_message(message) -> bool:
     """Count human group messages; retain text/captions for AI recap for 7 days only."""
     user = getattr(message, "from_user", None)
     chat = getattr(message, "chat", None)
     if not user or user.is_bot or not chat or chat.type not in {"group", "supergroup"}:
-        return
+        return False
     if (message.text or "").lstrip().startswith("/"):
-        return
+        return False
     has_content = any(getattr(message, field, None) for field in (
         "text", "caption", "photo", "document", "sticker", "video",
         "audio", "voice", "animation", "video_note", "contact", "location",
     ))
     if not has_content:
-        return
+        return False
 
     now = local_now()
     day_key = now.date().isoformat()
@@ -106,10 +112,22 @@ async def record_group_message(message) -> None:
                     INSERT INTO ranking_messages(group_id,user_id,first_name,body,created_at)
                     VALUES(?,?,?,?,?)
                 """, (chat.id, user.id, user.first_name or "Member", body[:1200], now.isoformat()))
+            cursor = await db.execute(
+                "SELECT message_count, welcome_sent FROM ranking_totals WHERE group_id=? AND user_id=?",
+                (chat.id, user.id),
+            )
+            totals = await cursor.fetchone()
+            should_announce = bool(totals and totals[0] >= 10 and not totals[1])
+            if should_announce:
+                await db.execute(
+                    "UPDATE ranking_totals SET welcome_sent=1 WHERE group_id=? AND user_id=? AND welcome_sent=0",
+                    (chat.id, user.id),
+                )
             # Keep message text only for the rolling weekly recap; all-time counts remain.
             cutoff = (now - timedelta(days=7)).isoformat()
             await db.execute("DELETE FROM ranking_messages WHERE created_at < ?", (cutoff,))
             await db.commit()
+            return should_announce
 
 
 async def get_rankings(group_id: int, period: str):

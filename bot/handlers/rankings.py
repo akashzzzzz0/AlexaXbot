@@ -2,13 +2,14 @@
 import asyncio
 import html
 import os
+from functools import lru_cache
 from io import BytesIO
 
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import (
     BufferedInputFile, CallbackQuery, InlineKeyboardButton,
-    InlineKeyboardMarkup, InputMediaPhoto, Message,
+    InlineKeyboardMarkup, Message,
 )
 from PIL import Image, ImageDraw, ImageFont
 import structlog
@@ -17,6 +18,7 @@ from bot.services.rankings_store import get_rankings, get_recap_messages
 
 router = Router(name="group_rankings")
 logger = structlog.get_logger()
+_LEADERBOARD_FILE_ID = None
 _PERIODS = {
     "overall": ("👑 Overall", "Overall"),
     "today": ("📅 Today", "Today"),
@@ -44,16 +46,13 @@ def _keyboard(selected: str) -> InlineKeyboardMarkup:
     ])
 
 
-def _leaderboard_image(period: str) -> BufferedInputFile:
+@lru_cache(maxsize=1)
+def _leaderboard_image_bytes() -> bytes:
     """Create a compact neon banner locally so /rankings always has an attached image."""
     width, height = 1200, 720
-    image = Image.new("RGB", (width, height), (9, 5, 25))
-    pixels = image.load()
-    for y in range(height):
-        for x in range(width):
-            glow = max(0.0, 1.0 - abs(x - 620) / 850) * max(0.0, 1.0 - y / 900)
-            pixels[x, y] = (int(9 + 25 * glow), int(5 + 4 * glow), int(25 + 58 * glow))
+    image = Image.new("RGB", (width, height), (12, 6, 32))
     draw = ImageDraw.Draw(image)
+    draw.ellipse((-160, -260, 1320, 850), fill=(25, 9, 58))
     paths = (
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
@@ -77,10 +76,8 @@ def _leaderboard_image(period: str) -> BufferedInputFile:
 
     def draw_tab(label: str, key: str, bounds):
         left, top, right, bottom = bounds
-        active = key == period
         draw.rounded_rectangle(bounds, radius=23,
-                               fill=(91, 25, 168) if active else (24, 13, 49),
-                               outline=(226, 158, 255) if active else (112, 58, 170), width=4)
+                               fill=(24, 13, 49), outline=(112, 58, 170), width=4)
         box = draw.textbbox((0, 0), label, font=tab_font)
         draw.text((left + (right - left - box[2] + box[0]) / 2, top + 20), label,
                   font=tab_font, fill=(255, 245, 255))
@@ -102,7 +99,12 @@ def _leaderboard_image(period: str) -> BufferedInputFile:
                   font=row_font, fill=(221, 205, 255))
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
-    return BufferedInputFile(output.getvalue(), filename="alexa-leaderboard.png")
+    return output.getvalue()
+
+
+def _leaderboard_image(period: str = "today") -> BufferedInputFile:
+    # Reuse the same static banner; the selected period is indicated by buttons.
+    return BufferedInputFile(_leaderboard_image_bytes(), filename="alexa-leaderboard.png")
 
 
 def _render(rows, total: int, period: str, recap: str) -> str:
@@ -187,11 +189,14 @@ async def rankings_command(message: Message):
         return
     try:
         caption = await _build_view(message.chat.id, "today")
+        global _LEADERBOARD_FILE_ID
         sent = await message.answer_photo(
-            photo=_leaderboard_image("today"),
+            photo=_LEADERBOARD_FILE_ID or _leaderboard_image("today"),
             caption=caption,
             reply_markup=_keyboard("today"),
         )
+        if sent.photo:
+            _LEADERBOARD_FILE_ID = sent.photo[-1].file_id
         asyncio.create_task(_refresh_recap(sent, message.chat.id, "today", caption))
     except Exception:
         logger.exception("Could not load group leaderboard", group_id=message.chat.id)
@@ -210,8 +215,9 @@ async def rankings_period_callback(callback: CallbackQuery):
     await callback.answer()
     try:
         caption = await _build_view(callback.message.chat.id, period)
-        updated = await callback.message.edit_media(
-            media=InputMediaPhoto(media=_leaderboard_image(period), caption=caption),
+        # A tab tap only changes text and buttons; never re-upload the banner.
+        updated = await callback.message.edit_caption(
+            caption=caption,
             reply_markup=_keyboard(period),
         )
         asyncio.create_task(_refresh_recap(updated, callback.message.chat.id, period, caption))
