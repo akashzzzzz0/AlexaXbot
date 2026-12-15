@@ -79,7 +79,7 @@ def _message_is_addressed_to_another_member(message: Message, text: str) -> bool
 
 
 def _local_greeting_reply(text: str, now=None) -> str | None:
-    """Answer greetings according to actual Mumbai-local time, not by echoing blindly."""
+    """Choose a varied, natural greeting using Mumbai-local time."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
@@ -88,36 +88,92 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
         return None
     current = now or datetime.now(ZoneInfo("Asia/Kolkata"))
     hour = current.hour
+
+    # Five distinct greeting replies per time window (20 total). Random selection
+    # avoids Alexa sounding like a fixed auto-responder in repeated conversations.
+    if 5 <= hour < 12:
+        greeting_replies = (
+            "Hey! Subah kaisi ja rahi hai?",
+            "Hi! Aaj ka din kaisa shuru hua?",
+            "Hello! Aaj kya plan hai?",
+            "Arey hey, nashta ho gaya ya abhi baaki hai?",
+            "Hii! Aaj ka mood kaisa hai?",
+        )
+        checkin_replies = (
+            "Main theek hoon, tum batao subah kaisi ja rahi hai?",
+            "Sab badhiya! Tumhara din kaisa start hua?",
+            "Main mast, tum sunao aaj kya scene hai?",
+        )
+    elif 12 <= hour < 17:
+        greeting_replies = (
+            "Hey! Din kaisa ja raha hai?",
+            "Hi! Abhi kya chal raha hai?",
+            "Hello! Aaj ka din kaisa guzar raha?",
+            "Arey hey, lunch ho gaya?",
+            "Hii! Aaj kuch interesting hua?",
+        )
+        checkin_replies = (
+            "Main badhiya hoon, tumhara din kaisa ja raha hai?",
+            "Sab theek! Tum sunao, kya chal raha hai?",
+            "Main mast, tumhara afternoon kaisa ja raha?",
+        )
+    elif 17 <= hour < 21:
+        greeting_replies = (
+            "Hey! Kaisa tha aaj ka din?",
+            "Hi! Shaam kaisi guzar rahi hai?",
+            "Hello! Aaj kya kya hua?",
+            "Arey hey, din bhar kya busy rahe?",
+            "Hii! Ab tak ka din kaisa raha?",
+        )
+        checkin_replies = (
+            "Main theek hoon, tum batao aaj ka din kaisa raha?",
+            "Sab badhiya! Tumhari shaam kaisi ja rahi hai?",
+            "Main mast, aaj kya interesting hua tumhare saath?",
+        )
+    else:
+        greeting_replies = (
+            "Hey! Abhi tak jaag rahe ho, sab khairiyat?",
+            "Hi! Raat kaisi guzar rahi hai?",
+            "Hello! Aaj ka din kaisa raha?",
+            "Arey hey, sone se pehle kya haal chaal?",
+            "Hii! Aaj ka din theek guzra?",
+        )
+        checkin_replies = (
+            "Main theek hoon, tum batao raat kaisi ja rahi hai?",
+            "Sab badhiya! Tumhara din kaisa guzra?",
+            "Main mast, ab tum sunao sab kaisa hai?",
+        )
+
     if any(phrase in normalized for phrase in (
         "how are you", "how r u", "how are u", "hru", "how you doing",
         "what s up", "wassup", "sup", "kya haal", "kaise ho", "kaisi ho", "kese ho",
     )):
-        return "Main mast hoon 😄 Tum sunao, kaise ho?"
+        return random.choice(checkin_replies)
     if normalized in {"good morning", "gm"}:
         if 5 <= hour < 12:
-            return "Good morning! Aaj ka din acha guzre 🌸"
+            return "Good morning! Aaj ka din acha guzre."
         if hour < 12:
-            return "Abhi to subah hai 😄"
-        return "Abhi " + ("raat" if hour >= 21 or hour < 5 else "din ka doosra hissa") + " hai 😄"
+            return "Abhi to subah hai."
+        return "Abhi " + ("raat" if hour >= 21 or hour < 5 else "din ka doosra hissa") + " hai."
     if normalized == "good afternoon":
         if 12 <= hour < 17:
             return "Good afternoon! Din kaisa ja raha hai?"
         if hour < 12:
-            return "Abhi to subah hai 😄 Afternoon thodi der mein hoga."
-        return "Abhi afternoon guzar chuki hai 😄"
+            return "Abhi subah hai, afternoon thodi der mein hoga."
+        return "Abhi afternoon guzar chuki hai."
     if normalized == "good evening":
         if 17 <= hour < 21:
             return "Good evening! Sab theek chal raha?"
-        return "Abhi evening nahi hui 😄"
+        return "Abhi evening nahi hui."
     if normalized in {"good night", "gn"}:
         if hour >= 21 or hour < 5:
-            return "Good night! Aaram se sona ✨"
+            return "Good night! Aaram se sona."
         if hour < 12:
-            return "Abhi to subah hai 😄 Itni jaldi good night?"
-        return "Abhi to din hai 😄 Itni jaldi good night?"
+            return "Abhi to subah hai, itni jaldi good night?"
+        return "Abhi to din hai, itni jaldi good night?"
     if normalized == "alexa":
-        return "Haan, bolo? 😊"
-    return "Hey! Kya haal hai? 😊"
+        return "Haan, bolo?"
+    return random.choice(greeting_replies)
 
 def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
     """Always answer greetings and social check-ins; answer 70% of other group messages."""
