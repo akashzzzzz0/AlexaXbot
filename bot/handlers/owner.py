@@ -17,7 +17,7 @@ from bot.keyboards.main_menu import back_button_kb
 from bot.config import settings
 from bot.services.alexa_chat_switch import set_chat_enabled
 from bot.services.economy_service import add_coins
-from bot.services.group_registry import get_live_groups, paginate_groups
+from bot.services.group_registry import get_live_groups, paginate_groups, refresh_group_metadata
 from bot.utils.helpers import format_number, format_money, parse_money
 import structlog
 from html import escape
@@ -2145,6 +2145,9 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
         await state.clear()
         await message.answer("Alexa is not currently recorded in any active groups.")
         return
+
+    # Refresh current Telegram names/usernames before building the delivery report.
+    await refresh_group_metadata(bot, groups)
 
     # Old and newly-created registry rows can refer to the same migrated chat.
     # Deliver once per current Telegram ID, preferring the row that carries the
