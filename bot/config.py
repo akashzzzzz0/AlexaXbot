@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     CLOUDFLARE_ACCOUNT_ID_5: str = ""
     CLOUDFLARE_API_TOKEN_5: str = ""
     # Lightweight Workers AI model to reduce neuron consumption.
-    CLOUDFLARE_AI_MODEL: str = "@cf/meta/llama-3.2-1b-instruct"
+    CLOUDFLARE_AI_MODEL: str = "@cf/google/gemma-4-26b-a4b-it"
 
     # Groq is the primary chat provider; configure up to eight keys in host settings.
     GROQ_API_KEY: str = ""
@@ -65,7 +65,7 @@ class Settings(BaseSettings):
     GEMINI_API_KEYS: str = ""
     API_KEY: str = ""
     # Gemini 2.5 Flash has passed its retirement date; keep the supported 3.8 Flash.
-    GEMINI_MODEL: str = "gemini-3.8-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     # Ollama-compatible AI provider settings; keys remain runtime-only.
     OLLAMA_API_KEY: str = ""
