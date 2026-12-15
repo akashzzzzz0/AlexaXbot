@@ -97,7 +97,7 @@ def _migrated_supergroup_id(error: Exception) -> int | None:
     import re
 
     match = re.search(
-        r"(?:migrated to a supergroup with id|upgraded to a supergroup with id)\s+(-?\\d+)",
+        r"(?:migrated to a supergroup with id|upgraded to a supergroup with id)\s+(-?\d+)",
         str(error),
         flags=re.IGNORECASE,
     )
