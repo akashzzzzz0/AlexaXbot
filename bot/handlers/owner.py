@@ -97,7 +97,7 @@ def _migrated_supergroup_id(error: Exception) -> int | None:
     import re
 
     match = re.search(
-        r"(?:migrated to a supergroup with id|upgraded to a supergroup with id)\\s+(-?\\d+)",
+        r"(?:migrated to a supergroup with id|upgraded to a supergroup with id)\s+(-?\\d+)",
         str(error),
         flags=re.IGNORECASE,
     )
@@ -165,7 +165,7 @@ _GROUP_REGISTRY_PAGE_SIZE = 8
 def _owner_group_page_kb(groups, action: str, page: int, page_count: int):
     builder = InlineKeyboardBuilder()
     for group in groups:
-        title = (group.title or str(group.id)).replace("\\n", " ")[:42]
+        title = (group.title or str(group.id)).replace("\n", " ")[:42]
         builder.button(text=f"👥 {title}", callback_data=f"owner:{action}:{group.id}")
     if page > 0:
         if action == "activity":
@@ -2220,23 +2220,23 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
 
     await state.clear()
 
-    details = "\\n".join(
+    details = "\n".join(
         f"• {escape(name)} — <code>{escape(reason)}</code>"
         for name, reason in failed[:15]
     )
     summary = (
-        "📣 <b>GLOBAL GROUP MESSAGE REPORT</b>\\n\\n"
-        f"👥 Active Alexa groups: <b>{total}</b>\\n"
-        f"🟢 Delivered: <b>{sent}</b>\\n"
+        "📣 <b>GLOBAL GROUP MESSAGE REPORT</b>\n\n"
+        f"👥 Active Alexa groups: <b>{total}</b>\n"
+        f"🟢 Delivered: <b>{sent}</b>\n"
         f"🔴 Failed: <b>{len(failed)}</b>"
     )
     if details:
-        summary += "\\n\\n<b>Failed groups (first 15):</b>\\n" + details
+        summary += "\n\n<b>Failed groups (first 15):</b>\n" + details
     if len(failed) > 15:
-        summary += f"\\n…and {len(failed) - 15} more."
+        summary += f"\n…and {len(failed) - 15} more."
 
     summary += (
-        f"\\n\\nCompleted: "
+        f"\n\nCompleted: "
         f"<code>{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%Y-%m-%d %H:%M')}</code> IST"
     )
     await message.answer(summary, parse_mode="HTML")
