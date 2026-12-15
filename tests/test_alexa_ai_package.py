@@ -433,7 +433,7 @@ def test_runtime_gives_full_primary_chain_a_bounded_reply_budget():
 
 
 
-def test_provider_key_has_independent_30_second_cooldown_and_retries_after_expiry(monkeypatch):
+def test_provider_key_is_retried_on_next_message_without_cooldown(monkeypatch):
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
@@ -446,32 +446,23 @@ def test_provider_key_has_independent_30_second_cooldown_and_retries_after_expir
     first = module.Endpoint("groq", 0, "https://groq.invalid/v1", "model", "key-1", 0, {})
     second = module.Endpoint("groq", 1, "https://groq.invalid/v1", "model", "key-2", 0, {})
     pool = module.ProviderPool([first, second], ["groq"], timeout=1)
-    clock = [1000.0]
-    monkeypatch.setattr(module.time, "time", lambda: clock[0])
-    pool.deadline = 240
     attempted = []
 
     async def fake_call(endpoint, messages, max_tokens, temperature):
         attempted.append(endpoint.key)
-        if endpoint is first and clock[0] < 1030:
-            return ""
-        return "answer"
+        return "" if endpoint is first and attempted.count("key-1") == 1 else "answer"
 
     pool._call = fake_call
     try:
         assert asyncio.run(pool.chat([{"role": "user", "content": "hello"}])) == "answer"
         assert attempted == ["key-1", "key-2"]
-        assert first.cooldown_until == 1030.0
+        assert first.cooldown_until == 0.0
         attempted.clear()
 
+        pool._next_key_index["groq"] = 0
         assert asyncio.run(pool.chat([{"role": "user", "content": "again"}])) == "answer"
-        assert attempted == ["key-2"]
-
-        clock[0] = 1030.1
-        pool._next_key_index["groq"] = 0  # isolate expiry recovery from round-robin position
-        attempted.clear()
-        assert asyncio.run(pool.chat([{"role": "user", "content": "retry"}])) == "answer"
         assert attempted == ["key-1"]
+        assert first.cooldown_until == 0.0
     finally:
         asyncio.run(pool.client.aclose())
 
@@ -489,7 +480,7 @@ def test_local_greetings_use_actual_mumbai_time_without_blind_echo():
 
 
 
-def test_provider_key_cooldowns_are_staggered_and_do_not_block_other_keys(monkeypatch):
+def test_failed_provider_keys_remain_in_round_robin_rotation(monkeypatch):
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
@@ -504,9 +495,6 @@ def test_provider_key_cooldowns_are_staggered_and_do_not_block_other_keys(monkey
         for index in range(3)
     ]
     pool = module.ProviderPool(keys, ["groq"], timeout=1)
-    clock = [2000.0]
-    monkeypatch.setattr(module.time, "time", lambda: clock[0])
-    pool.deadline = 240
     attempted = []
 
     async def first_call(endpoint, messages, max_tokens, temperature):
@@ -515,21 +503,16 @@ def test_provider_key_cooldowns_are_staggered_and_do_not_block_other_keys(monkey
 
     pool._call = first_call
     try:
-        assert [pool._key_cooldown_seconds(ep) for ep in keys] == [30, 40, 50]
         assert asyncio.run(pool.chat([{"role": "user", "content": "first"}])) == "recovered"
         assert attempted == ["key-1", "key-2"]
-        assert keys[0].cooldown_until == 2030.0
-        assert keys[1].cooldown_until == 0.0
-        assert keys[2].cooldown_until == 0.0
+        assert all(key.cooldown_until == 0.0 and key.hard is False for key in keys)
 
-        # While key #1 is cooling down, key #2 is still used immediately.
         attempted.clear()
         assert asyncio.run(pool.chat([{"role": "user", "content": "second"}])) == "recovered"
         assert attempted == ["key-2"]
+        assert all(key.cooldown_until == 0.0 and key.hard is False for key in keys)
 
-        # Key #1 becomes eligible again after its own 30-second cooldown.
-        clock[0] = 2030.0
-        pool._next_key_index["groq"] = 0  # isolate expiry recovery from round-robin position
+        pool._next_key_index["groq"] = 0
         attempted.clear()
         async def recovered_first(endpoint, messages, max_tokens, temperature):
             attempted.append(endpoint.key)
