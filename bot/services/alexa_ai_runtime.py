@@ -59,11 +59,19 @@ def _configure_environment() -> None:
             paired.append(pair)
     os.environ["CLOUDFLARE_ACCOUNT_IDS"] = ",".join(account for account, _ in paired)
     os.environ["CLOUDFLARE_API_TOKENS"] = ",".join(token for _, token in paired)
-    os.environ["CLOUDFLARE_MODEL"] = str(
+    cloudflare_model = str(
         os.getenv("CLOUDFLARE_MODEL")
+        or os.getenv("CLOUDFLARE_AI_MODEL")
         or getattr(settings, "CLOUDFLARE_AI_MODEL", "")
-        or "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
-    )
+        or "@cf/google/gemma-4-26b-a4b-it"
+    ).strip()
+    # Llama 3.2 1B/3B were retired by Workers AI; normalize stale host values.
+    if cloudflare_model in {
+        "@cf/meta/llama-3.2-1b-instruct",
+        "@cf/meta/llama-3.2-3b-instruct",
+    }:
+        cloudflare_model = "@cf/google/gemma-4-26b-a4b-it"
+    os.environ["CLOUDFLARE_MODEL"] = cloudflare_model
 
     gemini = _unique(
         os.getenv("GEMINI_API_KEYS", ""),
@@ -76,9 +84,13 @@ def _configure_environment() -> None:
     )
     if gemini:
         os.environ["GEMINI_API_KEYS"] = ",".join(gemini)
-    os.environ["GEMINI_MODEL"] = _configured_model(
-        "GEMINI_MODEL", getattr(settings, "GEMINI_MODEL", ""), "gemini-3.8-flash"
+    gemini_model = _configured_model(
+        "GEMINI_MODEL", getattr(settings, "GEMINI_MODEL", ""), "gemini-3.5-flash-lite"
     )
+    # Gemini 2.5 Flash now routes to Flash-Lite; use its supported ID directly.
+    if gemini_model == "gemini-2.5-flash":
+        gemini_model = "gemini-3.5-flash-lite"
+    os.environ["GEMINI_MODEL"] = gemini_model
 
     groq_list_env = _parts(os.getenv("GROQ_API_KEYS", ""))
     groq_base_env = str(os.getenv("GROQ_API_KEY", "") or "").strip()
@@ -118,7 +130,7 @@ def _configure_environment() -> None:
             "GROQ_API_KEY and GROQ_API_KEY_1..8 environment/settings slots"
         )
     os.environ["GROQ_MODEL"] = _configured_model(
-        "GROQ_MODEL", getattr(settings, "GROQ_MODEL", ""), "llama-3.3-70b-versatile"
+        "GROQ_MODEL", getattr(settings, "GROQ_MODEL", ""), "openai/gpt-oss-20b"
     )
 
     mappings = {

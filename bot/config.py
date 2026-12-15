@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     # Optional fifth independent Cloudflare account.
     CLOUDFLARE_ACCOUNT_ID_5: str = ""
     CLOUDFLARE_API_TOKEN_5: str = ""
+    # Lightweight Workers AI model to reduce neuron consumption.
     CLOUDFLARE_AI_MODEL: str = "@cf/google/gemma-4-26b-a4b-it"
 
     # Groq is the primary chat provider; configure up to eight keys in host settings.
@@ -63,7 +64,8 @@ class Settings(BaseSettings):
     # Optional comma-separated Gemini API keys; each key is tried on quota/errors.
     GEMINI_API_KEYS: str = ""
     API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-3.8-flash"
+    # Use the low-cost Gemini 3.5 Flash-Lite model; Gemini 2.5 Flash is retired.
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     # Ollama-compatible AI provider settings; keys remain runtime-only.
     OLLAMA_API_KEY: str = ""
