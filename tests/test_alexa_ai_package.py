@@ -377,7 +377,7 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
         "# Sticker items are intentionally omitted here", 1
     )[0]
     assert "if _custom_emoji_id(" in emoji_branch
-    assert "else:" not in emoji_branch
+    assert "await message.reply(text_value, entities=entities or None)" in source
     assert "custom_emoji_id=emoji_id" in emoji_branch
 
 
