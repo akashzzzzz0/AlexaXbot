@@ -10,7 +10,7 @@ from html import escape
 
 from bot.config import settings
 from bot.database.models import Group
-from bot.services.group_registry import get_live_groups
+from bot.services.group_registry import get_live_groups, refresh_group_metadata
 
 router = Router()
 
@@ -197,11 +197,13 @@ async def selected_group_message_send(callback: CallbackQuery, db_session: Async
         return
     live_groups = await get_live_groups(db_session, callback.bot)
     groups = [group for group in live_groups if group.id in selected_ids]
+    await refresh_group_metadata(callback.bot, groups)
     await callback.answer("Sending message…")
     sent, failed = [], []
     for group in groups:
         try:
-            await callback.bot.send_message(chat_id=group.id, text=content, parse_mode=None, disable_web_page_preview=False)
+            target_chat_id = int(group.telegram_chat_id or group.id)
+            await callback.bot.send_message(chat_id=target_chat_id, text=content, parse_mode=None, disable_web_page_preview=False)
             sent.append(group)
         except Exception:
             failed.append(group)
@@ -213,7 +215,12 @@ async def selected_group_message_send(callback: CallbackQuery, db_session: Async
     details.append(f"❌ Failed: <b>{len(failed)}</b>")
     if failed:
         details.append("\n<b>Failed groups</b>")
-        details.extend(f"• {escape((group.title or str(group.id))[:60])} (<code>{group.id}</code>)" for group in failed[:20])
+        details.extend(
+            f"• {escape((group.title or str(group.id))[:60])}"
+            f"{f' (@{escape(group.username)})' if getattr(group, 'username', None) else ''} "
+            f"(<code>{group.id}</code>)"
+            for group in failed[:20]
+        )
     if len(failed) > 20:
         details.append(f"…and {len(failed) - 20} more.")
     builder = InlineKeyboardBuilder()
