@@ -374,7 +374,7 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     assert "return merged" in source
     assert "Unmapped emoji-only items are intentionally dropped" in source
     emoji_branch = source.split('elif item.kind == "emoji" and item.value:', 1)[1].split(
-        'elif item.kind == "sticker"', 1
+        "# Sticker items are intentionally omitted here", 1
     )[0]
     assert "if _custom_emoji_id(" in emoji_branch
     assert "else:" not in emoji_branch
