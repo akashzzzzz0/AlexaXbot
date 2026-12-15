@@ -176,11 +176,7 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
     return random.choice(greeting_replies)
 
 def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
-    """Always answer greetings and social check-ins; answer 70% of other group messages."""
-    if _is_group_greeting(text):
-        # Greetings and short social check-ins are always answered. The 70/30
-        # silence policy applies only to ordinary, non-greeting group messages.
-        return True
+    """Apply the same 70/30 speak/silence chance to every non-directed group message."""
     return random.random() < _GROUP_CHAT_REPLY_CHANCE
 
 
@@ -255,23 +251,12 @@ def _sticker_reaction_emoji(text: str) -> set[str]:
 
 def _emoji_id_map() -> dict[str, list[str]]:
     """Legacy owner-provided mappings retained for non-chat features such as welcome messages."""
-    return _EMOJI_PACK_CUSTOM_IDS if _EMOJI_PACK_LOADED else _CUSTOM_EMOJI_IDS
+    return _EMOJI_PACK_CUSTOM_IDS if _EMOJI_PACK_LOADED else _LEGACY_CUSTOM_EMOJI_IDS
 
 
 def _chat_emoji_id_map() -> dict[str, list[str]]:
-    """Combine owner-supplied IDs with IDs verified from the live animated pack.
-
-    Explicit IDs remain available if Telegram pack lookup is unavailable. When
-    lookup succeeds, pack IDs are added instead of replacing the owner's mapping.
-    """
+    """Return only the two owner-authorized custom-emoji packs for chat output."""
     merged = {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}
-    if _EMOJI_PACK_LOADED:
-        for emoji, ids in _EMOJI_PACK_CUSTOM_IDS.items():
-            target = merged.setdefault(emoji, [])
-            for custom_id in ids:
-                custom_id = str(custom_id)
-                if custom_id not in target:
-                    target.append(custom_id)
     return merged
 
 
@@ -314,13 +299,14 @@ _MOOD_EMOJI_CANDIDATES = {
     "surprise": ("😳", "🤩", "😨", "😰"),
     "greeting": ("☺️", "🌼", "😁", "🌸", "🙂"),
     "attitude": ("😎", "😏", "🦕", "🦦", "🥱"),
+    "boundary": ("🙅‍♀",),
 }
 
 
 def _emotion_category(text: str) -> str | None:
     value = (text or "").casefold()
     rules = (
-        ("funny", r"haha|hehe|lol|lmao|rofl|mazak|mazaak|funny|😂|🤣|😹|😆|😜"),
+        ("funny", r"haha|hehe|lol|lmao|rofl|mazak|mazaak|funny|hilarious|😂|🤣|😹|😆|😜"),
         ("sad", r"sad|cry|dukhi|udaas|udas|mood off|miss you|bura lag|😢|😭|🥺|💔|😔|😞"),
         ("angry", r"angry|gussa|ghussa|naraz|irritated|🙄|😡|🤬|😠|😤"),
         ("love", r"thanks|thank you|shukriya|pyaar|pyar|cute|beautiful|love|😍|🥰|😘|💕|💜|🖤"),
@@ -328,6 +314,7 @@ def _emotion_category(text: str) -> str | None:
         ("happy", r"congrats|congratulations|mubarak|well done|shabash|zabardast|amazing|awesome|great|maza|mazza|khushi|khush|enjoy|fun|🎉|🥳|🏆|💯|😊|😄|😁"),
         ("greeting", r"^\s*(?:hi+|hello+|helo+|hey+|salam|assalamualaikum|aoa|bye+|good\s+(?:morning|afternoon|evening|night)|good day|gm|gn|morning|afternoon|evening)\b"),
         ("attitude", r"attitude|boss|savage|swag|😎|😏|🗿"),
+        ("boundary", r"boundary|not comfortable|can't do|cannot do|can't help with that|not allowed|nahi kar sakti|nahi kar skti|nahi karungi|mana kar|ye nahi kar sakti|ye nahi kar skti|yeh nahi kar sakti|yeh nahi kar skti"),
     )
     for category, pattern in rules:
         if re.search(pattern, value, re.IGNORECASE):
@@ -345,22 +332,30 @@ def _mood_custom_emoji(reply_text: str, user_text: str = "", emoji_map=None) -> 
 
 
 def _prepare_chat_text_emojis(text: str, user_text: str = "", emoji_map=None):
-    """Replace model-emitted ordinary emoji with one mapped animated pack emoji."""
+    """Ensure every visible text reply carries one relevant owner-mapped premium emoji inline."""
     mapping = _chat_emoji_id_map() if emoji_map is None else emoji_map
     raw_text = str(text or "")
     cleaned = _strip_unmapped_emoji(raw_text, emoji_map=mapping)
     entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
-    # Preserve the model's reaction as a Telegram custom-emoji entity instead
-    # of silently dropping an ordinary Unicode emoji from the generated reply.
-    if raw_text != cleaned and not entities:
+
+    # If the model supplied a mapped emoji, keep it. Otherwise choose from
+    # Alexa's reply mood first, then the user's message, then safe context cues.
+    # Neutral replies use a friendly neutral glyph instead of an unrelated
+    # random object/gesture from the owner's pack.
+    if not entities:
+        neutral_candidates = ("🙂", "🌸", "☺️", "🌼", "✨", "😃", "😁")
         replacement = (
             _mood_custom_emoji(raw_text, user_text, emoji_map=mapping)
             or _pack_emoji_for_context(raw_text + " " + user_text, emoji_map=mapping)
+            or next((emoji for emoji in neutral_candidates if mapping.get(emoji)), None)
             or _random_pack_emoji(emoji_map=mapping)
         )
         if replacement:
             cleaned = (cleaned.rstrip() + " " + replacement).strip() if cleaned.strip() else replacement
             entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
+
+    # Fail closed: never append a plain Unicode substitute when the supplied
+    # premium-ID map is unavailable. The caller logs/handles Telegram send errors.
     return cleaned, entities
 
 
@@ -370,7 +365,7 @@ async def _maybe_send_pack_emoji(message: Message, items) -> bool:
         return False
     if any(
         getattr(item, "kind", None) == "emoji"
-        and _custom_emoji_id(str(getattr(item, "value", "")))
+        and _custom_emoji_id(str(getattr(item, "value", "")), emoji_map=_chat_emoji_id_map())
         for item in items
     ):
         return False
@@ -378,8 +373,9 @@ async def _maybe_send_pack_emoji(message: Message, items) -> bool:
         str(getattr(item, "value", "")) for item in items
         if getattr(item, "kind", None) in {"text", "emoji"}
     )
-    emoji = _pack_emoji_for_context(combined) or _random_pack_emoji()
-    emoji_id = _custom_emoji_id(emoji, emoji_map=_chat_emoji_id_map()) if emoji else None
+    chat_emoji_map = _chat_emoji_id_map()
+    emoji = _pack_emoji_for_context(combined, emoji_map=chat_emoji_map) or _random_pack_emoji(emoji_map=chat_emoji_map)
+    emoji_id = _custom_emoji_id(emoji, emoji_map=chat_emoji_map) if emoji else None
     if not emoji_id:
         return False
     try:
@@ -713,6 +709,57 @@ _CUSTOM_EMOJI_IDS = {
 }
 
 
+_LEGACY_CUSTOM_EMOJI_IDS = _CUSTOM_EMOJI_IDS
+
+# Only the 57 owner-supplied custom emoji IDs from the two requested Telegram packs are
+# permitted in Alexa chat messages. No Unicode emoji fallback is allowed.
+_CUSTOM_EMOJI_IDS = {
+    "🌟": [
+        "5429329916208379953", "5429508080041751441", "5431408036134547695",
+        "5431350041191151583", "5431690206895959579", "5435945896716037784",
+        "5246973606344281822", "5247191206567365077", "5247093633500335055",
+        "5244887098346982163",
+    ],
+    "🦕": ["5429213136047597208"],
+    "🙄": ["5431494631265169545"],
+    "😋": ["5431477051964025198"],
+    "😞": ["5431525928691854014"],
+    "😎": ["5431737571795302117"],
+    "😏": ["5431708834169123919"],
+    "😆": ["5431667752806934873"],
+    "🦦": ["5431666722014786155", "5431856267511494171"],
+    "😔": ["5431361998380100160"],
+    "😥": ["5431498526800507104"],
+    "😍": ["5431534123489456787"],
+    "😁": ["5431902597323713199"],
+    "😪": ["5431368737183791045"],
+    "🥰": ["5431864183136217360", "5431730863056382465"],
+    "🥱": ["5431642571413681487"],
+    "😐": ["5431794853774128339"],
+    "🤩": [
+        "5431863105099426541", "5436147536840648902", "5436039896370279685",
+        "5433825067635077339", "5433870383835018558", "5435918340205863147",
+        "5435920650898275023", "5435976378098939314", "5436015857438321155",
+        "5434144321144127338", "5435907366564424575", "5436073989820674364",
+        "5435977761078409152",
+    ],
+    "☺️": ["5431811449527757792", "5436151505390434632"],
+    "😜": ["5431825189128139554"],
+    "😳": ["5431854227402026738", "5431519344506990349"],
+    "✋": ["5431640806182123285"],
+    "🌼": ["5431724064123152798"],
+    "💜": ["5434027768616614311"],
+    "🌧": [
+        "5436055912303324345", "5436077193866276079", "5433646787837590169",
+    ],
+    "😛": ["5433660888215221686"],
+    "🗿": ["5436048907211666885"],
+    "💝": ["5244542568955402041"],
+    "🥹": ["5247034955657135950"],
+    "🫀": ["5244841228096263454"],
+}
+
+
 def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:
     """Keep only emoji mapped to the selected set; never leak ordinary Unicode emoji."""
     value = text or ""
@@ -883,8 +930,6 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
     typing_task = None
     try:
         direct = await _is_direct_call(message, text) if is_group else False
-        # A greeting without a target is always answered. Greetings inside another
-        # member's reply/mention conversation are not Alexa-directed and stay silent.
         local_greeting = _local_greeting_reply(text)
         addressed_to_other = (
             is_group
@@ -893,38 +938,38 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
         )
         if addressed_to_other:
             items = []
-        elif local_greeting and (not is_group or direct or not addressed_to_other):
-            items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
-        elif local_greeting:
-            items = []
-        else:
-            if is_group and not direct:
-                # Ordinary group messages use the requested 70/30 speak/silence selector.
-                if _should_reply_to_group_message(message.chat.id, user.id, text):
-                    typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
-                    brain = get_brain()
-                    items = await brain.reply_rich(
-                        message.chat.id,
-                        user.id,
-                        user.full_name or user.username or "Member",
-                        text,
-                        is_group=True,
-                    )
-                else:
-                    items = []
+        elif is_group and not direct:
+            # The 70/30 participation rule includes greetings. Direct mentions
+            # and replies to Alexa bypass this chance and are always handled.
+            if not _should_reply_to_group_message(message.chat.id, user.id, text):
+                items = []
+            elif local_greeting:
+                items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
             else:
-                clean = _clean_direct_text(text, _bot_username or "")
-                if message.reply_to_message and not clean and message.reply_to_message.text:
-                    clean = message.reply_to_message.text
                 typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
                 brain = get_brain()
                 items = await brain.reply_rich(
                     message.chat.id,
                     user.id,
                     user.full_name or user.username or "Member",
-                    clean,
-                    is_group=is_group,
+                    text,
+                    is_group=True,
                 )
+        elif local_greeting:
+            items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
+        else:
+            clean = _clean_direct_text(text, _bot_username or "")
+            if message.reply_to_message and not clean and message.reply_to_message.text:
+                clean = message.reply_to_message.text
+            typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
+            brain = get_brain()
+            items = await brain.reply_rich(
+                message.chat.id,
+                user.id,
+                user.full_name or user.username or "Member",
+                clean,
+                is_group=is_group,
+            )
         if items:
             await _send_items(message, items, placeholder=placeholder)
             await _maybe_send_pack_sticker(message, items)

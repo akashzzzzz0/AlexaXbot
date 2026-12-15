@@ -169,7 +169,7 @@ runtime_source = (ROOT / "bot" / "services" / "alexa_ai_runtime.py").read_text(e
 for needle in ("get_brain", "brain.reply_rich", "_should_reply_to_group_message", "is_chat_enabled"):
     if needle not in ai_chat_source:
         errors.append(f"Alexa chat integration regression: missing {needle!r}")
-for needle in ('"HISTORY_LIMIT": "20"', '"PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,openrouter"', '"ROMANCE": "off"'):
+for needle in ('"HISTORY_LIMIT": "40"', '"PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,openrouter"', '"ROMANCE": "off"'):
     if needle not in runtime_source:
         errors.append(f"Supplied Alexa AI runtime configuration missing {needle!r}")
 persona_contract = (
