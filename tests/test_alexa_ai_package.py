@@ -447,10 +447,14 @@ def test_provider_key_is_retried_on_next_message_without_cooldown(monkeypatch):
     second = module.Endpoint("groq", 1, "https://groq.invalid/v1", "model", "key-2", 0, {})
     pool = module.ProviderPool([first, second], ["groq"], timeout=1)
     attempted = []
+    failures_remaining = [1]
 
     async def fake_call(endpoint, messages, max_tokens, temperature):
         attempted.append(endpoint.key)
-        return "" if endpoint is first and attempted.count("key-1") == 1 else "answer"
+        if endpoint is first and failures_remaining[0]:
+            failures_remaining[0] -= 1
+            return ""
+        return "answer"
 
     pool._call = fake_call
     try:
