@@ -54,6 +54,10 @@ class Group(Base):
     __tablename__ = "groups"
 
     id = Column(BigInteger, primary_key=True)
+    # Telegram may replace a basic-group ID with a supergroup ID. Keep the
+    # original database key (and every related member/settings row) intact,
+    # while storing the current Telegram delivery target separately.
+    telegram_chat_id = Column(BigInteger, nullable=True, index=True)
     title = Column(String(256), nullable=False)
     username = Column(String(64), nullable=True, index=True)
     invite_link = Column(String(512), nullable=True)
