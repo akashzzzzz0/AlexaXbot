@@ -8,11 +8,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import sys
+import tempfile
 from pathlib import Path
-
-from bot.services.alexa_ai_runtime import get_brain
-
 
 CASES = [
     ("greeting", "Hey Alexa, kya haal hai?"),
@@ -43,11 +40,16 @@ async def main() -> int:
         print("BLOCKED: no AI provider secrets configured for this workflow.")
         return 2
 
+    # Use an ephemeral DB on the GitHub runner; never read/write FadeHost data.
+    temp_dir = tempfile.TemporaryDirectory(prefix="alexa-ai-self-test-")
+    os.environ["ALEXA_AI_DB_PATH"] = str(Path(temp_dir.name) / "test-memory.sqlite3")
+
+    from bot.services.alexa_ai_runtime import get_brain
+
     brain = get_brain()
     transcript = []
     failures = []
-    # Stable synthetic IDs keep the test conversation together without touching
-    # any production chat/user IDs or production database rows.
+    # Synthetic IDs isolate the test conversation from every real Telegram chat.
     chat_id = -9000000000001
     user_id = 9000000000001
     for name, prompt in CASES:
@@ -67,13 +69,15 @@ async def main() -> int:
 
     output = Path(os.getenv("GITHUB_WORKSPACE", ".")) / "alexa-ai-test-transcript.json"
     output.write_text(json.dumps(transcript, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp_dir.cleanup()
     if failures:
         print("FAILURES:")
         for failure in failures:
             print(f"- {failure}")
         return 1
     print(f"PASS: {len(CASES)} AI conversation smoke cases returned non-empty replies.")
-    print("Note: semantic quality still needs human review; this does not simulate Telegram updates.")
+    print("Note: non-empty replies are an automated smoke check; semantic quality needs human review.")
+    print("This does not simulate Telegram updates or test Telegram delivery.")
     return 0
 
 
