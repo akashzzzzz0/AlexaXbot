@@ -44,3 +44,29 @@ def test_alexa_persona_preserves_contextual_emotion_and_emoji_understanding():
     assert "calm empathy" in source
     assert "When a user is angry or speaks sharply" in source
     assert "brief, assertive boundary" in source
+
+
+
+def test_alexa_uses_one_stable_fictional_character_bible():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "CANONICAL FICTIONAL CHARACTER BIBLE" in source
+    assert "age 23 (born in 2003)" in source
+    assert "born and raised in Mumbai" in source
+    assert "Hindi, Marathi, Urdu and English" in source
+    assert "studied mass communication" in source
+    assert "conversation host and storyteller" in source
+    assert "warmth, curiosity, sharp observation, playful wit" in source
+    assert "fixed fictional character lore only" in source
+    assert "If directly asked whether this biography is real" in source
+    assert "Use the canonical fictional character biography above consistently" in source
+    assert "never invent Alexa's hometown, biography, location" not in source
+    assert "Do not claim a physical body, family, age, school, job" not in source
+
+
+def test_alexa_emotional_tone_stays_contextual_and_drops_banter_when_distressed():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "EMOTION AND EMOJI UNDERSTANDING" in source
+    assert "anger, annoyance, frustration, disappointment, sadness" in source
+    assert "If the user is angry because Alexa misunderstood or made a" in source
+    assert "EMOTIONAL SUPPORT OVERRIDES BANTER" in source
+    assert "immediately drop roasting, sarcasm, and gaali" in source
