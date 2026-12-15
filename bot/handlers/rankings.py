@@ -18,6 +18,7 @@ from bot.services.rankings_store import get_rankings, get_recap_messages
 
 router = Router(name="group_rankings")
 logger = structlog.get_logger()
+_LEADERBOARD_FILE_ID = None
 _PERIODS = {
     "overall": ("👑 Overall", "Overall"),
     "today": ("📅 Today", "Today"),
@@ -49,13 +50,9 @@ def _keyboard(selected: str) -> InlineKeyboardMarkup:
 def _leaderboard_image_bytes() -> bytes:
     """Create a compact neon banner locally so /rankings always has an attached image."""
     width, height = 1200, 720
-    image = Image.new("RGB", (width, height), (9, 5, 25))
-    pixels = image.load()
-    for y in range(height):
-        for x in range(width):
-            glow = max(0.0, 1.0 - abs(x - 620) / 850) * max(0.0, 1.0 - y / 900)
-            pixels[x, y] = (int(9 + 25 * glow), int(5 + 4 * glow), int(25 + 58 * glow))
+    image = Image.new("RGB", (width, height), (12, 6, 32))
     draw = ImageDraw.Draw(image)
+    draw.ellipse((-160, -260, 1320, 850), fill=(25, 9, 58))
     paths = (
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
@@ -192,11 +189,14 @@ async def rankings_command(message: Message):
         return
     try:
         caption = await _build_view(message.chat.id, "today")
+        global _LEADERBOARD_FILE_ID
         sent = await message.answer_photo(
-            photo=_leaderboard_image("today"),
+            photo=_LEADERBOARD_FILE_ID or _leaderboard_image("today"),
             caption=caption,
             reply_markup=_keyboard("today"),
         )
+        if sent.photo:
+            _LEADERBOARD_FILE_ID = sent.photo[-1].file_id
         asyncio.create_task(_refresh_recap(sent, message.chat.id, "today", caption))
     except Exception:
         logger.exception("Could not load group leaderboard", group_id=message.chat.id)
