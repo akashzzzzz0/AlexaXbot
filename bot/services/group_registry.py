@@ -1,5 +1,7 @@
 """Shared database registry for Alexa's active group records."""
 
+import asyncio
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +17,46 @@ def membership_is_live(member) -> bool:
     if status == "restricted" and getattr(member, "is_member", True) is False:
         return False
     return True
+
+
+def sync_group_metadata(group: Group, chat) -> bool:
+    """Update mutable Telegram metadata while preserving the DB group identity."""
+    changed = False
+    title = getattr(chat, "title", None)
+    username = getattr(chat, "username", None)
+    chat_type = getattr(chat, "type", None)
+    if title and group.title != title:
+        group.title = title
+        changed = True
+    if group.username != username:
+        group.username = username
+        changed = True
+    if chat_type and group.type != chat_type:
+        group.type = chat_type
+        changed = True
+    return changed
+
+
+async def refresh_group_metadata(bot, groups, concurrency: int = 8) -> list[Group]:
+    """Refresh title/username before delivery reports without hiding failed lookups.
+
+    Telegram group migrations keep the database primary key stable and store the
+    current delivery ID in Group.telegram_chat_id, so lookups use that ID.
+    """
+    semaphore = asyncio.Semaphore(max(1, concurrency))
+
+    async def refresh(group: Group) -> None:
+        async with semaphore:
+            chat_id = int(getattr(group, "telegram_chat_id", None) or group.id)
+            try:
+                chat = await bot.get_chat(chat_id)
+            except Exception:
+                # A temporary lookup failure must not deactivate or drop a group.
+                return
+            sync_group_metadata(group, chat)
+
+    await asyncio.gather(*(refresh(group) for group in groups))
+    return list(groups)
 
 
 async def get_live_groups(session: AsyncSession, bot=None) -> list[Group]:
