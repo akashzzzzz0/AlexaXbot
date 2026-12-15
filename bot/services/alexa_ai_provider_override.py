@@ -27,7 +27,7 @@ class Endpoint:
 
 
 class ProviderPool:
-    """Per-key cooldown with immediate provider fallback."""
+    """Round-robin credentials with immediate fallback and no timed key cooldowns."""
 
     def __init__(self, endpoints, order, timeout=25):
         self.deadline = float(os.getenv("REPLY_DEADLINE", "240"))
@@ -39,8 +39,6 @@ class ProviderPool:
         # Prevent simultaneous requests from racing the same failing credential.
         import asyncio
         self._key_locks = {id(ep): asyncio.Lock() for ep in endpoints}
-        self.key_cooldown_base_seconds = 30.0
-        self.key_cooldown_step_seconds = 10.0
         # Advance the first key used per provider on every chat request. This
         # spreads successful traffic across independent credentials while
         # retaining provider priority and per-key fallback.
@@ -91,7 +89,6 @@ class ProviderPool:
         return pool
 
     def _candidates(self):
-        now = time.time()
         candidates = []
         for provider in self.order:
             endpoints = self.by_provider[provider]
@@ -105,9 +102,9 @@ class ProviderPool:
             start = self._next_key_index.get(provider, 0) % len(endpoints)
             self._next_key_index[provider] = (start + 1) % len(endpoints)
             rotated = endpoints[start:] + endpoints[:start]
-            for endpoint in rotated:
-                if not endpoint.hard and endpoint.cooldown_until <= now:
-                    candidates.append(endpoint)
+            # Never suppress a configured key after a previous failure.
+            # Every new chat request gets a fresh round-robin sweep.
+            candidates.extend(rotated)
         return candidates
 
     async def chat(self, messages, max_tokens=250, temperature=0.9):
@@ -190,15 +187,10 @@ class ProviderPool:
             pass
         return 30.0
 
-    def _key_cooldown_seconds(self, endpoint):
-        """Stagger retry windows per key: #1=30s, #2=40s, #3=50s, etc."""
-        return self.key_cooldown_base_seconds + max(0, endpoint.idx) * self.key_cooldown_step_seconds
-
     async def _try(self, endpoint, messages, max_tokens, temperature):
-        # Re-check after acquiring the key lock; another chat may have cooled it.
+        # Serialize concurrent use of one credential, without timed cooldowns.
+        # The next chat request is always allowed to try this key again.
         async with self._key_locks[id(endpoint)]:
-            if endpoint.cooldown_until > time.time():
-                return None
             try:
                 answer = await self._call(endpoint, messages, max_tokens, temperature)
                 if answer and answer.strip():
@@ -207,60 +199,17 @@ class ProviderPool:
                     return answer.strip()
                 raise RuntimeError("provider returned an empty response")
             except httpx.HTTPStatusError as error:
-                status = error.response.status_code
-                body_lower = error.response.text.lower()
-                if status == 429 and (
-                    "no credits remaining" in body_lower
-                    or "insufficient_quota" in body_lower
-                    or "insufficient credits" in body_lower
-                ):
-                    cooldown = 365 * 24 * 60 * 60
-                    endpoint.hard = True
-                elif status == 429 and "daily free allocation" in body_lower and "neurons" in body_lower:
-                    # Cloudflare Workers AI daily free allocation is exhausted for this account.
-                    # Park this credential until the next UTC daily reset instead of retrying every 30s.
-                    now_utc = datetime.now(timezone.utc)
-                    next_reset = (now_utc + timedelta(days=1)).replace(
-                        hour=0, minute=0, second=30, microsecond=0
-                    )
-                    cooldown = max(60.0, (next_reset - now_utc).total_seconds())
-                elif status == 429:
-                    if "tokens per day" in body_lower or "tokens per-day" in body_lower:
-                        has_reset = any(
-                            error.response.headers.get(name)
-                            for name in (
-                                "retry-after", "retry-after-ms", "x-ratelimit-reset",
-                                "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens",
-                                "ratelimit-reset",
-                            )
-                        )
-                        if has_reset:
-                            cooldown = self._cooldown_seconds(error.response)
-                        else:
-                            # Do not retry a daily-quota-exhausted key every few seconds.
-                            now_utc = datetime.now(timezone.utc)
-                            next_reset = (now_utc + timedelta(days=1)).replace(
-                                hour=0, minute=0, second=30, microsecond=0
-                            )
-                            cooldown = max(60.0, (next_reset - now_utc).total_seconds())
-                    else:
-                        cooldown = self._cooldown_seconds(error.response)
-                else:
-                    cooldown = self._key_cooldown_seconds(endpoint)
-                endpoint.cooldown_until = time.time() + cooldown
-                endpoint.hard = endpoint.hard or status in (400, 401, 403, 404, 422)
+                endpoint.hard = False
+                endpoint.cooldown_until = 0.0
                 log.warning(
-                    "%s failed HTTP %s; key cooldown %.0fs: %s",
-                    endpoint.label, status, cooldown,
-                    error.response.text[:200],
+                    "%s failed HTTP %s; remains in round-robin rotation: %s",
+                    endpoint.label, error.response.status_code, error.response.text[:200],
                 )
             except Exception as error:
-                cooldown = self._key_cooldown_seconds(endpoint)
-                endpoint.cooldown_until = time.time() + cooldown
                 endpoint.hard = False
+                endpoint.cooldown_until = 0.0
                 log.warning(
-                    "%s failed; key cooldown %.0fs: %r",
-                    endpoint.label, cooldown, error,
+                    "%s failed; remains in round-robin rotation: %r", endpoint.label, error,
                 )
             return None
 
