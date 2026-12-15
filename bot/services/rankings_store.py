@@ -64,7 +64,7 @@ async def init_rankings_db() -> None:
             """)
             columns = await db.execute_fetchall("PRAGMA table_info(ranking_totals)")
             if not any(column[1] == "welcome_sent" for column in columns):
-                await db.execute("ALTER TABLE ranking_totals ADD COLUMN welcome_sent INTEGER NOT NULL DEFAULT 0")
+                await db.execute("ALTER TABLE ranking_totals ADD COLUMN welcome_sent INTEGER NOT NULL DEFAULT 1")
             await db.commit()
         _READY = True
 
