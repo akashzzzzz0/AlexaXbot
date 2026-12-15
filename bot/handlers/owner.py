@@ -110,6 +110,16 @@ def _migrated_supergroup_id(error: Exception) -> int | None:
     return migrated_id if migrated_id < 0 else None
 
 
+def _unique_group_broadcast_targets(groups):
+    """Collapse old/new registry rows that resolve to the same Telegram chat."""
+    unique_targets = {}
+    for group in groups:
+        target_id = int(group.telegram_chat_id or group.id)
+        if target_id not in unique_targets or group.telegram_chat_id:
+            unique_targets[target_id] = group
+    return list(unique_targets.items())
+
+
 class OwnerStates(StatesGroup):
     waiting_broadcast = State()
     waiting_group_promotion = State()
@@ -2139,12 +2149,7 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
     # Old and newly-created registry rows can refer to the same migrated chat.
     # Deliver once per current Telegram ID, preferring the row that carries the
     # migration mapping. No group/member/settings records are deleted or re-keyed.
-    unique_targets = {}
-    for group in groups:
-        target_id = int(group.telegram_chat_id or group.id)
-        if target_id not in unique_targets or group.telegram_chat_id:
-            unique_targets[target_id] = group
-    targets = list(unique_targets.items())
+    targets = _unique_group_broadcast_targets(groups)
 
     sent = 0
     failed = []
@@ -2216,6 +2221,7 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
             reason = str(last_error) if last_error else "delivery failed"
             failed.append((group_name, reason[:180]))
 
+        # Keep a safe global sending pace while still delivering to all groups.
         await asyncio.sleep(0.05)
 
     await state.clear()
