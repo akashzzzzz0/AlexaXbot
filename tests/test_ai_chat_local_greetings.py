@@ -44,9 +44,13 @@ def test_social_checkins_get_a_local_reply_without_provider_calls():
         assert _local_greeting_reply(text)
 
 
-def test_group_greetings_are_not_suppressed_by_repeat_cooldown():
+def test_group_greetings_follow_the_70_30_reply_chance_without_repeat_cooldown():
+    from unittest.mock import patch
     from bot.handlers.ai_chat import _should_reply_to_group_message
 
-    assert _should_reply_to_group_message(-100123, 456, "hi")
-    assert _should_reply_to_group_message(-100123, 456, "hello")
-    assert _should_reply_to_group_message(-100123, 456, "how are you?")
+    # A greeting is not blocked by a repeat cooldown; it still follows the
+    # configured 70/30 group participation chance.
+    with patch("bot.handlers.ai_chat.random.random", return_value=0.5):
+        assert _should_reply_to_group_message(-100123, 456, "hi")
+        assert _should_reply_to_group_message(-100123, 456, "hello")
+        assert _should_reply_to_group_message(-100123, 456, "how are you?")
