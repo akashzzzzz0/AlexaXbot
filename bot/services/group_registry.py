@@ -79,31 +79,20 @@ async def get_live_groups(session: AsyncSession, bot) -> list[Group]:
                 removed_ids.add(group.id)
                 return False
 
-            # Telegram chat IDs remain stable when only the title or public
-            # username changes. Fetch the current Chat object and update the
-            # existing row rather than creating a second registry entry.
+            # Title/username changes do not change Telegram's stable chat ID.
+            # Refresh the existing row; never create a duplicate registry row.
             try:
                 chat = await bot.get_chat(group.id)
                 sync_group_metadata(group, chat)
             except Exception:
-                # Keep the last known metadata; a transient getChat failure
-                # must not hide a group or mark it inactive.
+                # Preserve last-known metadata on transient Telegram failures.
                 pass
             return True
 
     results = await asyncio.gather(*(check(group) for group in groups))
-    if removed_ids:
-        for group in groups:
-            if group.id in removed_ids:
-                group.is_active = False
-    if removed_ids or any(
-        group in groups and getattr(group, "_sa_instance_state", None) is not None
-        for group in []
-    ):
+    for group in groups:
+        if group.id in removed_ids:
+            group.is_active = False
+    if session.dirty:
         await session.commit()
-    else:
-        # Persist metadata refreshes without forcing a commit on every lookup
-        # when the session has no dirty Group rows.
-        if session.dirty:
-            await session.commit()
     return [group for group, is_live in zip(groups, results) if is_live]
