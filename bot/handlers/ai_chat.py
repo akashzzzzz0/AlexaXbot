@@ -176,11 +176,7 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
     return random.choice(greeting_replies)
 
 def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
-    """Always answer greetings and social check-ins; answer 70% of other group messages."""
-    if _is_group_greeting(text):
-        # Greetings and short social check-ins are always answered. The 70/30
-        # silence policy applies only to ordinary, non-greeting group messages.
-        return True
+    """Apply the same 70/30 speak/silence chance to every non-directed group message."""
     return random.random() < _GROUP_CHAT_REPLY_CHANCE
 
 
@@ -314,6 +310,7 @@ _MOOD_EMOJI_CANDIDATES = {
     "surprise": ("😳", "🤩", "😨", "😰"),
     "greeting": ("☺️", "🌼", "😁", "🌸", "🙂"),
     "attitude": ("😎", "😏", "🦕", "🦦", "🥱"),
+    "boundary": ("🙅‍♀",),
 }
 
 
@@ -328,6 +325,7 @@ def _emotion_category(text: str) -> str | None:
         ("happy", r"congrats|congratulations|mubarak|well done|shabash|zabardast|amazing|awesome|great|maza|mazza|khushi|khush|enjoy|fun|🎉|🥳|🏆|💯|😊|😄|😁"),
         ("greeting", r"^\s*(?:hi+|hello+|helo+|hey+|salam|assalamualaikum|aoa|bye+|good\s+(?:morning|afternoon|evening|night)|good day|gm|gn|morning|afternoon|evening)\b"),
         ("attitude", r"attitude|boss|savage|swag|😎|😏|🗿"),
+        ("boundary", r"boundary|not comfortable|can't do|cannot do|can't help with that|not allowed|nahi kar sakti|nahi karungi|mana kar|ye nahi kar sakti|yeh nahi kar sakti"),
     )
     for category, pattern in rules:
         if re.search(pattern, value, re.IGNORECASE):
@@ -360,6 +358,13 @@ def _prepare_chat_text_emojis(text: str, user_text: str = "", emoji_map=None):
         )
         if replacement:
             cleaned = (cleaned.rstrip() + " " + replacement).strip() if cleaned.strip() else replacement
+            entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
+    # A clear refusal/boundary gets one matching animated emoji inline, not
+    # a separate Telegram message. Other neutral replies remain emoji-free.
+    if not entities and _emotion_category(cleaned) == "boundary":
+        replacement = _mood_custom_emoji(cleaned, user_text, emoji_map=mapping)
+        if replacement:
+            cleaned = (cleaned.rstrip() + " " + replacement).strip()
             entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
     return cleaned, entities
 
@@ -855,8 +860,6 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
     typing_task = None
     try:
         direct = await _is_direct_call(message, text) if is_group else False
-        # A greeting without a target is always answered. Greetings inside another
-        # member's reply/mention conversation are not Alexa-directed and stay silent.
         local_greeting = _local_greeting_reply(text)
         addressed_to_other = (
             is_group
@@ -865,38 +868,38 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
         )
         if addressed_to_other:
             items = []
-        elif local_greeting and (not is_group or direct or not addressed_to_other):
-            items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
-        elif local_greeting:
-            items = []
-        else:
-            if is_group and not direct:
-                # Ordinary group messages use the requested 70/30 speak/silence selector.
-                if _should_reply_to_group_message(message.chat.id, user.id, text):
-                    typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
-                    brain = get_brain()
-                    items = await brain.reply_rich(
-                        message.chat.id,
-                        user.id,
-                        user.full_name or user.username or "Member",
-                        text,
-                        is_group=True,
-                    )
-                else:
-                    items = []
+        elif is_group and not direct:
+            # The 70/30 participation rule includes greetings. Direct mentions
+            # and replies to Alexa bypass this chance and are always handled.
+            if not _should_reply_to_group_message(message.chat.id, user.id, text):
+                items = []
+            elif local_greeting:
+                items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
             else:
-                clean = _clean_direct_text(text, _bot_username or "")
-                if message.reply_to_message and not clean and message.reply_to_message.text:
-                    clean = message.reply_to_message.text
                 typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
                 brain = get_brain()
                 items = await brain.reply_rich(
                     message.chat.id,
                     user.id,
                     user.full_name or user.username or "Member",
-                    clean,
-                    is_group=is_group,
+                    text,
+                    is_group=True,
                 )
+        elif local_greeting:
+            items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
+        else:
+            clean = _clean_direct_text(text, _bot_username or "")
+            if message.reply_to_message and not clean and message.reply_to_message.text:
+                clean = message.reply_to_message.text
+            typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
+            brain = get_brain()
+            items = await brain.reply_rich(
+                message.chat.id,
+                user.id,
+                user.full_name or user.username or "Member",
+                clean,
+                is_group=is_group,
+            )
         if items:
             await _send_items(message, items, placeholder=placeholder)
         elif placeholder is not None:
