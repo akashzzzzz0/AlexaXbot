@@ -237,17 +237,20 @@ def test_round_robin_skips_cooled_keys_and_keeps_other_keys_available():
 
 
 
-def test_retry_after_http_date_without_timezone_uses_utc_safely():
+def test_retry_after_http_date_without_timezone_uses_utc_safely(monkeypatch):
     module = _provider_module()
     endpoint = module.Endpoint("groq", 0, "https://groq.invalid/v1", "model", "token", 0, {})
     pool = module.ProviderPool([endpoint], ["groq"], timeout=1)
+    # Pin the clock so this HTTP-date assertion is independent of CI run time.
+    fixed_now = datetime(2026, 12, 15, 14, 0, tzinfo=timezone.utc).timestamp()
+    monkeypatch.setattr(module.time, "time", lambda: fixed_now)
     response = httpx.Response(
         429,
         headers={"retry-after": "Tue, 15 Dec 2026 15:30:00"},
         request=httpx.Request("POST", "https://groq.invalid/v1/chat/completions"),
     )
     try:
-        assert pool._cooldown_seconds(response) > 3600
+        assert pool._cooldown_seconds(response) == 5400
     finally:
         asyncio.run(pool.client.aclose())
 
