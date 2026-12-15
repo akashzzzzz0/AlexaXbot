@@ -118,7 +118,7 @@ def _configure_environment() -> None:
             "GROQ_API_KEY and GROQ_API_KEY_1..8 environment/settings slots"
         )
     os.environ["GROQ_MODEL"] = _configured_model(
-        "GROQ_MODEL", getattr(settings, "GROQ_MODEL", ""), "openai/gpt-oss-120b"
+        "GROQ_MODEL", "", "openai/gpt-oss-120b"
     )
 
     mappings = {
