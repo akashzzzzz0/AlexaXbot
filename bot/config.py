@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     # Optional comma-separated Gemini API keys; each key is tried on quota/errors.
     GEMINI_API_KEYS: str = ""
     API_KEY: str = ""
-    # Gemini 2.5 Flash has passed its retirement date; keep the supported 3.8 Flash.
+    # Use the low-cost Gemini 3.5 Flash-Lite model; Gemini 2.5 Flash is retired.
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     # Ollama-compatible AI provider settings; keys remain runtime-only.
