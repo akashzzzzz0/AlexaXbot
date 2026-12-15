@@ -40,3 +40,16 @@ def test_missing_entities_and_caption_entities_are_treated_as_empty(monkeypatch)
     message = _message(text="ordinary group message")
     del message.entities
     assert asyncio.run(ai_chat._is_direct_call(message, message.text)) is False
+
+
+def test_reply_to_another_member_is_not_alexa_directed():
+    replied = SimpleNamespace(from_user=SimpleNamespace(id=54321))
+    message = _message(reply_to_message=replied, text="ordinary conversation")
+    assert ai_chat._message_is_addressed_to_another_member(message, message.text) is True
+
+
+def test_mention_of_another_member_is_not_alexa_directed(monkeypatch):
+    monkeypatch.setattr(ai_chat, "_bot_username", "alexa_test_bot")
+    entity = SimpleNamespace(type="mention", offset=0, length=8, user=None)
+    message = _message(text="@someone hello", entities=[entity])
+    assert ai_chat._message_is_addressed_to_another_member(message, message.text) is True

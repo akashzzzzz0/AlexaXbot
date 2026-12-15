@@ -58,7 +58,7 @@ def _should_process_chat_message(text: str, chat_enabled: bool) -> bool:
     return bool(chat_enabled or _is_group_greeting(text))
 
 
-def _greeting_is_addressed_to_another_member(message: Message, text: str) -> bool:
+def _message_is_addressed_to_another_member(message: Message, text: str) -> bool:
     """Do not answer greetings that belong to another member's conversation."""
     if message.chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
         return False
@@ -831,10 +831,9 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
         # member's reply/mention conversation are not Alexa-directed and stay silent.
         local_greeting = _local_greeting_reply(text)
         addressed_to_other = (
-            bool(local_greeting)
-            and is_group
+            is_group
             and not direct
-            and _greeting_is_addressed_to_another_member(message, text)
+            and _message_is_addressed_to_another_member(message, text)
         )
         if addressed_to_other:
             items = []
