@@ -325,7 +325,7 @@ def _emotion_category(text: str) -> str | None:
         ("happy", r"congrats|congratulations|mubarak|well done|shabash|zabardast|amazing|awesome|great|maza|mazza|khushi|khush|enjoy|fun|🎉|🥳|🏆|💯|😊|😄|😁"),
         ("greeting", r"^\s*(?:hi+|hello+|helo+|hey+|salam|assalamualaikum|aoa|bye+|good\s+(?:morning|afternoon|evening|night)|good day|gm|gn|morning|afternoon|evening)\b"),
         ("attitude", r"attitude|boss|savage|swag|😎|😏|🗿"),
-        ("boundary", r"boundary|not comfortable|can't do|cannot do|can't help with that|not allowed|nahi kar sakti|nahi karungi|mana kar|ye nahi kar sakti|yeh nahi kar sakti"),
+        ("boundary", r"boundary|not comfortable|can't do|cannot do|can't help with that|not allowed|nahi kar sakti|nahi kar skti|nahi karungi|mana kar|ye nahi kar sakti|ye nahi kar skti|yeh nahi kar sakti|yeh nahi kar skti"),
     )
     for category, pattern in rules:
         if re.search(pattern, value, re.IGNORECASE):
