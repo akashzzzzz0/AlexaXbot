@@ -376,7 +376,7 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     emoji_branch = source.split('elif item.kind == "emoji" and item.value:', 1)[1].split(
         'elif item.kind == "sticker"', 1
     )[0]
-    assert "if emoji_id:" in emoji_branch
+    assert "if _custom_emoji_id(" in emoji_branch
     assert "else:" not in emoji_branch
     assert "custom_emoji_id=emoji_id" in emoji_branch
 
@@ -646,8 +646,8 @@ def test_silent_group_chat_never_sends_an_ellipsis_placeholder():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     handler_start = source.index("async def alexa_ai_chat(")
     handler = source[handler_start:]
-    group_start = handler.index("if is_group and not direct:")
-    direct_start = handler.index("else:\n                clean = _clean_direct_text", group_start)
+    group_start = handler.index("elif is_group and not direct:")
+    direct_start = handler.index("elif local_greeting:", group_start)
     group_path = handler[group_start:direct_start]
 
     # A silent 30% group turn must finish with no visible placeholder or typing task.
