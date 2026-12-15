@@ -31,11 +31,20 @@ def item_text(items) -> str:
 
 
 async def main() -> int:
-    configured = any(os.getenv(key) for key in (
+    provider_env_names = [
         "GROQ_API_KEY", "GROQ_API_KEYS", "CLOUDFLARE_API_TOKEN",
-        "CLOUDFLARE_API_TOKENS", "GEMINI_API_KEY", "GEMINI_API_KEYS",
-        "OPENAI_API_KEY", "OPENROUTER_API_KEY",
-    ))
+        "CLOUDFLARE_API_TOKENS", "CLOUDFLARE_ACCOUNT_ID",
+        "GEMINI_API_KEY", "GEMINI_API_KEYS", "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+    ]
+    provider_env_names += [f"GROQ_API_KEY_{i}" for i in range(1, 9)]
+    provider_env_names += [f"GEMINI_API_KEY_{i}" for i in range(1, 9)]
+    provider_env_names += [
+        name
+        for i in range(2, 6)
+        for name in (f"CLOUDFLARE_API_TOKEN_{i}", f"CLOUDFLARE_ACCOUNT_ID_{i}")
+    ]
+    configured = any(os.getenv(key) for key in provider_env_names)
     if not configured:
         print("BLOCKED: no AI provider secrets configured for this workflow.")
         return 2
