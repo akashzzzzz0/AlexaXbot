@@ -24,20 +24,20 @@ def test_supplied_package_contains_all_expected_modules():
     assert expected <= names
 
 
-def test_supplied_package_memory_keeps_latest_twenty_messages(tmp_path):
+def test_supplied_package_memory_keeps_latest_forty_messages(tmp_path):
     _load_package()
     from alexa_ai.memory import Memory
 
-    memory = Memory(str(tmp_path / "memory.sqlite3"), limit=20)
+    memory = Memory(str(tmp_path / "memory.sqlite3"), limit=40)
     try:
-        for index in range(12):
+        for index in range(25):
             memory.add(123, "user", f"user-{index}")
             memory.add(123, "assistant", f"assistant-{index}")
         history = memory.history(123)
-        assert len(history) == 20
+        assert len(history) == 40
         assert history[0]["role"] == "user"
-        assert history[-1]["content"] == "assistant-11"
-        assert history[0]["content"] == "user-2"
+        assert history[-1]["content"] == "assistant-24"
+        assert history[0]["content"] == "user-5"
     finally:
         memory.db.close()
 
