@@ -675,19 +675,6 @@ async def _send_welcome_message(bot, db_session, chat, user):
         else:
             sent_welcome = await bot.send_message(chat.id, welcome_text, parse_mode="HTML")
 
-        # A small, occasional animated reaction keeps welcomes lively without
-        # changing custom welcome templates or adding an emoji to every join.
-        if random.random() < 0.25:
-            from bot.handlers.ai_chat import _custom_emoji_entities
-            welcome_emoji = random.choice(["✨", "🌸", "🎊", "🌼", "💜"])
-            emoji_entities = _custom_emoji_entities(welcome_emoji)
-            if emoji_entities:
-                await bot.send_message(
-                    chat.id,
-                    welcome_emoji,
-                    entities=emoji_entities,
-                    reply_parameters=ReplyParameters(message_id=sent_welcome.message_id),
-                )
     except Exception as exc:
         detail = str(exc).replace("\n", " ")[:500]
         if "CHAT_WRITE_FORBIDDEN" in detail or "not enough rights to send" in detail.casefold():
