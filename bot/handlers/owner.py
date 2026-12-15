@@ -92,6 +92,24 @@ def _maintenance_control_kb(enabled: bool):
 _PROCESS_STARTED = time.monotonic()
 
 
+def _migrated_supergroup_id(error: Exception) -> int | None:
+    """Extract Telegram's replacement chat ID from a group-migration error."""
+    import re
+
+    match = re.search(
+        r"(?:migrated to a supergroup with id|upgraded to a supergroup with id)\\s+(-?\\d+)",
+        str(error),
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    try:
+        migrated_id = int(match.group(1))
+    except (TypeError, ValueError):
+        return None
+    return migrated_id if migrated_id < 0 else None
+
+
 class OwnerStates(StatesGroup):
     waiting_broadcast = State()
     waiting_group_promotion = State()
@@ -2118,20 +2136,32 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
         await message.answer("Alexa is not currently recorded in any active groups.")
         return
 
+    # Old and newly-created registry rows can refer to the same migrated chat.
+    # Deliver once per current Telegram ID, preferring the row that carries the
+    # migration mapping. No group/member/settings records are deleted or re-keyed.
+    unique_targets = {}
+    for group in groups:
+        target_id = int(group.telegram_chat_id or group.id)
+        if target_id not in unique_targets or group.telegram_chat_id:
+            unique_targets[target_id] = group
+    targets = list(unique_targets.items())
+
     sent = 0
     failed = []
-    total = len(groups)
+    total = len(targets)
 
-    for group in groups:
+    for initial_target_id, group in targets:
         group_name = group.title or str(group.id)
+        target_id = int(group.telegram_chat_id or initial_target_id)
         delivered = False
         last_error = None
+        migration_retried = False
 
-        # Retry Telegram flood-wait responses instead of marking a group failed
-        # after a single retry. Each group is attempted independently.
+        # Retry flood waits, and when Telegram reports a migrated group, persist
+        # the replacement ID then retry the exact same message against it.
         for attempt in range(5):
             try:
-                await message.copy_to(chat_id=group.id)
+                await message.copy_to(chat_id=target_id)
                 delivered = True
                 sent += 1
                 break
@@ -2141,17 +2171,42 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
                 logger.warning(
                     "Owner group broadcast rate limited; retrying",
                     group_id=group.id,
+                    target_chat_id=target_id,
                     group_title=group_name,
                     retry_after=wait_seconds,
                     attempt=attempt + 1,
                 )
                 if attempt < 4:
                     await asyncio.sleep(wait_seconds)
+            except TelegramBadRequest as exc:
+                last_error = exc
+                migrated_id = _migrated_supergroup_id(exc)
+                if migrated_id and migrated_id != target_id and not migration_retried:
+                    group.telegram_chat_id = migrated_id
+                    target_id = migrated_id
+                    migration_retried = True
+                    await db_session.commit()
+                    logger.info(
+                        "Updated migrated Telegram group delivery ID",
+                        database_group_id=group.id,
+                        telegram_chat_id=migrated_id,
+                        group_title=group_name,
+                    )
+                    continue
+                logger.warning(
+                    "Owner group broadcast delivery failed",
+                    group_id=group.id,
+                    target_chat_id=target_id,
+                    group_title=group_name,
+                    error=str(exc),
+                )
+                break
             except Exception as exc:
                 last_error = exc
                 logger.warning(
                     "Owner group broadcast delivery failed",
                     group_id=group.id,
+                    target_chat_id=target_id,
                     group_title=group_name,
                     error=str(exc),
                 )
@@ -2161,28 +2216,27 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
             reason = str(last_error) if last_error else "delivery failed"
             failed.append((group_name, reason[:180]))
 
-        # Keep a safe global sending pace while still delivering to all groups.
         await asyncio.sleep(0.05)
 
     await state.clear()
 
-    details = "\n".join(
+    details = "\\n".join(
         f"• {escape(name)} — <code>{escape(reason)}</code>"
         for name, reason in failed[:15]
     )
     summary = (
-        "📣 <b>GLOBAL GROUP MESSAGE REPORT</b>\n\n"
-        f"👥 Active Alexa groups: <b>{total}</b>\n"
-        f"🟢 Delivered: <b>{sent}</b>\n"
+        "📣 <b>GLOBAL GROUP MESSAGE REPORT</b>\\n\\n"
+        f"👥 Active Alexa groups: <b>{total}</b>\\n"
+        f"🟢 Delivered: <b>{sent}</b>\\n"
         f"🔴 Failed: <b>{len(failed)}</b>"
     )
     if details:
-        summary += "\n\n<b>Failed groups (first 15):</b>\n" + details
+        summary += "\\n\\n<b>Failed groups (first 15):</b>\\n" + details
     if len(failed) > 15:
-        summary += f"\n…and {len(failed) - 15} more."
+        summary += f"\\n…and {len(failed) - 15} more."
 
     summary += (
-        f"\n\nCompleted: "
+        f"\\n\\nCompleted: "
         f"<code>{datetime.now(ZoneInfo('Asia/Kolkata')).strftime('%Y-%m-%d %H:%M')}</code> IST"
     )
     await message.answer(summary, parse_mode="HTML")
