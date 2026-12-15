@@ -343,29 +343,30 @@ def _mood_custom_emoji(reply_text: str, user_text: str = "", emoji_map=None) -> 
 
 
 def _prepare_chat_text_emojis(text: str, user_text: str = "", emoji_map=None):
-    """Replace model-emitted ordinary emoji with one mapped animated pack emoji."""
+    """Ensure every visible text reply carries one relevant owner-mapped premium emoji inline."""
     mapping = _chat_emoji_id_map() if emoji_map is None else emoji_map
     raw_text = str(text or "")
     cleaned = _strip_unmapped_emoji(raw_text, emoji_map=mapping)
     entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
-    # Preserve the model's reaction as a Telegram custom-emoji entity instead
-    # of silently dropping an ordinary Unicode emoji from the generated reply.
-    if raw_text != cleaned and not entities:
+
+    # If the model supplied a mapped emoji, keep it. Otherwise choose from
+    # Alexa's reply mood first, then the user's message, then safe context cues.
+    # Neutral replies use a friendly neutral glyph instead of an unrelated
+    # random object/gesture from the owner's pack.
+    if not entities:
+        neutral_candidates = ("🙂", "🌸", "☺️", "🌼", "✨", "😃", "😁")
         replacement = (
             _mood_custom_emoji(raw_text, user_text, emoji_map=mapping)
             or _pack_emoji_for_context(raw_text + " " + user_text, emoji_map=mapping)
+            or next((emoji for emoji in neutral_candidates if mapping.get(emoji)), None)
             or _random_pack_emoji(emoji_map=mapping)
         )
         if replacement:
             cleaned = (cleaned.rstrip() + " " + replacement).strip() if cleaned.strip() else replacement
             entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
-    # A clear refusal/boundary gets one matching animated emoji inline, not
-    # a separate Telegram message. Other neutral replies remain emoji-free.
-    if not entities and _emotion_category(cleaned) == "boundary":
-        replacement = _mood_custom_emoji(cleaned, user_text, emoji_map=mapping)
-        if replacement:
-            cleaned = (cleaned.rstrip() + " " + replacement).strip()
-            entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
+
+    # Fail closed: never append a plain Unicode substitute when the supplied
+    # premium-ID map is unavailable. The caller logs/handles Telegram send errors.
     return cleaned, entities
 
 
