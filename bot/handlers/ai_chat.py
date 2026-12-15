@@ -811,7 +811,7 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
         # violate the one-incoming-message -> one-outgoing-message contract.
         # Unmapped emoji-only items are intentionally dropped; no Unicode fallback.
 
-    combined = re.sub(r"\\s+", " ", " ".join(parts)).strip()
+    combined = " ".join(" ".join(parts).split())
     text_value, entities = _prepare_chat_text_emojis(
         combined,
         str(message.text or message.caption or ""),
