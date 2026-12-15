@@ -354,31 +354,73 @@ def test_chat_runtime_explicitly_checks_contextual_time_meaning_and_feminine_gra
 
 
 def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
-    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert "_CUSTOM_EMOJI_IDS = {" in source
-    assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
-    assert "return merged" in source
-    assert "def _custom_emoji_entities(" in source
-    assert "custom_emoji_id=emoji_id" in source
-    assert "def _random_pack_emoji(emoji_map=None)" in source
-    assert "def _prepare_chat_text_emojis(" in source
-    assert "if raw_text != cleaned and not entities:" in source
-    assert "async def _maybe_send_pack_sticker(message: Message, items) -> bool:" in source
+    import bot.handlers.ai_chat as chat
+
+    mapping = chat._chat_emoji_id_map()
+    all_ids = {custom_id for ids in mapping.values() for custom_id in ids}
+    assert mapping == chat._CUSTOM_EMOJI_IDS
+    assert len(all_ids) == 57
+    assert "5429329916208379953" in all_ids
+    assert "5436048907211666885" in all_ids
+    assert "5244542568955402041" in all_ids
+    assert "5244841228096263454" in all_ids
+
+    text_value, entities = chat._prepare_chat_text_emojis(
+        "The update is complete.", emoji_map=mapping
+    )
+    assert text_value
+    assert entities
+    assert all(entity.type == "custom_emoji" for entity in entities)
+    assert all(entity.custom_emoji_id in all_ids for entity in entities)
+
 
 def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
-    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert "def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:" in source
-    assert "text_value, entities = _prepare_chat_text_emojis(" in source
-    assert "raw_text != cleaned and not entities" in source
-    assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
-    assert "return merged" in source
-    assert "Unmapped emoji-only items are intentionally dropped" in source
-    emoji_branch = source.split('elif item.kind == "emoji" and item.value:', 1)[1].split(
-        "# Sticker items are intentionally omitted here", 1
-    )[0]
-    assert "if _custom_emoji_id(" in emoji_branch
-    assert "await message.reply(text_value, entities=entities or None)" in source
-    assert "custom_emoji_id=emoji_id" in emoji_branch
+    from types import SimpleNamespace
+    import asyncio
+    import bot.handlers.ai_chat as chat
+
+    mapping = chat._chat_emoji_id_map()
+    cleaned = chat._strip_unmapped_emoji("Hello 😊🔥", emoji_map=mapping)
+    assert "😊" not in cleaned
+    assert "🔥" not in cleaned
+
+    text_value, entities = chat._prepare_chat_text_emojis(
+        "Hello 😊🔥", emoji_map=mapping
+    )
+    all_ids = {custom_id for ids in mapping.values() for custom_id in ids}
+    assert "😊" not in text_value and "🔥" not in text_value
+    assert entities
+    assert all(entity.type == "custom_emoji" for entity in entities)
+    assert all(entity.custom_emoji_id in all_ids for entity in entities)
+
+    sent = {}
+    async def send_message(chat_id, text, **kwargs):
+        sent["text"] = text
+        sent.update(kwargs)
+
+    async def get_sticker_set(name):
+        return SimpleNamespace(stickers=[])
+
+    async def reply(text, **kwargs):
+        sent["reply_text"] = text
+        sent.update(kwargs)
+
+    message = SimpleNamespace(
+        bot=SimpleNamespace(get_sticker_set=get_sticker_set, send_message=send_message),
+        chat=SimpleNamespace(id=123),
+        message_id=456,
+        text="hello",
+        reply=reply,
+    )
+    asyncio.run(chat._send_items(message, [SimpleNamespace(kind="emoji", value="😎")]))
+    assert sent["text"] == "😎"
+    assert len(sent["entities"]) == 1
+    assert sent["entities"][0].type == "custom_emoji"
+    assert sent["entities"][0].custom_emoji_id in mapping["😎"]
+
+    sent.clear()
+    asyncio.run(chat._send_items(message, [SimpleNamespace(kind="emoji", value="😊")]))
+    assert not sent
 
 
 def test_group_chat_answers_greetings_and_uses_seventy_thirty_participation():
@@ -634,11 +676,11 @@ def test_chat_emoji_ids_are_available_without_pack_lookup():
     # The owner supplied these Telegram IDs directly; chat must not depend on
     # get_sticker_set succeeding before it can create custom_emoji entities.
     assert chat._chat_emoji_id_map() == chat._CUSTOM_EMOJI_IDS
-    assert "6334598469746952256" in chat._chat_emoji_id_map()["🌸"]
+    assert "5429329916208379953" in chat._chat_emoji_id_map()["🌟"]
     assert "5433660888215221686" in chat._chat_emoji_id_map()["😛"]
-    entities = chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._chat_emoji_id_map())
+    entities = chat._custom_emoji_entities("Hello 🌟", emoji_map=chat._chat_emoji_id_map())
     assert len(entities) == 1
-    assert entities[0].custom_emoji_id == "6334598469746952256"
+    assert entities[0].custom_emoji_id in chat._chat_emoji_id_map()["🌟"]
 
 
 
