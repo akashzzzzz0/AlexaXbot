@@ -71,3 +71,24 @@ def test_chat_handler_does_not_send_extra_stickers_or_emoji_bubbles():
     assert "await _maybe_send_pack_sticker(message, items)" not in handler
     assert "await _maybe_send_pack_emoji(message, items)" not in handler
     assert "await _send_items(message, items, placeholder=placeholder)" in handler
+
+
+def test_owner_provided_pack_contains_all_ninety_custom_emoji_ids():
+    ids = [
+        custom_id
+        for emoji_ids in ai_chat._CUSTOM_EMOJI_IDS.values()
+        for custom_id in emoji_ids
+    ]
+    assert len(ids) == 90
+    assert len(set(ids)) == 90
+
+
+def test_roman_urdu_refusal_gets_one_matching_inline_animated_emoji():
+    text, entities = ai_chat._prepare_chat_text_emojis(
+        "Mai ye nahi kar skti",
+        emoji_map={"🙅‍♀": ["boundary-emoji-id"]},
+    )
+    assert text.endswith("🙅‍♀")
+    assert len(entities) == 1
+    assert entities[0].type == "custom_emoji"
+    assert entities[0].custom_emoji_id == "boundary-emoji-id"
