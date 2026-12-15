@@ -317,7 +317,7 @@ _MOOD_EMOJI_CANDIDATES = {
 def _emotion_category(text: str) -> str | None:
     value = (text or "").casefold()
     rules = (
-        ("funny", r"haha|hehe|lol|lmao|rofl|mazak|mazaak|funny|😂|🤣|😹|😆|😜"),
+        ("funny", r"haha|hehe|lol|lmao|rofl|mazak|mazaak|funny|hilarious|😂|🤣|😹|😆|😜"),
         ("sad", r"sad|cry|dukhi|udaas|udas|mood off|miss you|bura lag|😢|😭|🥺|💔|😔|😞"),
         ("angry", r"angry|gussa|ghussa|naraz|irritated|🙄|😡|🤬|😠|😤"),
         ("love", r"thanks|thank you|shukriya|pyaar|pyar|cute|beautiful|love|😍|🥰|😘|💕|💜|🖤"),
