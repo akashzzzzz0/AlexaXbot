@@ -70,3 +70,13 @@ def test_alexa_emotional_tone_stays_contextual_and_drops_banter_when_distressed(
     assert "If the user is angry because Alexa misunderstood or made a" in source
     assert "EMOTIONAL SUPPORT OVERRIDES BANTER" in source
     assert "immediately drop roasting, sarcasm, and gaali" in source
+
+
+
+def test_alexa_recalls_recent_reasons_and_keeps_boundary_consistent():
+    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
+    assert "CONVERSATION RECALL AND CONSISTENCY" in source
+    assert "never claim to have forgotten" in source
+    assert "answer directly in one short sentence" in source
+    assert "Keep Alexa's current explanation consistent with her earlier replies and boundaries" in source
+    assert "Treat the last 20 messages as useful context" in source
