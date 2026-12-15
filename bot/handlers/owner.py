@@ -165,7 +165,7 @@ _GROUP_REGISTRY_PAGE_SIZE = 8
 def _owner_group_page_kb(groups, action: str, page: int, page_count: int):
     builder = InlineKeyboardBuilder()
     for group in groups:
-        title = (group.title or str(group.id)).replace("\n", " ")[:42]
+        title = (group.title or str(group.id)).replace("\\n", " ")[:42]
         builder.button(text=f"👥 {title}", callback_data=f"owner:{action}:{group.id}")
     if page > 0:
         if action == "activity":
