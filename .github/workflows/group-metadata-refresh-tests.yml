@@ -21,7 +21,7 @@ jobs:
       - name: Install focused test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install aiogram==3.21.0 "SQLAlchemy>=2.0,<3" pytest
+          python -m pip install -r requirements.txt pytest
       - name: Compile changed Python files
         run: python -m compileall -q bot/services/group_registry.py bot/handlers/owner.py bot/handlers/owner_group_message.py tests/test_group_registry.py
       - name: Run group registry regression tests
