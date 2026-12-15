@@ -1,6 +1,7 @@
 import asyncio
 import tempfile
 import unittest
+import aiosqlite
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -74,6 +75,36 @@ class RankingsStoreTests(unittest.TestCase):
             rows, total = await rankings_store.get_rankings(-1001, "overall")
             self.assertEqual(total, 11)
             self.assertEqual(rows[0]["message_count"], 11)
+
+        asyncio.run(scenario())
+
+    def test_existing_tracked_members_do_not_receive_new_feature_welcome(self):
+        async def scenario():
+            async with aiosqlite.connect(rankings_store._DB_PATH) as db:
+                await db.execute("""
+                    CREATE TABLE ranking_totals (
+                        group_id INTEGER NOT NULL,
+                        user_id INTEGER NOT NULL,
+                        username TEXT,
+                        first_name TEXT NOT NULL,
+                        message_count INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY (group_id, user_id)
+                    )
+                """)
+                await db.execute(
+                    "INSERT INTO ranking_totals VALUES(?,?,?,?,?)",
+                    (-1001, 77, None, "Existing Member", 12),
+                )
+                await db.commit()
+
+            rankings_store._READY = False
+            should_announce = await rankings_store.record_group_message(
+                _message(-1001, 77, "Existing Member", "one more")
+            )
+            self.assertFalse(should_announce)
+            rows, total = await rankings_store.get_rankings(-1001, "overall")
+            self.assertEqual(total, 13)
+            self.assertEqual(rows[0]["message_count"], 13)
 
         asyncio.run(scenario())
 
