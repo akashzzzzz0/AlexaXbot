@@ -2,13 +2,14 @@
 import asyncio
 import html
 import os
+from functools import lru_cache
 from io import BytesIO
 
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import (
     BufferedInputFile, CallbackQuery, InlineKeyboardButton,
-    InlineKeyboardMarkup, InputMediaPhoto, Message,
+    InlineKeyboardMarkup, Message,
 )
 from PIL import Image, ImageDraw, ImageFont
 import structlog
@@ -44,7 +45,8 @@ def _keyboard(selected: str) -> InlineKeyboardMarkup:
     ])
 
 
-def _leaderboard_image(period: str) -> BufferedInputFile:
+@lru_cache(maxsize=1)
+def _leaderboard_image_bytes() -> bytes:
     """Create a compact neon banner locally so /rankings always has an attached image."""
     width, height = 1200, 720
     image = Image.new("RGB", (width, height), (9, 5, 25))
@@ -77,10 +79,8 @@ def _leaderboard_image(period: str) -> BufferedInputFile:
 
     def draw_tab(label: str, key: str, bounds):
         left, top, right, bottom = bounds
-        active = key == period
         draw.rounded_rectangle(bounds, radius=23,
-                               fill=(91, 25, 168) if active else (24, 13, 49),
-                               outline=(226, 158, 255) if active else (112, 58, 170), width=4)
+                               fill=(24, 13, 49), outline=(112, 58, 170), width=4)
         box = draw.textbbox((0, 0), label, font=tab_font)
         draw.text((left + (right - left - box[2] + box[0]) / 2, top + 20), label,
                   font=tab_font, fill=(255, 245, 255))
@@ -102,7 +102,12 @@ def _leaderboard_image(period: str) -> BufferedInputFile:
                   font=row_font, fill=(221, 205, 255))
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
-    return BufferedInputFile(output.getvalue(), filename="alexa-leaderboard.png")
+    return output.getvalue()
+
+
+def _leaderboard_image(period: str = "today") -> BufferedInputFile:
+    # Reuse the same static banner; the selected period is indicated by buttons.
+    return BufferedInputFile(_leaderboard_image_bytes(), filename="alexa-leaderboard.png")
 
 
 def _render(rows, total: int, period: str, recap: str) -> str:
@@ -210,8 +215,9 @@ async def rankings_period_callback(callback: CallbackQuery):
     await callback.answer()
     try:
         caption = await _build_view(callback.message.chat.id, period)
-        updated = await callback.message.edit_media(
-            media=InputMediaPhoto(media=_leaderboard_image(period), caption=caption),
+        # A tab tap only changes text and buttons; never re-upload the banner.
+        updated = await callback.message.edit_caption(
+            caption=caption,
             reply_markup=_keyboard(period),
         )
         asyncio.create_task(_refresh_recap(updated, callback.message.chat.id, period, caption))
