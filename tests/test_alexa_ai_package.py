@@ -115,7 +115,7 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "do not escalate into romantic-partner roleplay" in source
     assert "do not append another" in source
     assert "1-2 short sentences" not in source
-    assert '"HISTORY_LIMIT": "20"' in source
+    assert '"HISTORY_LIMIT": "40"' in source
     assert '"MAX_TOKENS": "320"' in source
     assert '"PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,openrouter"' in source
     assert all(name not in source for name in (
