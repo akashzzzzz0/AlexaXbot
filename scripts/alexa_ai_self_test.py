@@ -36,20 +36,26 @@ def item_text(items) -> str:
 
 
 async def main() -> int:
-    provider_env_names = [
-        "GROQ_API_KEY", "GROQ_API_KEYS", "CLOUDFLARE_API_TOKEN",
-        "CLOUDFLARE_API_TOKENS", "CLOUDFLARE_ACCOUNT_ID",
-        "GEMINI_API_KEY", "GEMINI_API_KEYS", "OPENAI_API_KEY",
-        "OPENROUTER_API_KEY",
-    ]
-    provider_env_names += [f"GROQ_API_KEY_{i}" for i in range(1, 9)]
-    provider_env_names += [f"GEMINI_API_KEY_{i}" for i in range(1, 9)]
-    provider_env_names += [
-        name
-        for i in range(2, 6)
-        for name in (f"CLOUDFLARE_API_TOKEN_{i}", f"CLOUDFLARE_ACCOUNT_ID_{i}")
-    ]
-    configured = any(os.getenv(key) for key in provider_env_names)
+    groq_configured = any(os.getenv(key) for key in (
+        "GROQ_API_KEY", "GROQ_API_KEYS",
+        *(f"GROQ_API_KEY_{i}" for i in range(1, 9)),
+    ))
+    gemini_configured = any(os.getenv(key) for key in (
+        "GEMINI_API_KEY", "GEMINI_API_KEYS",
+        *(f"GEMINI_API_KEY_{i}" for i in range(1, 9)),
+    ))
+    cloudflare_configured = any(
+        os.getenv(f"CLOUDFLARE_ACCOUNT_ID{suffix}")
+        and os.getenv(f"CLOUDFLARE_API_TOKEN{suffix}")
+        for suffix in ("", "_2", "_3", "_4", "_5")
+    )
+    other_provider_configured = any(os.getenv(key) for key in (
+        "OPENAI_API_KEY", "OPENROUTER_API_KEY", "OLLAMA_API_KEY",
+    ))
+    configured = (
+        groq_configured or gemini_configured
+        or cloudflare_configured or other_provider_configured
+    )
     # Use an ephemeral DB on the GitHub runner; never read/write FadeHost data.
     temp_dir = tempfile.TemporaryDirectory(prefix="alexa-ai-self-test-")
     os.environ["ALEXA_AI_DB_PATH"] = str(Path(temp_dir.name) / "test-memory.sqlite3")
