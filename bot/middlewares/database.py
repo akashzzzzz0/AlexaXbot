@@ -210,6 +210,24 @@ class DatabaseMiddleware(BaseMiddleware):
                         db_group = await self._get_or_create_group(session, chat)
                         data["db_group"] = db_group
 
+                        # Telegram emits migration service messages on the old and
+                        # new chat. Persist the replacement delivery ID immediately,
+                        # without changing the internal Group primary key or touching
+                        # any group-member/settings records.
+                        if isinstance(event, Update) and event.message:
+                            migrated_to = getattr(event.message, "migrate_to_chat_id", None)
+                            migrated_from = getattr(event.message, "migrate_from_chat_id", None)
+                            if migrated_to:
+                                db_group.telegram_chat_id = int(migrated_to)
+                            elif migrated_from:
+                                previous_group = await session.get(Group, int(migrated_from))
+                                if previous_group:
+                                    previous_group.telegram_chat_id = int(chat.id)
+                                    previous_group.title = chat.title or previous_group.title
+                                    previous_group.username = chat.username
+                                    previous_group.type = chat.type
+                                    previous_group.is_active = True
+
                         # Track the actual target of chat_member updates. This lets
                         # ALEXA remember members who join/leave without needing to
                         # enumerate the entire Telegram member list.
