@@ -802,41 +802,69 @@ def _custom_emoji_entities(
 
 
 async def _send_items(message: Message, items, placeholder: Message | None = None) -> None:
-    """Render every generated part as one concise Telegram reply for this user message."""
     await _load_reaction_packs(message.bot)
-    parts = []
+    first = True
     for item in items:
-        if item.kind == "text" and str(item.value or "").strip():
-            parts.append(str(item.value).strip())
+        if item.kind == "text" and item.value.strip():
+            # Chat output is strict: if Telegram cannot load the requested pack,
+            # ordinary Unicode emoji are removed rather than silently substituted.
+            chat_emoji_map = _chat_emoji_id_map()
+            text_value, entities = _prepare_chat_text_emojis(
+                item.value,
+                str(message.text or message.caption or ""),
+                emoji_map=chat_emoji_map,
+            )
+            text_value = text_value[:4000]
+            if not text_value.strip():
+                continue
+            if first and placeholder is not None:
+                await placeholder.edit_text(text_value, entities=entities or None)
+            elif first:
+                # Anchor Alexa's first visible answer to the exact user message.
+                await message.reply(text_value, entities=entities or None)
+            else:
+                await message.bot.send_message(
+                    message.chat.id,
+                    text_value,
+                    entities=entities or None,
+                    reply_parameters=ReplyParameters(message_id=message.message_id),
+                )
+            first = False
         elif item.kind == "emoji" and item.value:
-            # Custom emoji stay inline with the text; never send a second emoji message.
-            if _custom_emoji_id(str(item.value), emoji_map=_chat_emoji_id_map()):
-                parts.append(str(item.value))
-        # Sticker items are intentionally omitted here: a separate sticker would
-        # violate the one-incoming-message -> one-outgoing-message contract.
-        # Unmapped emoji-only items are intentionally dropped; no Unicode fallback.
-
-    combined = " ".join(" ".join(parts).split())
-    text_value, entities = _prepare_chat_text_emojis(
-        combined,
-        str(message.text or message.caption or ""),
-        emoji_map=_chat_emoji_id_map(),
-    )
-    text_value = text_value[:4000].strip()
-    if not text_value:
-        if placeholder is not None:
-            try:
-                await placeholder.delete()
-            except Exception:
-                logger.debug("Could not remove empty chat placeholder", exc_info=True)
-        return
-
-    if placeholder is not None:
-        await placeholder.edit_text(text_value, entities=entities or None)
-    else:
-        # Exactly one Telegram send per incoming message, with premium emoji
-        # represented as custom_emoji entities inside this same text message.
-        await message.reply(text_value, entities=entities or None)
+            emoji_id = _custom_emoji_id(item.value, emoji_map=_chat_emoji_id_map())
+            if emoji_id:
+                if first and placeholder is not None:
+                    try:
+                        await placeholder.delete()
+                    except Exception:
+                        logger.debug("Could not remove temporary chat placeholder", exc_info=True)
+                entity_length = len(item.value.encode("utf-16-le")) // 2
+                await message.bot.send_message(
+                    message.chat.id, item.value,
+                    entities=[MessageEntity(
+                        type="custom_emoji", offset=0, length=entity_length,
+                        custom_emoji_id=emoji_id,
+                    )],
+                    reply_parameters=ReplyParameters(message_id=message.message_id),
+                )
+                first = False
+            # Unmapped emoji-only items are intentionally dropped: no Unicode fallback.
+        elif item.kind == "sticker" and item.value:
+            if first and placeholder is not None:
+                try:
+                    await placeholder.delete()
+                except Exception:
+                    logger.debug("Could not remove temporary chat placeholder", exc_info=True)
+            await message.bot.send_sticker(
+                message.chat.id, item.value,
+                reply_parameters=ReplyParameters(message_id=message.message_id),
+            )
+            first = False
+    if first and placeholder is not None:
+        try:
+            await placeholder.delete()
+        except Exception:
+            logger.debug("Could not remove empty chat placeholder", exc_info=True)
 
 
 @router.message(
@@ -902,6 +930,8 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
             )
         if items:
             await _send_items(message, items, placeholder=placeholder)
+            await _maybe_send_pack_sticker(message, items)
+            await _maybe_send_pack_emoji(message, items)
         elif placeholder is not None:
             await placeholder.delete()
     except Exception:
