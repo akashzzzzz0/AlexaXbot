@@ -106,6 +106,9 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "your last reply" in source
     assert "Never offer a list of capabilities unless the user explicitly asks what you can do" in source
     assert "CONVERSATION CONTINUITY IS CRITICAL" in source
+    assert "UNSPOKEN THOUGHTS AND FOLLOW-UPS" in source
+    assert "Never pretend to know what the sender was about to say" in source
+    assert "do not repeat" in source
     assert "Once the user has answered a question" in source
     assert "Treat short name-only messages in an ongoing conversation" in source
     assert "Understand nickname statements across word orders" in source
