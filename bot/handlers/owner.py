@@ -2160,6 +2160,8 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
 
     for initial_target_id, group in targets:
         group_name = group.title or str(group.id)
+        if group.username:
+            group_name = f"{group_name} (@{group.username})"
         target_id = int(group.telegram_chat_id or initial_target_id)
         delivered = False
         last_error = None
