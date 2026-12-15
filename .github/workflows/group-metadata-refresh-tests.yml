@@ -1,0 +1,28 @@
+name: Group metadata refresh regression tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "bot/services/group_registry.py"
+      - "bot/handlers/owner.py"
+      - "bot/handlers/owner_group_message.py"
+      - "tests/test_group_registry.py"
+      - ".github/workflows/group-metadata-refresh-tests.yml"
+
+jobs:
+  group-metadata-refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install focused test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install aiogram==3.21.0 "SQLAlchemy>=2.0,<3" pytest
+      - name: Compile changed Python files
+        run: python -m compileall -q bot/services/group_registry.py bot/handlers/owner.py bot/handlers/owner_group_message.py tests/test_group_registry.py
+      - name: Run group registry regression tests
+        run: PYTHONPATH=. python -m pytest -q tests/test_group_registry.py
