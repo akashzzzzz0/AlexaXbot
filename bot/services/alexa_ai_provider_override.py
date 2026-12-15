@@ -11,7 +11,24 @@ import httpx
 from .config import DEFAULT_ORDER, PROVIDERS, get_keys
 
 log = logging.getLogger("alexa.providers")
-_THINK = re.compile(r"<think>.*?(?:</think>|\Z)", re.S | re.I)
+_THINK = re.compile(r"<think>.*?(?:</think>|\\Z)", re.S | re.I)
+MAX_REPLY_TOKENS = 128
+MAX_HISTORY_MESSAGES = 6
+
+
+def _compact_messages(messages):
+    """Keep system instructions and only the latest conversational turns."""
+    if not isinstance(messages, list):
+        return messages
+    system_messages = [
+        message for message in messages
+        if isinstance(message, dict) and message.get("role") == "system"
+    ]
+    conversation = [
+        message for message in messages
+        if isinstance(message, dict) and message.get("role") != "system"
+    ]
+    return system_messages + conversation[-MAX_HISTORY_MESSAGES:]
 
 
 class Endpoint:
@@ -109,6 +126,8 @@ class ProviderPool:
 
     async def chat(self, messages, max_tokens=250, temperature=0.9):
         deadline = time.time() + self.deadline
+        messages = _compact_messages(messages)
+        max_tokens = min(max(int(max_tokens), 1), MAX_REPLY_TOKENS)
         for endpoint in self._candidates():
             if time.time() > deadline:
                 return None
@@ -154,7 +173,7 @@ class ProviderPool:
                 return max(1.0, reset - now if reset > 1_000_000_000 else reset)
             except (TypeError, ValueError):
                 duration = re.fullmatch(
-                    r"(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?",
+                    r"(?:(\\d+)d)?(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s)?",
                     str(value).strip().lower(),
                 )
                 if duration and any(duration.groups()):
@@ -175,7 +194,7 @@ class ProviderPool:
                 if isinstance(item, dict):
                     delay = item.get("retryDelay")
                     if isinstance(delay, str):
-                        match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)(ms|s|m)", delay.strip())
+                        match = re.fullmatch(r"([0-9]+(?:\\.[0-9]+)?)(ms|s|m)", delay.strip())
                         if match:
                             amount, unit = float(match.group(1)), match.group(2)
                             seconds = amount / 1000 if unit == "ms" else amount * (60 if unit == "m" else 1)
@@ -222,7 +241,7 @@ class ProviderPool:
         body = {
             "model": endpoint.model,
             "messages": messages,
-            "max_tokens": max(max_tokens, endpoint.min_tokens),
+            "max_tokens": min(max(max_tokens, endpoint.min_tokens), MAX_REPLY_TOKENS),
             "temperature": temperature,
             **endpoint.extra,
         }
