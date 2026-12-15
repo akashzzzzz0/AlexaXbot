@@ -19,6 +19,24 @@ def membership_is_live(member) -> bool:
     return True
 
 
+def sync_group_metadata(group: Group, chat) -> bool:
+    """Refresh mutable Telegram metadata without changing the stable chat ID."""
+    changed = False
+    title = getattr(chat, "title", None)
+    username = getattr(chat, "username", None)
+    chat_type = getattr(chat, "type", None)
+    if title and group.title != title:
+        group.title = title
+        changed = True
+    if group.username != username:
+        group.username = username
+        changed = True
+    if chat_type and group.type != chat_type:
+        group.type = chat_type
+        changed = True
+    return changed
+
+
 def _is_definitive_removal_error(error: Exception) -> bool:
     message = str(error).lower()
     return any(marker in message for marker in (
@@ -28,10 +46,10 @@ def _is_definitive_removal_error(error: Exception) -> bool:
 
 
 async def get_live_groups(session: AsyncSession, bot) -> list[Group]:
-    """Return groups confirmed by Telegram; retire only definite removals.
+    """Return live groups and refresh their current Telegram title/username.
 
-    Checks are concurrency-limited. Temporary/network/API errors do not mark
-    a group inactive, preventing transient outages from deleting valid entries.
+    Membership is retired only on definitive Telegram removal responses.
+    Metadata refresh failures are non-fatal and never deactivate a group.
     """
     groups = list((await session.scalars(
         select(Group).where(Group.is_active.is_(True)).order_by(Group.title.asc())
@@ -60,6 +78,17 @@ async def get_live_groups(session: AsyncSession, bot) -> list[Group]:
             if not membership_is_live(member):
                 removed_ids.add(group.id)
                 return False
+
+            # Telegram chat IDs remain stable when only the title or public
+            # username changes. Fetch the current Chat object and update the
+            # existing row rather than creating a second registry entry.
+            try:
+                chat = await bot.get_chat(group.id)
+                sync_group_metadata(group, chat)
+            except Exception:
+                # Keep the last known metadata; a transient getChat failure
+                # must not hide a group or mark it inactive.
+                pass
             return True
 
     results = await asyncio.gather(*(check(group) for group in groups))
@@ -67,5 +96,14 @@ async def get_live_groups(session: AsyncSession, bot) -> list[Group]:
         for group in groups:
             if group.id in removed_ids:
                 group.is_active = False
+    if removed_ids or any(
+        group in groups and getattr(group, "_sa_instance_state", None) is not None
+        for group in []
+    ):
         await session.commit()
+    else:
+        # Persist metadata refreshes without forcing a commit on every lookup
+        # when the session has no dirty Group rows.
+        if session.dirty:
+            await session.commit()
     return [group for group, is_live in zip(groups, results) if is_live]
