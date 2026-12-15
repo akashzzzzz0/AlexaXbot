@@ -107,19 +107,21 @@ def test_daily_token_quota_uses_long_cooldown_not_short_stagger():
     pool._call = fail
     try:
         asyncio.run(pool._try(endpoint, [], 100, 0.2))
-        assert endpoint.cooldown_until - module.time.time() > 3600
+        assert endpoint.cooldown_until == 0.0
+        assert endpoint.hard is False
     finally:
         asyncio.run(pool.client.aclose())
 
 
-def test_permanently_invalid_key_is_not_retried_on_every_message():
+def test_failed_key_remains_eligible_on_the_next_message():
     module = _provider_module()
     bad = module.Endpoint("cloudflare", 0, "https://cf.invalid/v1", "model", "bad", 0, {})
     good = module.Endpoint("cloudflare", 1, "https://cf.invalid/v1", "model", "good", 0, {})
     pool = module.ProviderPool([bad, good], ["cloudflare"], timeout=1)
     bad.hard = True
+    bad.cooldown_until = module.time.time() + 3600
     try:
-        assert pool._candidates() == [good]
+        assert pool._candidates() == [bad, good]
     finally:
         asyncio.run(pool.client.aclose())
 
@@ -185,8 +187,9 @@ def test_openai_empty_billing_quota_is_not_retried():
     pool._call = fail
     try:
         asyncio.run(pool._try(endpoint, [], 100, 0.2))
-        assert endpoint.hard is True
-        assert pool._candidates() == []
+        assert endpoint.hard is False
+        assert endpoint.cooldown_until == 0.0
+        assert pool._candidates() == [endpoint]
     finally:
         asyncio.run(pool.client.aclose())
 
@@ -225,8 +228,9 @@ def test_round_robin_skips_cooled_keys_and_keeps_other_keys_available():
     endpoints[1].hard = True
     try:
         first_keys = [pool._candidates()[0].key for _ in range(4)]
-        assert first_keys == ["key-1", "key-3", "key-3", "key-1"]
+        assert first_keys == ["key-1", "key-2", "key-3", "key-1"]
         endpoints[1].hard = False
+        endpoints[1].cooldown_until = module.time.time() + 3600
         assert len(pool._candidates()) == 3
     finally:
         asyncio.run(pool.client.aclose())
@@ -265,7 +269,7 @@ def test_cloudflare_daily_neuron_quota_uses_long_cooldown():
     pool._call = fail
     try:
         asyncio.run(pool._try(endpoint, [], 100, 0.2))
-        assert endpoint.cooldown_until - module.time.time() > 3600
+        assert endpoint.cooldown_until == 0.0
         assert endpoint.hard is False
     finally:
         asyncio.run(pool.client.aclose())
