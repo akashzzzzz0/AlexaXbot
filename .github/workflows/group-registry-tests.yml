@@ -1,0 +1,26 @@
+name: Group registry regression tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "bot/services/group_registry.py"
+      - "tests/test_group_registry.py"
+      - ".github/workflows/group-registry-tests.yml"
+
+jobs:
+  group-registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install focused test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install aiogram==3.21.0 "SQLAlchemy>=2.0,<3" pytest
+      - name: Compile registry service and tests
+        run: python -m compileall -q bot/services/group_registry.py tests/test_group_registry.py
+      - name: Run group registry tests
+        run: PYTHONPATH=. python -m pytest -q tests/test_group_registry.py
