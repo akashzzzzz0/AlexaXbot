@@ -563,18 +563,65 @@ async def _send_owner_request(
            else "❌ <b>Verification did not pass.</b>" if live_resolved
            else "⚠️ <b>Group identity is not yet confirmed.</b>")
     )
-    text = (
+    # Keep the actionable owner alert short and reliable. The previous combined
+    # report could exceed Telegram's 4096-character message limit; the exception
+    # was swallowed, leaving a saved request with no owner notification.
+    notification = (
         "📣 <b>NEW FREE GROUP PROMOTION REQUEST</b>\n\n"
-        f"{live_report_text}\n\n"
+        f"👥 <b>{escape(request.group_title)}</b>\n"
+        f"🔗 <b>Submitted link:</b> {escape(request.group_link)}\n"
+        f"🆔 <b>Group ID:</b> <code>{request.group_id if group_resolved else 'Not available'}</code>\n"
+        f"🤖 Alexa membership: <b>{escape(live_status.title()) if live_resolved else 'UNKNOWN'}</b>\n"
+        f"👑 Alexa administrator: <b>{'YES' if live_admin else 'NO' if live_resolved else 'UNKNOWN'}</b>\n"
+        f"🔗 Invite Users permission: <b>{'YES' if live_invite else 'NO' if live_resolved else 'UNKNOWN'}</b>\n\n"
         f"👤 Requester ID: <code>{request.user_id}</code>\n"
         f"📋 Request: <code>#{request.id}</code>\n\n"
-        "<b>Available owner actions:</b> Verify Group or Reject. After live verification succeeds, Alexa will post a verification notice in that group and show Approve & Publish."
+        "<b>Available actions:</b> Verify Group or Reject. After live verification succeeds, "
+        "Alexa will post a verification notice in that group and show Approve & Publish."
     )
     try:
-        await bot.send_message(owner_id, text, parse_mode="HTML", reply_markup=_request_keyboard(request.id), disable_web_page_preview=True)
+        await bot.send_message(
+            owner_id, notification, parse_mode="HTML",
+            reply_markup=_request_keyboard(request.id), disable_web_page_preview=True,
+        )
     except Exception:
-        # The request remains available in Owner Panel → Promotion Requests.
-        pass
+        logger.exception(
+            "Could not deliver group promotion owner alert",
+            owner_id=owner_id, request_id=request.id, group_id=request.group_id,
+        )
+        # Retry with a minimal plain-text alert so formatting/length issues
+        # cannot hide the actionable request from the owner.
+        fallback = (
+            "NEW FREE GROUP PROMOTION REQUEST\n"
+            f"Request #{request.id} | Requester {request.user_id}\n"
+            f"Group: {request.group_title}\n"
+            f"Link: {request.group_link}"
+        )
+        try:
+            await bot.send_message(
+                owner_id, fallback, reply_markup=_request_keyboard(request.id),
+                disable_web_page_preview=True,
+            )
+        except Exception:
+            logger.exception(
+                "Group promotion owner alert fallback also failed",
+                owner_id=owner_id, request_id=request.id,
+            )
+            return
+
+    # Send the detailed permission report separately from the actionable alert.
+    # A long diagnostic can fail without suppressing the Verify/Reject buttons.
+    try:
+        await bot.send_message(
+            owner_id, live_report_text, parse_mode="HTML",
+            disable_web_page_preview=True,
+        )
+    except Exception:
+        logger.warning(
+            "Could not deliver detailed group promotion report",
+            owner_id=owner_id, request_id=request.id, exc_info=True,
+        )
+
 
 @router.message(StateFilter(None), F.chat.type == ChatType.PRIVATE, F.forward_origin)
 async def capture_promotion_channel(message: Message, db_session: AsyncSession, **kwargs):
@@ -605,6 +652,10 @@ async def capture_promotion_channel(message: Message, db_session: AsyncSession, 
 
 @router.message(StateFilter(None), F.chat.type == ChatType.PRIVATE, F.text.regexp(_TRIGGER_RE))
 async def receive_group_promotion_link(message: Message, db_session: AsyncSession, **kwargs):
+    # The owner uses Inbox/Reply to deliver arbitrary links to users. Those
+    # owner-authored messages are never promotion submissions.
+    if message.from_user and _is_owner(message.from_user.id):
+        return
     text = (message.text or "").strip()
     match = _LINK_RE.search(text)
     if not match:
@@ -1070,12 +1121,17 @@ async def set_group_promotion_opt_in(message: Message, db_session: AsyncSession,
 
 
 @router.message(
+    StateFilter(None),
     F.chat.type == ChatType.PRIVATE,
     F.text.regexp(_PROMOTION_STATUS_RE),
 )
 async def answer_promotion_status(message: Message, db_session: AsyncSession, **kwargs):
     """Answer promotion follow-ups from the user's actual request status."""
-    if not message.from_user or (message.text or "").lstrip().startswith("/"):
+    if (
+        not message.from_user
+        or _is_owner(message.from_user.id)
+        or (message.text or "").lstrip().startswith("/")
+    ):
         return
 
     request = await db_session.scalar(

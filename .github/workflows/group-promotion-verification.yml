@@ -6,6 +6,7 @@ on:
     paths:
       - "bot/handlers/group_promotion.py"
       - "tests/test_group_promotion_verification.py"
+      - "tests/test_owner_inbox_promotion_isolation.py"
       - ".github/workflows/group-promotion-verification.yml"
 
 jobs:
