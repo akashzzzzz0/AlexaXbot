@@ -6,6 +6,7 @@ on:
     branches:
       - feat/lightweight-alexa-ai-self-tests
     paths:
+      - "bot/config.py"
       - "scripts/alexa_ai_self_test.py"
       - ".github/workflows/alexa-ai-self-test.yml"
 
