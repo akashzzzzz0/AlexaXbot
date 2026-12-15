@@ -49,7 +49,9 @@ def test_live_custom_emoji_pack_loader_keeps_only_animated_pack_ids(monkeypatch)
         "🌸": ["animated-rose"],
         "❤️": ["video-heart"],
     }
-    assert ai_chat._chat_emoji_id_map() == ai_chat._EMOJI_PACK_CUSTOM_IDS
+    # Live pack discovery is retained for legacy/non-chat consumers only.
+    # Alexa chat accepts only explicitly owner-mapped IDs.
+    assert ai_chat._chat_emoji_id_map() == {}
     assert ai_chat._CUSTOM_EMOJI_IDS == {}
 
 
@@ -74,7 +76,6 @@ def test_alexa_chat_keeps_owner_custom_emoji_ids_when_live_pack_is_unavailable(m
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", False)
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {})
 
-    assert ai_chat._emoji_id_map() == owner_ids
     assert ai_chat._chat_emoji_id_map() == owner_ids
     entities = ai_chat._custom_emoji_entities("Hello 🌸", emoji_map=ai_chat._chat_emoji_id_map())
     assert len(entities) == 1
@@ -82,14 +83,15 @@ def test_alexa_chat_keeps_owner_custom_emoji_ids_when_live_pack_is_unavailable(m
     assert ai_chat._strip_unmapped_emoji("Hello 😊 🌸", emoji_map={}) == "Hello"
 
 
-def test_alexa_chat_entities_merge_owner_and_live_pack_ids(monkeypatch):
+def test_alexa_chat_never_expands_owner_allowlist_with_live_pack_discovery(monkeypatch):
     from bot.handlers import ai_chat
 
     monkeypatch.setattr(ai_chat, "_CUSTOM_EMOJI_IDS", {})
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", True)
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["pack-rose-id"]})
     emoji_map = ai_chat._chat_emoji_id_map()
-    assert ai_chat._custom_emoji_entities("Hello 🌸", emoji_map=emoji_map)[0].custom_emoji_id == "pack-rose-id"
+    assert emoji_map == {}
+    assert ai_chat._custom_emoji_entities("Hello 🌸", emoji_map=emoji_map) == []
     assert ai_chat._custom_emoji_entities("Hello 😊", emoji_map=emoji_map) == []
 
 
