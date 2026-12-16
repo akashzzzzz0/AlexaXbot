@@ -43,7 +43,7 @@ def _configured_model(env_name: str, setting_value: str, default: str) -> str:
 def _configure_environment() -> None:
     from bot.config import settings, get_gemini_api_key
 
-    # Keep every Cloudflare account paired with its own token, including #5.
+    # Keep every Cloudflare account paired with its own token, including #6.
     paired = []
     env_accounts = _parts(os.getenv("CLOUDFLARE_ACCOUNT_IDS", ""))
     env_tokens = _parts(os.getenv("CLOUDFLARE_API_TOKENS", ""))
@@ -51,7 +51,7 @@ def _configure_environment() -> None:
         pair = (account, token)
         if all(pair) and pair not in paired:
             paired.append(pair)
-    for suffix in ("", "_2", "_3", "_4", "_5"):
+    for suffix in ("", "_2", "_3", "_4", "_5", "_6"):
         account = str(getattr(settings, f"CLOUDFLARE_ACCOUNT_ID{suffix}", "") or "").strip()
         token = str(getattr(settings, f"CLOUDFLARE_API_TOKEN{suffix}", "") or "").strip()
         pair = (account, token)
