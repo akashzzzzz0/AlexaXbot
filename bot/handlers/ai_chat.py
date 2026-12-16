@@ -185,7 +185,7 @@ def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> boo
 
 def _is_single_word_group_message(text: str) -> bool:
     """Identify one-word group posts, such as the entries sent during word games."""
-    words = re.findall(r"[^\\W_]+(?:['’\\-][^\\W_]+)*", str(text or ""), flags=re.UNICODE)
+    words = re.findall(r"[^\W_]+(?:['’-][^\W_]+)*", str(text or ""), flags=re.UNICODE)
     return len(words) == 1
 
 
