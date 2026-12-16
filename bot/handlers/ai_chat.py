@@ -264,12 +264,25 @@ def _emoji_id_map() -> dict[str, list[str]]:
 
 
 def _chat_emoji_id_map() -> dict[str, list[str]]:
-    """Return only the 50 exact custom-emoji IDs supplied by the owner.
+    """Return owner-approved IDs only after confirming they exist in the live animated pack.
 
-    Live sticker-set lookup is deliberately not merged into chat output: it can
-    return IDs outside the approved list and make Telegram rendering inconsistent.
+    The hard-coded owner list is an allowlist, not proof that an ID is still
+    present in Telegram's current pack. Intersect it with the IDs returned by
+    get_sticker_set so stale, mistyped, or non-pack IDs are never sent.
     """
-    return {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}
+    if not _EMOJI_PACK_LOADED or not _EMOJI_PACK_CUSTOM_IDS:
+        return {}
+    live_ids = {
+        str(custom_id)
+        for ids in _EMOJI_PACK_CUSTOM_IDS.values()
+        for custom_id in ids
+    }
+    verified: dict[str, list[str]] = {}
+    for emoji, owner_ids in _CUSTOM_EMOJI_IDS.items():
+        matches = [str(custom_id) for custom_id in owner_ids if str(custom_id) in live_ids]
+        if matches:
+            verified[emoji] = matches
+    return verified
 
 
 def _pack_emoji_for_context(text: str, emoji_map=None) -> str | None:
