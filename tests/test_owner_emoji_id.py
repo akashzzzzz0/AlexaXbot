@@ -80,7 +80,9 @@ class CustomEmojiExtractionTests(unittest.TestCase):
         ), patch.object(
             ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌟": ["live-pack-id"], "✨": ["live-star"]}
         ):
-            self.assertEqual(ai_chat._chat_emoji_id_map(), {"🌟": ["owner-id"]})
+            # Owner IDs are usable in chat only when the live pack confirms
+            # the exact same ID; a different live ID must fail closed.
+            self.assertEqual(ai_chat._chat_emoji_id_map(), {})
 
     def test_empty_entities_return_no_matches(self):
         self.assertEqual(_extract_custom_emoji_ids("plain text", []), [])
