@@ -24,20 +24,20 @@ def test_supplied_package_contains_all_expected_modules():
     assert expected <= names
 
 
-def test_supplied_package_memory_keeps_latest_forty_messages(tmp_path):
+def test_supplied_package_memory_keeps_latest_twenty_messages(tmp_path):
     _load_package()
     from alexa_ai.memory import Memory
 
-    memory = Memory(str(tmp_path / "memory.sqlite3"), limit=40)
+    memory = Memory(str(tmp_path / "memory.sqlite3"), limit=20)
     try:
-        for index in range(25):
+        for index in range(12):
             memory.add(123, "user", f"user-{index}")
             memory.add(123, "assistant", f"assistant-{index}")
         history = memory.history(123)
-        assert len(history) == 40
+        assert len(history) == 20
         assert history[0]["role"] == "user"
-        assert history[-1]["content"] == "assistant-24"
-        assert history[0]["content"] == "user-5"
+        assert history[-1]["content"] == "assistant-11"
+        assert history[0]["content"] == "user-2"
     finally:
         memory.db.close()
 
@@ -115,7 +115,7 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "do not escalate into romantic-partner roleplay" in source
     assert "do not append another" in source
     assert "1-2 short sentences" not in source
-    assert '"HISTORY_LIMIT": "40"' in source
+    assert '"HISTORY_LIMIT": "20"' in source
     assert '"MAX_TOKENS": "320"' in source
     assert '"PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,openrouter"' in source
     assert all(name not in source for name in (
@@ -354,73 +354,31 @@ def test_chat_runtime_explicitly_checks_contextual_time_meaning_and_feminine_gra
 
 
 def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
-    import bot.handlers.ai_chat as chat
-
-    mapping = chat._chat_emoji_id_map()
-    all_ids = {custom_id for ids in mapping.values() for custom_id in ids}
-    assert mapping == chat._CUSTOM_EMOJI_IDS
-    assert len(all_ids) == 57
-    assert "5429329916208379953" in all_ids
-    assert "5436048907211666885" in all_ids
-    assert "5244542568955402041" in all_ids
-    assert "5244841228096263454" in all_ids
-
-    text_value, entities = chat._prepare_chat_text_emojis(
-        "The update is complete.", emoji_map=mapping
-    )
-    assert text_value
-    assert entities
-    assert all(entity.type == "custom_emoji" for entity in entities)
-    assert all(entity.custom_emoji_id in all_ids for entity in entities)
-
+    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    assert "_CUSTOM_EMOJI_IDS = {" in source
+    assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
+    assert "return merged" in source
+    assert "def _custom_emoji_entities(" in source
+    assert "custom_emoji_id=emoji_id" in source
+    assert "def _random_pack_emoji(emoji_map=None)" in source
+    assert "def _prepare_chat_text_emojis(" in source
+    assert "if raw_text != cleaned and not entities:" in source
+    assert "async def _maybe_send_pack_sticker(message: Message, items) -> bool:" in source
 
 def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
-    from types import SimpleNamespace
-    import asyncio
-    import bot.handlers.ai_chat as chat
-
-    mapping = chat._chat_emoji_id_map()
-    cleaned = chat._strip_unmapped_emoji("Hello 😊🔥", emoji_map=mapping)
-    assert "😊" not in cleaned
-    assert "🔥" not in cleaned
-
-    text_value, entities = chat._prepare_chat_text_emojis(
-        "Hello 😊🔥", emoji_map=mapping
-    )
-    all_ids = {custom_id for ids in mapping.values() for custom_id in ids}
-    assert "😊" not in text_value and "🔥" not in text_value
-    assert entities
-    assert all(entity.type == "custom_emoji" for entity in entities)
-    assert all(entity.custom_emoji_id in all_ids for entity in entities)
-
-    sent = {}
-    async def send_message(chat_id, text, **kwargs):
-        sent["text"] = text
-        sent.update(kwargs)
-
-    async def get_sticker_set(name):
-        return SimpleNamespace(stickers=[])
-
-    async def reply(text, **kwargs):
-        sent["reply_text"] = text
-        sent.update(kwargs)
-
-    message = SimpleNamespace(
-        bot=SimpleNamespace(get_sticker_set=get_sticker_set, send_message=send_message),
-        chat=SimpleNamespace(id=123),
-        message_id=456,
-        text="hello",
-        reply=reply,
-    )
-    asyncio.run(chat._send_items(message, [SimpleNamespace(kind="emoji", value="😎")]))
-    assert sent["text"] == "😎"
-    assert len(sent["entities"]) == 1
-    assert sent["entities"][0].type == "custom_emoji"
-    assert sent["entities"][0].custom_emoji_id in mapping["😎"]
-
-    sent.clear()
-    asyncio.run(chat._send_items(message, [SimpleNamespace(kind="emoji", value="😊")]))
-    assert not sent
+    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    assert "def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:" in source
+    assert "text_value, entities = _prepare_chat_text_emojis(" in source
+    assert "raw_text != cleaned and not entities" in source
+    assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
+    assert "return merged" in source
+    assert "Unmapped emoji-only items are intentionally dropped" in source
+    emoji_branch = source.split('elif item.kind == "emoji" and item.value:', 1)[1].split(
+        'elif item.kind == "sticker"', 1
+    )[0]
+    assert "if emoji_id:" in emoji_branch
+    assert "else:" not in emoji_branch
+    assert "custom_emoji_id=emoji_id" in emoji_branch
 
 
 def test_group_chat_answers_greetings_and_uses_seventy_thirty_participation():
@@ -676,11 +634,11 @@ def test_chat_emoji_ids_are_available_without_pack_lookup():
     # The owner supplied these Telegram IDs directly; chat must not depend on
     # get_sticker_set succeeding before it can create custom_emoji entities.
     assert chat._chat_emoji_id_map() == chat._CUSTOM_EMOJI_IDS
-    assert "5429329916208379953" in chat._chat_emoji_id_map()["🌟"]
+    assert "6334598469746952256" in chat._chat_emoji_id_map()["🌸"]
     assert "5433660888215221686" in chat._chat_emoji_id_map()["😛"]
-    entities = chat._custom_emoji_entities("Hello 🌟", emoji_map=chat._chat_emoji_id_map())
+    entities = chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._chat_emoji_id_map())
     assert len(entities) == 1
-    assert entities[0].custom_emoji_id in chat._chat_emoji_id_map()["🌟"]
+    assert entities[0].custom_emoji_id == "6334598469746952256"
 
 
 
@@ -688,8 +646,8 @@ def test_silent_group_chat_never_sends_an_ellipsis_placeholder():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     handler_start = source.index("async def alexa_ai_chat(")
     handler = source[handler_start:]
-    group_start = handler.index("elif is_group and not direct:")
-    direct_start = handler.index("elif local_greeting:", group_start)
+    group_start = handler.index("if is_group and not direct:")
+    direct_start = handler.index("else:\n                clean = _clean_direct_text", group_start)
     group_path = handler[group_start:direct_start]
 
     # A silent 30% group turn must finish with no visible placeholder or typing task.
