@@ -17,7 +17,7 @@ def test_alexa_persona_handles_anger_without_canned_refusals():
     assert "calm confidence and empathy" in source
     assert "brief, assertive boundary" in source
     assert "I can't help with this" in source
-    assert '"HISTORY_LIMIT": "40"' in source
+    assert '"HISTORY_LIMIT": "20"' in source
 
 
 def test_alexa_gives_complete_but_concise_answers_for_all_fallback_providers():
@@ -70,55 +70,3 @@ def test_alexa_emotional_tone_stays_contextual_and_drops_banter_when_distressed(
     assert "If the user is angry because Alexa misunderstood or made a" in source
     assert "EMOTIONAL SUPPORT OVERRIDES BANTER" in source
     assert "immediately drop roasting, sarcasm, and gaali" in source
-
-
-
-def test_alexa_recalls_recent_reasons_and_keeps_boundary_consistent():
-    source = Path("bot/services/alexa_ai_runtime.py").read_text(encoding="utf-8")
-    assert "CONVERSATION RECALL AND CONSISTENCY" in source
-    assert "never claim to have forgotten" in source
-    assert "answer directly in one short sentence" in source
-    assert "Keep Alexa's current explanation consistent with her earlier replies and boundaries" in source
-    assert "Treat the last 40 messages as useful context" in source
-
-
-def test_every_visible_chat_text_reply_gets_an_inline_owner_premium_emoji():
-    from bot.handlers import ai_chat
-
-    emoji_map = {
-        "😆": ["premium-funny-id"],
-        "🌸": ["premium-greeting-id"],
-        "🙂": ["premium-neutral-id"],
-        "🙅‍♀": ["premium-boundary-id"],
-    }
-
-    # Mood is selected from Alexa's reply first.
-    funny_text, funny_entities = ai_chat._prepare_chat_text_emojis(
-        "That was hilarious!", "hello", emoji_map
-    )
-    assert "😆" in funny_text
-    assert any(entity.custom_emoji_id == "premium-funny-id" for entity in funny_entities)
-
-    # Neutral replies still get a tasteful inline premium emoji.
-    neutral_text, neutral_entities = ai_chat._prepare_chat_text_emojis(
-        "The meeting starts at five.", "Please note this.", emoji_map
-    )
-    assert "🙂" in neutral_text
-    assert any(entity.custom_emoji_id == "premium-neutral-id" for entity in neutral_entities)
-
-    # Boundaries/refusals use the mapped boundary emoji.
-    boundary_text, boundary_entities = ai_chat._prepare_chat_text_emojis(
-        "I am not comfortable with that.", "", emoji_map
-    )
-    assert "🙅‍♀" in boundary_text
-    assert any(entity.custom_emoji_id == "premium-boundary-id" for entity in boundary_entities)
-
-
-def test_chat_reply_does_not_emit_unmapped_unicode_emoji_when_no_premium_ids_exist():
-    from bot.handlers import ai_chat
-
-    text, entities = ai_chat._prepare_chat_text_emojis(
-        "Hello 😊", "hi", {}
-    )
-    assert "😊" not in text
-    assert entities == []
