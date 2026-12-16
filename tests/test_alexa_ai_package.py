@@ -162,7 +162,7 @@ def test_gemini_eight_keys_are_loaded_and_failover_reaches_last_key(monkeypatch)
 
         pool._try = fake_try
         answer = asyncio.run(pool.chat([{"role": "user", "content": "hello"}]))
-        assert answer == "answer-from-key-seven"
+        assert answer == "answer-from-key-eight"
         assert attempted == keys
     finally:
         asyncio.run(pool.client.aclose())
@@ -306,7 +306,7 @@ def test_provider_order_is_groq_then_cloudflare_then_gemini():
         assert answer == "fallback reply"
         assert attempted == [
             *[("groq", f"r{i}") for i in range(8)],
-            *[("cloudflare", f"c{i}") for i in range(5)],
+            *[("cloudflare", f"c{i}") for i in range(6)],
             ("gemini", "g0"),
         ]
     finally:
