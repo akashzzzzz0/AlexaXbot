@@ -46,8 +46,8 @@ def test_cloudflare_tokens_are_paired_with_distinct_account_ids(monkeypatch):
     _load_package()
     from alexa_ai.providers import ProviderPool
 
-    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_IDS", "account-one,account-two,account-three,account-four,account-five")
-    monkeypatch.setenv("CLOUDFLARE_API_TOKENS", "token-one,token-two,token-three,token-four,token-five")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_IDS", "account-one,account-two,account-three,account-four,account-five,account-six")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKENS", "token-one,token-two,token-three,token-four,token-five,token-six")
     monkeypatch.setenv("CLOUDFLARE_API_KEYS", "")
     monkeypatch.setenv("CLOUDFLARE_API_KEY", "")
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "")
@@ -55,9 +55,9 @@ def test_cloudflare_tokens_are_paired_with_distinct_account_ids(monkeypatch):
     pool = ProviderPool.from_env()
     try:
         endpoints = pool.by_provider["cloudflare"]
-        assert len(endpoints) == 5
-        assert [item.key for item in endpoints] == ["token-one", "token-two", "token-three", "token-four", "token-five"]
-        assert all(f"account-{name}" in endpoint.base for name, endpoint in zip(("one", "two", "three", "four", "five"), endpoints))
+        assert len(endpoints) == 6
+        assert [item.key for item in endpoints] == ["token-one", "token-two", "token-three", "token-four", "token-five", "token-six"]
+        assert all(f"account-{name}" in endpoint.base for name, endpoint in zip(("one", "two", "three", "four", "five", "six"), endpoints))
     finally:
         asyncio.run(pool.client.aclose())
 
@@ -137,20 +137,20 @@ def test_telegram_adapter_uses_supplied_package_not_legacy_provider_bridge():
     assert "ai_chat_provider" not in source
     assert "get_brain().pool.chat" in owner_source
 
-def test_gemini_seven_keys_are_loaded_and_failover_reaches_last_key(monkeypatch):
+def test_gemini_eight_keys_are_loaded_and_failover_reaches_last_key(monkeypatch):
     _load_package()
     from alexa_ai.providers import ProviderPool
 
-    keys = [f"gemini-key-{index}" for index in range(1, 8)]
-    monkeypatch.setenv("GEMINI_API_KEYS", ",".join(keys[:6]))
-    monkeypatch.setenv("GEMINI_API_KEY", keys[6])
+    keys = [f"gemini-key-{index}" for index in range(1, 9)]
+    monkeypatch.setenv("GEMINI_API_KEYS", ",".join(keys[:7]))
+    monkeypatch.setenv("GEMINI_API_KEY", keys[7])
     monkeypatch.setenv("GEMINI_MODEL", "gemini-3.8-flash")
     monkeypatch.setenv("PROVIDER_ORDER", "gemini")
 
     pool = ProviderPool.from_env()
     try:
         endpoints = pool.by_provider["gemini"]
-        assert len(endpoints) == 7
+        assert len(endpoints) == 8
         assert [endpoint.key for endpoint in endpoints] == keys
         assert all(endpoint.model == "gemini-3.8-flash" for endpoint in endpoints)
 
@@ -158,11 +158,11 @@ def test_gemini_seven_keys_are_loaded_and_failover_reaches_last_key(monkeypatch)
 
         async def fake_try(endpoint, messages, max_tokens, temperature):
             attempted.append(endpoint.key)
-            return "answer-from-key-seven" if endpoint.key == keys[-1] else None
+            return "answer-from-key-eight" if endpoint.key == keys[-1] else None
 
         pool._try = fake_try
         answer = asyncio.run(pool.chat([{"role": "user", "content": "hello"}]))
-        assert answer == "answer-from-key-seven"
+        assert answer == "answer-from-key-eight"
         assert attempted == keys
     finally:
         asyncio.run(pool.client.aclose())
@@ -290,8 +290,8 @@ def test_provider_order_is_groq_then_cloudflare_then_gemini():
 
     Endpoint, ProviderPool = module.Endpoint, module.ProviderPool
     groq = [Endpoint("groq", i, "https://groq.invalid/v1", "model", f"r{i}", 0, {}) for i in range(8)]
-    cloudflare = [Endpoint("cloudflare", i, f"https://cf{i}.invalid/v1", "model", f"c{i}", 0, {}) for i in range(5)]
-    gemini = [Endpoint("gemini", i, "https://gemini.invalid/v1", "model", f"g{i}", 0, {}) for i in range(7)]
+    cloudflare = [Endpoint("cloudflare", i, f"https://cf{i}.invalid/v1", "model", f"c{i}", 0, {}) for i in range(6)]
+    gemini = [Endpoint("gemini", i, "https://gemini.invalid/v1", "model", f"g{i}", 0, {}) for i in range(8)]
     pool = ProviderPool(groq + cloudflare + gemini, ["groq", "cloudflare", "gemini"], timeout=1)
     pool.deadline = 90
     attempted = []
@@ -306,7 +306,7 @@ def test_provider_order_is_groq_then_cloudflare_then_gemini():
         assert answer == "fallback reply"
         assert attempted == [
             *[("groq", f"r{i}") for i in range(8)],
-            *[("cloudflare", f"c{i}") for i in range(5)],
+            *[("cloudflare", f"c{i}") for i in range(6)],
             ("gemini", "g0"),
         ]
     finally:
@@ -398,8 +398,8 @@ def test_full_primary_key_chain_fits_within_reply_deadline(monkeypatch):
 
     endpoints = [
         *[Endpoint("groq", i, "https://groq.invalid/v1", "model", f"g{i}", 0, {}) for i in range(8)],
-        *[Endpoint("cloudflare", i, "https://cf.invalid/v1", "model", f"c{i}", 0, {}) for i in range(5)],
-        *[Endpoint("gemini", i, "https://gemini.invalid/v1", "model", f"m{i}", 0, {}) for i in range(7)],
+        *[Endpoint("cloudflare", i, "https://cf.invalid/v1", "model", f"c{i}", 0, {}) for i in range(6)],
+        *[Endpoint("gemini", i, "https://gemini.invalid/v1", "model", f"m{i}", 0, {}) for i in range(8)],
     ]
     pool = ProviderPool(endpoints, ["groq", "cloudflare", "gemini"], timeout=10)
     pool.deadline = 240
@@ -410,16 +410,16 @@ def test_full_primary_key_chain_fits_within_reply_deadline(monkeypatch):
     async def fake_try(endpoint, messages, max_tokens, temperature):
         attempted.append((endpoint.provider, endpoint.key))
         clock[0] += 9.0  # simulate a slow request just below the 10s request timeout
-        return "answer-from-last-key" if endpoint.key == "m6" else None
+        return "answer-from-last-key" if endpoint.key == "m7" else None
 
     pool._try = fake_try
     try:
         answer = asyncio.run(pool.chat([{"role": "user", "content": "hello"}]))
         assert answer == "answer-from-last-key"
-        assert len(attempted) == 20
+        assert len(attempted) == 22
         assert attempted[:8] == [("groq", f"g{i}") for i in range(8)]
-        assert attempted[8:13] == [("cloudflare", f"c{i}") for i in range(5)]
-        assert attempted[13:] == [("gemini", f"m{i}") for i in range(7)]
+        assert attempted[8:14] == [("cloudflare", f"c{i}") for i in range(6)]
+        assert attempted[14:] == [("gemini", f"m{i}") for i in range(8)]
     finally:
         asyncio.run(pool.client.aclose())
 
@@ -655,3 +655,30 @@ def test_silent_group_chat_never_sends_an_ellipsis_placeholder():
     assert "message.answer(" not in group_path
     assert 'message.answer("…")' not in handler
     assert "placeholder = None" in handler
+
+
+def test_runtime_merges_sixth_cloudflare_pair_and_eighth_gemini_key(monkeypatch):
+    import os
+    from bot.config import settings
+    from bot.services.alexa_ai_runtime import _configure_environment
+
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_IDS", "")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKENS", "")
+    accounts = [f"cf-account-{index}" for index in range(1, 7)]
+    tokens = [f"cf-token-{index}" for index in range(1, 7)]
+    for suffix, account, token in zip(("", "_2", "_3", "_4", "_5", "_6"), accounts, tokens):
+        monkeypatch.setattr(settings, f"CLOUDFLARE_ACCOUNT_ID{suffix}", account)
+        monkeypatch.setattr(settings, f"CLOUDFLARE_API_TOKEN{suffix}", token)
+
+    gemini_keys = [f"gemini-runtime-key-{index}" for index in range(1, 9)]
+    monkeypatch.setenv("GEMINI_API_KEYS", ",".join(gemini_keys[:6]))
+    monkeypatch.setenv("GEMINI_API_KEY", gemini_keys[6])
+    monkeypatch.setenv("GEMINI_API_KEY_1", gemini_keys[7])
+    monkeypatch.setattr(settings, "GEMINI_API_KEYS", "")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY_1", "")
+
+    _configure_environment()
+    assert os.environ["CLOUDFLARE_ACCOUNT_IDS"].split(",") == accounts
+    assert os.environ["CLOUDFLARE_API_TOKENS"].split(",") == tokens
+    assert os.environ["GEMINI_API_KEYS"].split(",") == gemini_keys
