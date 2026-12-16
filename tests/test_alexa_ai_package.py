@@ -634,11 +634,11 @@ def test_chat_emoji_ids_are_available_without_pack_lookup():
     # The owner supplied these Telegram IDs directly; chat must not depend on
     # get_sticker_set succeeding before it can create custom_emoji entities.
     assert chat._chat_emoji_id_map() == chat._CUSTOM_EMOJI_IDS
-    assert "6334598469746952256" in chat._chat_emoji_id_map()["🌸"]
     assert "5433660888215221686" in chat._chat_emoji_id_map()["😛"]
-    entities = chat._custom_emoji_entities("Hello 🌸", emoji_map=chat._chat_emoji_id_map())
+    assert "5431811449527757792" in chat._chat_emoji_id_map()["☺️"]
+    entities = chat._custom_emoji_entities("Hello 🦕", emoji_map=chat._chat_emoji_id_map())
     assert len(entities) == 1
-    assert entities[0].custom_emoji_id == "6334598469746952256"
+    assert entities[0].custom_emoji_id == "5429213136047597208"
 
 
 
