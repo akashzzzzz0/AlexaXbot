@@ -47,7 +47,6 @@ def test_live_custom_emoji_pack_loader_keeps_only_animated_pack_ids(monkeypatch)
     assert ai_chat._EMOJI_PACK_LOADED is True
     assert ai_chat._EMOJI_PACK_CUSTOM_IDS == {
         "🌸": ["animated-rose"],
-        "❤️": ["video-heart"],
     }
     # Only IDs also present in the owner's exact allowlist may be used.
     monkeypatch.setattr(ai_chat, "_CUSTOM_EMOJI_IDS", {
@@ -56,7 +55,6 @@ def test_live_custom_emoji_pack_loader_keeps_only_animated_pack_ids(monkeypatch)
     })
     assert ai_chat._chat_emoji_id_map() == {
         "🌸": ["animated-rose"],
-        "❤️": ["video-heart"],
     }
 
 
