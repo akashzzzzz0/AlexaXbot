@@ -17,10 +17,10 @@ def test_alexa_custom_emoji_and_sticker_replies_keep_message_context():
 def test_mapped_premium_emojis_create_telegram_custom_emoji_entities_with_utf16_offsets():
     from bot.handlers.ai_chat import _custom_emoji_entities
 
-    entities = _custom_emoji_entities("A😀 😏")
+    entities = _custom_emoji_entities("A🦕 😏")
     assert len(entities) == 2
     assert (entities[0].offset, entities[0].length) == (1, 2)
-    assert entities[0].custom_emoji_id == "6334331674968458665"
+    assert entities[0].custom_emoji_id == "5429213136047597208"
     assert (entities[1].offset, entities[1].length) == (4, 2)
     assert entities[1].custom_emoji_id == "5431708834169123919"
 
