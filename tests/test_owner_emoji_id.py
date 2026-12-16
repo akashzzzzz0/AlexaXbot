@@ -85,6 +85,28 @@ class CustomEmojiExtractionTests(unittest.TestCase):
         self.assertEqual(_extract_custom_emoji_ids("plain text", []), [])
         self.assertEqual(_extract_custom_emoji_ids("plain text", None), [])
 
+    def test_chat_uses_exactly_the_50_owner_supplied_pack_ids(self):
+        from bot.handlers import ai_chat
+
+        ids = [emoji_id for values in ai_chat._CUSTOM_EMOJI_IDS.values() for emoji_id in values]
+        self.assertEqual(len(ids), 50)
+        self.assertEqual(len(set(ids)), 50)
+        self.assertFalse(any(emoji_id.startswith("633") for emoji_id in ids))
+
+    def test_unmapped_keyboard_emoji_is_replaced_only_by_custom_pack_entity(self):
+        from bot.handlers import ai_chat
+
+        text, entities = ai_chat._prepare_chat_text_emojis(
+            "Nice work 😊", emoji_map=ai_chat._CUSTOM_EMOJI_IDS
+        )
+        allowed_ids = {
+            emoji_id for values in ai_chat._CUSTOM_EMOJI_IDS.values() for emoji_id in values
+        }
+        self.assertNotIn("😊", text)
+        self.assertTrue(entities)
+        self.assertTrue(all(entity.type == "custom_emoji" for entity in entities))
+        self.assertTrue(all(entity.custom_emoji_id in allowed_ids for entity in entities))
+
 
 class ContextMatchedPackEmojiTests(unittest.TestCase):
     def test_greeting_selects_a_mapped_premium_emoji(self):
