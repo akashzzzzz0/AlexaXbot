@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     # Optional fifth independent Cloudflare account.
     CLOUDFLARE_ACCOUNT_ID_5: str = ""
     CLOUDFLARE_API_TOKEN_5: str = ""
+    # Optional sixth independent Cloudflare account.
+    CLOUDFLARE_ACCOUNT_ID_6: str = ""
+    CLOUDFLARE_API_TOKEN_6: str = ""
     # Lightweight Workers AI model to reduce neuron consumption.
     CLOUDFLARE_AI_MODEL: str = "@cf/google/gemma-4-26b-a4b-it"
 
