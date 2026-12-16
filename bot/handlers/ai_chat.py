@@ -264,20 +264,12 @@ def _emoji_id_map() -> dict[str, list[str]]:
 
 
 def _chat_emoji_id_map() -> dict[str, list[str]]:
-    """Combine owner-supplied IDs with IDs verified from the live animated pack.
+    """Return only the 50 exact custom-emoji IDs supplied by the owner.
 
-    Explicit IDs remain available if Telegram pack lookup is unavailable. When
-    lookup succeeds, pack IDs are added instead of replacing the owner's mapping.
+    Live sticker-set lookup is deliberately not merged into chat output: it can
+    return IDs outside the approved list and make Telegram rendering inconsistent.
     """
-    merged = {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}
-    if _EMOJI_PACK_LOADED:
-        for emoji, ids in _EMOJI_PACK_CUSTOM_IDS.items():
-            target = merged.setdefault(emoji, [])
-            for custom_id in ids:
-                custom_id = str(custom_id)
-                if custom_id not in target:
-                    target.append(custom_id)
-    return merged
+    return {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}
 
 
 def _pack_emoji_for_context(text: str, emoji_map=None) -> str | None:
@@ -520,7 +512,7 @@ _CUSTOM_EMOJI_IDS = {
     "😥": ["5431498526800507104"],
     "😍": ["5431534123489456787"],
     "😁": ["5431902597323713199"],
-    "😪": ["5431368737181045"],
+    "😪": ["5431368737183791045"],
     "🥰": ["5431864183136217360", "5431730863056382465"],
     "🥱": ["5431642571413681487"],
     "😐": ["5431794853774128339"],
