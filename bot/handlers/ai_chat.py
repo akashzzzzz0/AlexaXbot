@@ -183,6 +183,11 @@ def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> boo
         return True
     return random.random() < _GROUP_CHAT_REPLY_CHANCE
 
+def _is_single_word_group_message(text: str) -> bool:
+    """Identify one-word group posts, such as the entries sent during word games."""
+    words = re.findall(r"[^\W_]+(?:['’-][^\W_]+)*", str(text or ""), flags=re.UNICODE)
+    return len(words) == 1
+
 
 async def _load_reaction_packs(bot) -> None:
     """Load the owner's packs; retry failed/empty custom-emoji loads without hammering Telegram."""
@@ -891,7 +896,14 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
             and not direct
             and _message_is_addressed_to_another_member(message, text)
         )
-        if addressed_to_other:
+        if addressed_to_other or (
+            is_group
+            and not direct
+            and _is_single_word_group_message(text)
+            and not local_greeting
+        ):
+            # Ignore one-word group posts (notably word-game entries). Explicit
+            # Alexa calls/replies and recognized greetings remain eligible.
             items = []
         elif local_greeting and (not is_group or direct or not addressed_to_other):
             items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
