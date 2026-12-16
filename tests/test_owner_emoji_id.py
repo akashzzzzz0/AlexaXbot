@@ -30,27 +30,27 @@ class CustomEmojiExtractionTests(unittest.TestCase):
 
 
     def test_inline_custom_emoji_entities_use_utf16_offsets(self):
-        entities = _custom_emoji_entities("Hi 😀🌸!")
+        entities = _custom_emoji_entities("Hi 🌟🦕!")
         self.assertEqual(len(entities), 2)
         self.assertEqual(
             [(entity.type, entity.offset, entity.length, entity.custom_emoji_id) for entity in entities],
             [
-                ("custom_emoji", 3, 2, "6334331674968458665"),
-                ("custom_emoji", 5, 2, "6334598469746952256"),
+                ("custom_emoji", 3, 2, "5429329916208379953"),
+                ("custom_emoji", 5, 2, "5429213136047597208"),
             ],
         )
 
     def test_inline_custom_emoji_entity_includes_variation_selector(self):
-        entities = _custom_emoji_entities("🌸️")
+        entities = _custom_emoji_entities("☺️")
         self.assertEqual(len(entities), 1)
         self.assertEqual(entities[0].offset, 0)
-        self.assertEqual(entities[0].length, 3)
-        self.assertEqual(entities[0].custom_emoji_id, "6334598469746952256")
+        self.assertEqual(entities[0].length, 2)
+        self.assertEqual(entities[0].custom_emoji_id, "5431811449527757792")
 
     def test_custom_emoji_matching_ignores_variation_selectors(self):
         self.assertEqual(
-            _custom_emoji_id("🌸️"),
-            "6334598469746952256",
+            _custom_emoji_id("☺️"),
+            "5431811449527757792",
         )
 
 
@@ -58,9 +58,9 @@ class CustomEmojiExtractionTests(unittest.TestCase):
         from bot.handlers import ai_chat
 
         supplied = {
-            "🌸": "6334598469746952256",
-            "🙅‍♀": "6334771638533359276",
-            "😣": "6334492173601343643",
+            "🌟": "5429329916208379953",
+            "🦕": "5429213136047597208",
+            "😎": "5431737571795302117",
         }
         for emoji, expected_id in supplied.items():
             entity = _custom_emoji_entities(emoji, emoji_map=ai_chat._CUSTOM_EMOJI_IDS)
