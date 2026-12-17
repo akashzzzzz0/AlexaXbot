@@ -19,7 +19,7 @@ from bot.config import settings
 
 router = Router()
 
-# One active Tag All run per group; /stoptagall signals its event.
+# One active Tag All run per group; /stop (and legacy /stoptagall) signals its event.
 _active_tagall: dict[int, asyncio.Event] = {}
 
 async def _insert_or_get(session: AsyncSession, candidate, model, *conditions):
@@ -224,7 +224,7 @@ async def tag_all_members(message: Message, db_session: AsyncSession, **kwargs):
         return
     chat_id = message.chat.id
     if chat_id in _active_tagall:
-        await message.reply("⚠️ Tag All is already running in this group. Use /stoptagall to stop it.")
+        await message.reply("⚠️ Tag All is already running in this group. Use /stop to stop it.")
         return
     stop_event = asyncio.Event()
     _active_tagall[chat_id] = stop_event
@@ -241,10 +241,10 @@ async def tag_all_members(message: Message, db_session: AsyncSession, **kwargs):
             _active_tagall.pop(chat_id, None)
 
 
-@router.message(Command("stoptagall"))
+@router.message(Command("stop", "stoptagall"))
 async def stop_tag_all(message: Message, **kwargs):
     if message.chat.type not in ("group", "supergroup"):
-        await message.reply("Use /stoptagall inside the group.")
+        await message.reply("Use /stop inside the group.")
         return
     if not await _mention_is_group_admin(message):
         await message.reply("Only group admins can stop Tag All.")
