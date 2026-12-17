@@ -611,6 +611,27 @@ def _custom_emoji_entities(
     return entities
 
 
+def _log_custom_emoji_response(sent_message, requested_entities, path: str) -> None:
+    """Check whether Telegram echoed custom-emoji entities in its Message response."""
+    if not requested_entities:
+        return
+    returned_entities = getattr(sent_message, "entities", None) or []
+    returned_custom = [
+        entity for entity in returned_entities
+        if getattr(getattr(entity, "type", None), "value", getattr(entity, "type", None)) == "custom_emoji"
+    ]
+    expected = [str(entity.custom_emoji_id) for entity in requested_entities]
+    actual = [str(entity.custom_emoji_id) for entity in returned_custom]
+    if actual == expected:
+        logger.info("Telegram response verified Alexa custom emoji path=%s ids=%s", path, ",".join(actual))
+    else:
+        logger.warning(
+            "Telegram response custom emoji mismatch path=%s expected_ids=%s returned_ids=%s returned_entity_types=%s",
+            path, ",".join(expected), ",".join(actual),
+            ",".join(str(getattr(getattr(entity, "type", None), "value", getattr(entity, "type", None))) for entity in returned_entities),
+        )
+
+
 async def _send_items(message: Message, items, placeholder: Message | None = None) -> None:
     await _load_reaction_packs(message.bot)
     first = True
@@ -630,17 +651,18 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             if not text_value.strip():
                 continue
             if first and placeholder is not None:
-                await placeholder.edit_text(text_value, entities=entities or None)
+                sent_message = await placeholder.edit_text(text_value, entities=entities or None)
             elif first:
                 # Anchor Alexa's first visible answer to the exact user message.
-                await message.reply(text_value, entities=entities or None)
+                sent_message = await message.reply(text_value, entities=entities or None)
             else:
-                await message.bot.send_message(
+                sent_message = await message.bot.send_message(
                     message.chat.id,
                     text_value,
                     entities=entities or None,
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
+            _log_custom_emoji_response(sent_message, entities, "text")
             first = False
         elif item.kind == "emoji" and item.value:
             emoji_id = _custom_emoji_id(item.value, emoji_map=_chat_emoji_id_map())
@@ -651,14 +673,16 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                     except Exception:
                         logger.debug("Could not remove temporary chat placeholder", exc_info=True)
                 entity_length = len(item.value.encode("utf-16-le")) // 2
-                await message.bot.send_message(
+                requested_entities = [MessageEntity(
+                    type="custom_emoji", offset=0, length=entity_length,
+                    custom_emoji_id=emoji_id,
+                )]
+                sent_message = await message.bot.send_message(
                     message.chat.id, item.value,
-                    entities=[MessageEntity(
-                        type="custom_emoji", offset=0, length=entity_length,
-                        custom_emoji_id=emoji_id,
-                    )],
+                    entities=requested_entities,
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
+                _log_custom_emoji_response(sent_message, requested_entities, "emoji")
                 first = False
             # Unmapped emoji-only items are intentionally dropped: no Unicode fallback.
         elif item.kind == "sticker" and item.value:
