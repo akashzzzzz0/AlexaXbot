@@ -68,6 +68,7 @@ def build_help_text(_: callable) -> str:
         "/save /get /clear — saved text messages\n"
         "/blocklist /addblocklist /rmblocklist — blocked words\n"
         "/tagall &lt;message&gt; — mention all saved members with your message\n"
+        "/stop — stop an active Tag All (legacy /stoptagall also works)\n"
         "/admin &lt;message&gt; — mention group admins with your message\n"
         "@tagall &lt;message&gt; — tagall text alias\n"
         "/rules /setrules /report /admins /id /info /if — group utilities (/if: reply to a member)\n"
