@@ -10,13 +10,12 @@ def test_group_greeting_variants_are_recognized():
     assert all(ai_chat._is_group_greeting(value) for value in greetings)
 
 
-def test_group_greetings_follow_sixty_forty_participation(monkeypatch):
+def test_group_greetings_remain_eligible(monkeypatch):
     chat_id, user_id = -100123, 456
-    monkeypatch.setattr(ai_chat.random, "random", lambda: 0.59)
+    monkeypatch.setattr(ai_chat.random, "random", lambda: 1.0)
     assert ai_chat._should_reply_to_group_message(chat_id, user_id, "hello") is True
     assert ai_chat._should_reply_to_group_message(chat_id, user_id, "good morning") is True
-    monkeypatch.setattr(ai_chat.random, "random", lambda: 0.60)
-    assert ai_chat._should_reply_to_group_message(chat_id, user_id, "good afternoon") is False
+    assert ai_chat._should_reply_to_group_message(chat_id, user_id, "good afternoon") is True
 
 
 def test_ordinary_group_messages_use_sixty_forty_participation(monkeypatch):
