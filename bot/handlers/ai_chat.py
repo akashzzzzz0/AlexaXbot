@@ -692,12 +692,11 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                         emoji_id,
                     )
                     raise
-                else:
-                    logger.info(
-                        "Telegram accepted Alexa premium emoji glyph=%s id=%s",
-                        item.value,
-                        emoji_id,
-                    )
+                logger.info(
+                    "Telegram accepted Alexa premium emoji glyph=%s id=%s",
+                    item.value,
+                    emoji_id,
+                )
                 first = False
             # Unmapped emoji-only items are intentionally dropped: no Unicode fallback.
         elif item.kind == "sticker" and item.value:
