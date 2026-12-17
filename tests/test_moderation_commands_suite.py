@@ -166,6 +166,25 @@ def _fake_message(text="/ban", chat_id=-100123):
 
 
 class ModerationCommandHandlerTests(unittest.IsolatedAsyncioTestCase):
+
+    async def test_ban_creates_group_member_row_when_missing(self):
+        from bot.services import moderation_service
+
+        member = SimpleNamespace(is_banned=False, ban_reason=None)
+        session = _FakeSession()
+        bot = SimpleNamespace(id=999, ban_chat_member=AsyncMock())
+        with patch.object(
+            moderation_service, "_get_or_create_group_member", AsyncMock(return_value=member)
+        ) as ensure_member:
+            result = await moderation_service.ban_user(
+                bot, session, -100123, 456, 77, "repeat spam"
+            )
+
+        self.assertTrue(result)
+        ensure_member.assert_awaited_once_with(session, -100123, 456)
+        self.assertTrue(member.is_banned)
+        self.assertEqual(member.ban_reason, "repeat spam")
+
     async def test_ban_command_posts_reason_card_and_removes_trigger(self):
         target = SimpleNamespace(id=456, first_name="Target", last_name=None, username=None)
         message = _fake_message("/ban @target repeated spam")
