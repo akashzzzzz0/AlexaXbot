@@ -629,18 +629,38 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             text_value = text_value[:4000]
             if not text_value.strip():
                 continue
-            if first and placeholder is not None:
-                await placeholder.edit_text(text_value, entities=entities or None)
-            elif first:
-                # Anchor Alexa's first visible answer to the exact user message.
-                await message.reply(text_value, entities=entities or None)
-            else:
-                await message.bot.send_message(
-                    message.chat.id,
-                    text_value,
-                    entities=entities or None,
-                    reply_parameters=ReplyParameters(message_id=message.message_id),
+            if entities:
+                logger.info(
+                    "Alexa premium emoji send attempt path=text count=%d ids=%s",
+                    len(entities),
+                    ",".join(str(entity.custom_emoji_id) for entity in entities),
                 )
+            try:
+                if first and placeholder is not None:
+                    await placeholder.edit_text(text_value, entities=entities or None)
+                elif first:
+                    # Anchor Alexa's first visible answer to the exact user message.
+                    await message.reply(text_value, entities=entities or None)
+                else:
+                    await message.bot.send_message(
+                        message.chat.id,
+                        text_value,
+                        entities=entities or None,
+                        reply_parameters=ReplyParameters(message_id=message.message_id),
+                    )
+            except Exception:
+                if entities:
+                    logger.exception(
+                        "Telegram rejected Alexa premium emoji text send ids=%s",
+                        ",".join(str(entity.custom_emoji_id) for entity in entities),
+                    )
+                raise
+            else:
+                if entities:
+                    logger.info(
+                        "Telegram accepted Alexa premium emoji text send count=%d",
+                        len(entities),
+                    )
             first = False
         elif item.kind == "emoji" and item.value:
             emoji_id = _custom_emoji_id(item.value, emoji_map=_chat_emoji_id_map())
@@ -651,14 +671,33 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                     except Exception:
                         logger.debug("Could not remove temporary chat placeholder", exc_info=True)
                 entity_length = len(item.value.encode("utf-16-le")) // 2
-                await message.bot.send_message(
-                    message.chat.id, item.value,
-                    entities=[MessageEntity(
-                        type="custom_emoji", offset=0, length=entity_length,
-                        custom_emoji_id=emoji_id,
-                    )],
-                    reply_parameters=ReplyParameters(message_id=message.message_id),
+                logger.info(
+                    "Alexa premium emoji send attempt path=emoji glyph=%s id=%s",
+                    item.value,
+                    emoji_id,
                 )
+                try:
+                    await message.bot.send_message(
+                        message.chat.id, item.value,
+                        entities=[MessageEntity(
+                            type="custom_emoji", offset=0, length=entity_length,
+                            custom_emoji_id=emoji_id,
+                        )],
+                        reply_parameters=ReplyParameters(message_id=message.message_id),
+                    )
+                except Exception:
+                    logger.exception(
+                        "Telegram rejected Alexa premium emoji glyph=%s id=%s",
+                        item.value,
+                        emoji_id,
+                    )
+                    raise
+                else:
+                    logger.info(
+                        "Telegram accepted Alexa premium emoji glyph=%s id=%s",
+                        item.value,
+                        emoji_id,
+                    )
                 first = False
             # Unmapped emoji-only items are intentionally dropped: no Unicode fallback.
         elif item.kind == "sticker" and item.value:
