@@ -621,12 +621,14 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             # Chat output is strict: if Telegram cannot load the requested pack,
             # ordinary Unicode emoji are removed rather than silently substituted.
             chat_emoji_map = _chat_emoji_id_map()
+            # Truncate before building Telegram entities. Otherwise a custom-emoji
+            # entity beyond the 4000-character send limit survives the slice and
+            # Telegram rejects the whole message because its offset is out of range.
             text_value, entities = _prepare_chat_text_emojis(
-                item.value,
+                str(item.value)[:4000],
                 str(message.text or message.caption or ""),
                 emoji_map=chat_emoji_map,
             )
-            text_value = text_value[:4000]
             if not text_value.strip():
                 continue
             if first and placeholder is not None:
