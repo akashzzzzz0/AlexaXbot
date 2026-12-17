@@ -176,9 +176,13 @@ async def ban_user(
                 and_(GroupMember.group_id == group_id, GroupMember.user_id == user_id)
             )
         )
-        if member:
-            member.is_banned = True
-            member.ban_reason = reason
+        if member is None:
+            # Manual /ban can target a verified group member who has never
+            # generated a GroupMember row. Persist the ban state for owner
+            # activity/member filters instead of recording only an ActionLog.
+            member = await _get_or_create_group_member(session, group_id, user_id)
+        member.is_banned = True
+        member.ban_reason = reason
         await log_action(session, group_id, "ban", user_id, admin_id, {"reason": reason})
         if _should_announce_automatic_action(bot, admin_id, reason):
             await _announce_automatic_action(bot, group_id, user_id, "ban", reason)
