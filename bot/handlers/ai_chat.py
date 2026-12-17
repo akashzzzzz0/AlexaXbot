@@ -45,7 +45,7 @@ _GROUP_GREETING_RE = re.compile(
     r")$",
     re.IGNORECASE,
 )
-_GROUP_CHAT_REPLY_CHANCE = 0.70
+_GROUP_CHAT_REPLY_CHANCE = 0.60
 
 
 def _is_group_greeting(text: str) -> bool:
@@ -176,10 +176,8 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
     return random.choice(greeting_replies)
 
 def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
-    """Always answer greetings and social check-ins; answer 70% of other group messages."""
+    """Keep greeting eligibility; ordinary group messages use 60% reply / 40% silence."""
     if _is_group_greeting(text):
-        # Greetings and short social check-ins are always answered. The 70/30
-        # silence policy applies only to ordinary, non-greeting group messages.
         return True
     return random.random() < _GROUP_CHAT_REPLY_CHANCE
 
@@ -702,8 +700,9 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
     typing_task = None
     try:
         direct = await _is_direct_call(message, text) if is_group else False
-        # A greeting without a target is always answered. Greetings inside another
-        # member's reply/mention conversation are not Alexa-directed and stay silent.
+        # Greetings inside another member's reply/mention conversation are not
+        # Alexa-directed and stay silent. Non-directed group greetings follow the
+        # same 60/40 participation ratio as other group messages.
         local_greeting = _local_greeting_reply(text)
         addressed_to_other = (
             is_group
@@ -719,7 +718,7 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
             # Ignore one-word group posts (notably word-game entries). Explicit
             # Alexa calls/replies and recognized greetings remain eligible.
             items = []
-        elif local_greeting and (not is_group or direct or not addressed_to_other):
+        elif local_greeting and (not is_group or direct or random.random() < _GROUP_CHAT_REPLY_CHANCE):
             items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
         elif local_greeting:
             items = []

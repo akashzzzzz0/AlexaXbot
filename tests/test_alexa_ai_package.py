@@ -381,11 +381,11 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     assert "custom_emoji_id=emoji_id" in emoji_branch
 
 
-def test_group_chat_answers_greetings_and_uses_seventy_thirty_participation():
+def test_group_chat_uses_sixty_forty_participation():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert "def _is_group_greeting(text: str) -> bool:" in source
     assert "hi+|hello+|helo+|hey+|hui" in source
-    assert "_GROUP_CHAT_REPLY_CHANCE = 0.70" in source
+    assert "_GROUP_CHAT_REPLY_CHANCE = 0.60" in source
     assert "return random.random() < _GROUP_CHAT_REPLY_CHANCE" in source
     assert "def _should_reply_to_group_message(" in source
     assert "brain.maybe_chime(" not in source
