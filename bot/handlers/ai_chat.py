@@ -176,7 +176,9 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
     return random.choice(greeting_replies)
 
 def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
-    """Answer 60% of non-directed group messages and stay silent for 40%."""
+    """Keep greeting eligibility; ordinary group messages use 60% reply / 40% silence."""
+    if _is_group_greeting(text):
+        return True
     return random.random() < _GROUP_CHAT_REPLY_CHANCE
 
 def _is_single_word_group_message(text: str) -> bool:
