@@ -161,5 +161,28 @@ class ContextMatchedPackEmojiTests(unittest.TestCase):
         self.assertIsNone(_pack_emoji_for_context("The database migration completed."))
 
 
+
+class TelegramEmojiSendBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_truncation_happens_before_custom_emoji_entity_offsets(self):
+        from bot.handlers import ai_chat
+
+        message = SimpleNamespace(
+            bot=SimpleNamespace(),
+            text="hello",
+            caption=None,
+            chat=SimpleNamespace(id=-100123),
+            message_id=10,
+            reply=__import__("unittest").mock.AsyncMock(),
+        )
+        item = SimpleNamespace(kind="text", value=("x" * 4000) + "🌟")
+        with patch.object(ai_chat, "_load_reaction_packs", __import__("unittest").mock.AsyncMock()):
+            await ai_chat._send_items(message, [item])
+
+        sent_text = message.reply.await_args.args[0]
+        sent_entities = message.reply.await_args.kwargs.get("entities")
+        self.assertEqual(len(sent_text), 4000)
+        self.assertIsNone(sent_entities)
+
+
 if __name__ == "__main__":
     unittest.main()
