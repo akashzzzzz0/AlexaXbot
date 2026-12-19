@@ -254,7 +254,7 @@ class ModerationCommandHandlerTests(unittest.IsolatedAsyncioTestCase):
         row = session.add.call_args.args[0]
         self.assertTrue(row.approved)
         self.assertEqual(MODULE._permission_values(row), {
-            "bio_link": False, "channel": False, "chat_links": False, "media": False,
+            "spam": False, "bio_channel": False, "media": False, "flood": False,
         })
         unmute.assert_awaited_once_with(bot, session, -100123, 456, 77)
         payload = json.loads(redis.values["approved_perms:-100123:456"])
