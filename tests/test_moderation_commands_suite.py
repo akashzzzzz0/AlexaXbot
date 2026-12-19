@@ -64,6 +64,27 @@ class ApprovedPermissionTests(unittest.TestCase):
         )
         self.assertEqual(result, violations)
 
+    def test_each_approval_toggle_only_bypasses_its_own_violation(self):
+        violations = ["duplicate_spam", "flood", "locked_photo", "link"]
+        self.assertEqual(
+            MODULE.filter_approved_violations(violations, {"spam": True}),
+            ["flood", "locked_photo", "link"],
+        )
+        self.assertEqual(
+            MODULE.filter_approved_violations(violations, {"flood": True}),
+            ["duplicate_spam", "locked_photo", "link"],
+        )
+        self.assertEqual(
+            MODULE.filter_approved_violations(violations, {"media": True}),
+            ["duplicate_spam", "flood", "link"],
+        )
+        # Bio + Channel is enforced in ChannelGuard's profile scan, not a
+        # blanket exemption from ordinary message links.
+        self.assertEqual(
+            MODULE.filter_approved_violations(violations, {"bio_channel": True}),
+            violations,
+        )
+
     def test_keyboard_has_exact_four_toggles_in_two_rows(self):
         row = MODULE.ApprovedPermissions(group_id=-100, user_id=123, approved=True)
         keyboard = MODULE._approval_keyboard(row)
