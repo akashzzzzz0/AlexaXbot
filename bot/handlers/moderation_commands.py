@@ -60,7 +60,7 @@ class ApprovedPermissions(Base):
     spam = Column(Boolean, nullable=False, default=False)
     bio_channel = Column(Boolean, nullable=False, default=False)
     flood = Column(Boolean, nullable=False, default=False)
-    updated_at =(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 def parse_duration(value: str):
