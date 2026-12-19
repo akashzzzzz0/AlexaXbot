@@ -479,7 +479,7 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         text, markup = _channelguard_notice(-100123, 107, "Test Member", "warned", 1, 77)
         self.assertIn("🚫", text)
         self.assertIn("(1/3)", text)
-        self.assertIn("Bio link ya connected channel allowed nahi hai", text)
+        self.assertIn("Bio links and connected channels are not allowed.", text)
         labels = [button.text for row in markup.inline_keyboard for button in row]
         self.assertEqual(labels, ["🔄 Verify", "❌ Close"])
 
@@ -491,11 +491,11 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
             ["🔄 Verify", "❌ Close"],
         )
 
-    async def test_third_warning_has_admin_approval_only(self):
+    async def test_third_warning_has_verify_and_admin_controls(self):
         text, markup = _channelguard_notice(-100123, 107, "Test Member", "banned", 3, 79)
         self.assertIn("(3/3)", text)
         labels = [button.text for row in markup.inline_keyboard for button in row]
-        self.assertEqual(labels, ["✅ Approve & Reset", "❌ Close"])
+        self.assertEqual(labels, ["🔄 Verify", "✅ Approve & Reset", "❌ Close"])
 
     async def test_nfkc_fancy_and_spaced_telegram_links_are_detected(self):
         for user_id, bio in (
@@ -514,7 +514,7 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
         warning_labels = [button.text for row in warning.inline_keyboard for button in row]
         final_labels = [button.text for row in final.inline_keyboard for button in row]
         self.assertEqual(warning_labels, ["🔄 Verify", "❌ Close"])
-        self.assertEqual(final_labels, ["✅ Approve & Reset", "❌ Close"])
+        self.assertEqual(final_labels, ["🔄 Verify", "✅ Approve & Reset", "❌ Close"])
 
     def test_bio_analyser_menu_exposes_toggle_final_action_and_warning_mute_duration(self):
         from bot.keyboards.moderation import bio_link_protection_kb
@@ -593,6 +593,18 @@ class ChannelGuardProfileTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ChannelGuardModerationControlTests(unittest.TestCase):
+    def test_failed_final_action_never_claims_success(self):
+        for state in ("mute_failed", "ban_failed"):
+            with self.subTest(state=state):
+                notice, markup = _welcome._channelguard_notice(
+                    -100123, 107, "Test Member", state, 3, 77
+                )
+                self.assertIn("could not be applied", notice)
+                self.assertIn("administrator permissions", notice)
+                labels = [button.text for row in markup.inline_keyboard for button in row]
+                self.assertEqual(labels, ["🔄 Verify", "✅ Approve & Reset", "❌ Close"])
+
+
     def test_admin_action_keyboard_exposes_unwhitelist_toggle(self):
         normal = _welcome._bio_admin_action_keyboard(-100123, 107)
         normal_labels = [button.text for row in normal.inline_keyboard for button in row]
@@ -610,7 +622,7 @@ class ChannelGuardModerationControlTests(unittest.TestCase):
         notice, markup = _welcome._channelguard_notice(
             -100123, 107, "Test Member", "banned", 3, 77
         )
-        self.assertIn("group se ban kar diya gaya", notice)
+        self.assertIn("Banned for having a prohibited bio link or connected channel.", notice)
         self.assertIn("Approve & Reset", " ".join(
             button.text for row in markup.inline_keyboard for button in row
         ))
