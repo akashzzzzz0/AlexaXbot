@@ -17,7 +17,7 @@ from bot.keyboards.main_menu import back_button_kb
 from bot.config import settings
 from bot.services.alexa_chat_switch import set_chat_enabled
 from bot.services.economy_service import add_coins
-from bot.services.group_registry import get_live_groups, paginate_groups, refresh_group_metadata, sync_group_metadata
+from bot.services.group_registry import get_live_groups, paginate_groups, refresh_group_metadata
 from bot.utils.helpers import format_number, format_money, parse_money
 import structlog
 from html import escape
@@ -147,30 +147,42 @@ def _promotion_chat_is_gone(error: Exception) -> bool:
 
 
 async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSession):
-    """Resolve current chat IDs and verify ALEXA is still a member before promotion."""
+    """Verify current bot membership, repair migrated IDs, and retire stale records."""
     semaphore = asyncio.Semaphore(4)
     unavailable = []
     verified = []
 
+    async def get_member(chat_id: int):
+        try:
+            return await bot.get_chat_member(chat_id, bot.id)
+        except TelegramRetryAfter as exc:
+            await asyncio.sleep(max(1, int(exc.retry_after)) + 1)
+            return await bot.get_chat_member(chat_id, bot.id)
+
     async def verify(group):
         async with semaphore:
-            stored_id = int(group.telegram_chat_id or group.id)
-            chat = None
+            target_id = int(group.telegram_chat_id or group.id)
             try:
-                chat = await bot.get_chat(stored_id)
+                member = await get_member(target_id)
             except TelegramBadRequest as exc:
                 migrated_id = _migrated_supergroup_id(exc)
-                if migrated_id:
+                if migrated_id and migrated_id != target_id:
+                    group.telegram_chat_id = migrated_id
+                    target_id = migrated_id
                     try:
-                        chat = await bot.get_chat(migrated_id)
+                        member = await get_member(target_id)
                     except Exception as retry_exc:
                         if _promotion_chat_is_gone(retry_exc):
                             group.is_active = False
                         unavailable.append((group.title or str(group.id), str(retry_exc)[:180]))
                         return
-                elif group.username:
+                elif "chat not found" in str(exc).lower() and group.username:
                     try:
                         chat = await bot.get_chat(f"@{group.username}")
+                        target_id = int(chat.id)
+                        if target_id != int(group.id):
+                            group.telegram_chat_id = target_id
+                        member = await get_member(target_id)
                     except Exception as lookup_exc:
                         if _promotion_chat_is_gone(lookup_exc):
                             group.is_active = False
@@ -187,21 +199,8 @@ async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSess
                 unavailable.append((group.title or str(group.id), str(exc)[:180]))
                 return
             except Exception as exc:
-                # Transient lookup failures do not erase a registered group.
+                # Do not retire records on network/server errors; report the check separately.
                 unavailable.append((group.title or str(group.id), f"Membership check unavailable: {str(exc)[:150]}"))
-                return
-
-            current_id = int(chat.id)
-            if current_id != stored_id:
-                group.telegram_chat_id = current_id
-            sync_group_metadata(group, chat)
-
-            try:
-                member = await bot.get_chat_member(current_id, bot.id)
-            except Exception as exc:
-                if _promotion_chat_is_gone(exc):
-                    group.is_active = False
-                unavailable.append((group.title or str(group.id), str(exc)[:180]))
                 return
 
             if not _telegram_bot_is_present(member):
@@ -211,10 +210,9 @@ async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSess
             verified.append(group)
 
     await asyncio.gather(*(verify(group) for group in groups))
-    # Persist verified migrations and retire only records Telegram proves are unreachable.
+    # Persist migrated IDs and confirmed departures without deleting group data.
     await session.commit()
     return _unique_group_broadcast_targets(verified), unavailable
-
 
 async def _copy_owner_promotion_message(message: Message, bot: Bot, chat_id: int):
     """Copy an owner message; fall back to resending its payload when copyMessage is refused."""
