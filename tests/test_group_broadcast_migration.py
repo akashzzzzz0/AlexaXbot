@@ -11,7 +11,10 @@ from bot.database.models import Base, Group, GroupMember, User
 from bot.middlewares.database import _sync_group_migration
 from bot.handlers.owner import (
     _migrated_supergroup_id,
+    _promotion_chat_is_gone,
+    _telegram_bot_is_present,
     _unique_group_broadcast_targets,
+    _verified_group_promotion_targets,
 )
 
 
@@ -38,6 +41,20 @@ class GroupBroadcastMigrationTests(unittest.TestCase):
         self.assertIsNone(_migrated_supergroup_id(RuntimeError("Bad Request: chat not found")))
         self.assertIsNone(_migrated_supergroup_id(RuntimeError("Bad Request: CHAT_RESTRICTED")))
 
+    def test_bot_membership_statuses_are_checked_explicitly(self):
+        self.assertTrue(_telegram_bot_is_present(SimpleNamespace(status="member")))
+        self.assertTrue(_telegram_bot_is_present(SimpleNamespace(status="administrator")))
+        self.assertTrue(_telegram_bot_is_present(SimpleNamespace(status="creator")))
+        self.assertTrue(_telegram_bot_is_present(SimpleNamespace(status="restricted", is_member=True)))
+        self.assertFalse(_telegram_bot_is_present(SimpleNamespace(status="left")))
+        self.assertFalse(_telegram_bot_is_present(SimpleNamespace(status="kicked")))
+        self.assertFalse(_telegram_bot_is_present(SimpleNamespace(status="restricted", is_member=False)))
+
+    def test_promotion_unavailable_error_classification(self):
+        self.assertTrue(_promotion_chat_is_gone(RuntimeError("Forbidden: bot was kicked from the group chat")))
+        self.assertTrue(_promotion_chat_is_gone(RuntimeError("Bad Request: chat not found")))
+        self.assertFalse(_promotion_chat_is_gone(RuntimeError("Bad Request: CHAT_RESTRICTED")))
+
     def test_deduplicates_old_and_new_rows_and_prefers_migration_mapping(self):
         old_row = SimpleNamespace(id=-5552258115, telegram_chat_id=-1005940520565)
         new_row = SimpleNamespace(id=-1005940520565, telegram_chat_id=None)
@@ -47,6 +64,53 @@ class GroupBroadcastMigrationTests(unittest.TestCase):
 
         self.assertEqual([target_id for target_id, _ in targets], [-1005940520565, -1001111111111])
         self.assertIs(targets[0][1], old_row)
+
+
+class GroupPromotionMembershipTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_confirmed_departures_are_removed_and_transient_groups_still_send(self):
+        active = SimpleNamespace(
+            id=-100111, telegram_chat_id=None, title="Active group",
+            username="active_group", type="supergroup", is_active=True,
+        )
+        kicked = SimpleNamespace(
+            id=-100222, telegram_chat_id=None, title="Removed group",
+            username=None, type="supergroup", is_active=True,
+        )
+        transient = SimpleNamespace(
+            id=-100333, telegram_chat_id=None, title="Temporary lookup issue",
+            username=None, type="supergroup", is_active=True,
+        )
+
+        class FakeBot:
+            id = 999
+
+            async def get_chat_member(self, chat_id, user_id):
+                self_check = user_id == self.id
+                if not self_check:
+                    raise AssertionError("membership check must target Alexa")
+                if chat_id == -100333:
+                    raise RuntimeError("temporary Telegram network timeout")
+                status = "administrator" if chat_id == -100111 else "kicked"
+                return SimpleNamespace(status=status)
+
+        class FakeSession:
+            committed = False
+
+            async def commit(self):
+                self.committed = True
+
+        session = FakeSession()
+        targets, unavailable, deferred = await _verified_group_promotion_targets(
+            FakeBot(), [active, kicked, transient], session
+        )
+
+        self.assertEqual({target_id for target_id, _ in targets}, {-100111, -100333})
+        self.assertTrue(active.is_active)
+        self.assertFalse(kicked.is_active)
+        self.assertTrue(transient.is_active)
+        self.assertEqual(len(unavailable), 1)
+        self.assertEqual(deferred, 1)
+        self.assertTrue(session.committed)
 
 
 class GroupMigrationPersistenceTests(unittest.IsolatedAsyncioTestCase):
