@@ -1816,7 +1816,7 @@ async def group_message_handler(message: Message, db_session: AsyncSession, db_u
     # /approve exceptions apply only to this sender in this group. Filter
     # only the matching spam/flood/media violation classes; unrelated checks
     # (links, scams, NSFW, and other restrictions) remain active.
-    if message.from_user:
+    if message.from_user and violations:
         try:
             from bot.handlers.moderation_commands import get_approved_permissions, filter_approved_violations
             approved_flags = await get_approved_permissions(
