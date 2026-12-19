@@ -51,16 +51,16 @@ class ModerationArgumentTests(unittest.TestCase):
 
 class ApprovedPermissionTests(unittest.TestCase):
     def test_link_and_media_bypasses_only_remove_their_own_violations(self):
-        violations = ["link", "locked_link", "locked_photo", "locked_video", "locked_text", "locked_game"]
+        violations = ["duplicate_spam", "flood", "locked_photo", "locked_video", "locked_text", "locked_game"]
         result = MODULE.filter_approved_violations(
-            violations, {"chat_links": True, "media": True}
+            violations, {"spam": True, "flood": True, "media": True}
         )
         self.assertEqual(result, ["locked_text", "locked_game"])
 
     def test_disabled_toggles_do_not_bypass_any_violation(self):
-        violations = ["link", "locked_photo"]
+        violations = ["duplicate_spam", "flood", "locked_photo"]
         result = MODULE.filter_approved_violations(
-            violations, {"chat_links": False, "media": False}
+            violations, {"spam": False, "flood": False, "media": False}
         )
         self.assertEqual(result, violations)
 
@@ -71,8 +71,8 @@ class ApprovedPermissionTests(unittest.TestCase):
         self.assertEqual(
             [button.text for line in keyboard.inline_keyboard for button in line],
             [
-                "🔗 Bio Link: ❌", "📢 Channel: ❌",
-                "🌐 Chat Links: ❌", "🖼️ Media: ❌",
+                "🚫 Spam: ❌", "🔗 Bio + Channel: ❌",
+                "🖼️ Media: ❌", "🌊 Flood: ❌",
             ],
         )
 
@@ -81,8 +81,8 @@ class ApprovedPermissionTests(unittest.TestCase):
             async def get(self, key):
                 self.key = key
                 return json.dumps({
-                    "approved": True, "bio_link": True, "channel": False,
-                    "chat_links": True, "media": False,
+                    "approved": True, "spam": True, "bio_channel": False,
+                    "media": False, "flood": True,
                 })
 
         async def run():
@@ -90,15 +90,15 @@ class ApprovedPermissionTests(unittest.TestCase):
 
         result = __import__("asyncio").run(run())
         self.assertEqual(result, {
-            "bio_link": True, "channel": False, "chat_links": True, "media": False,
+            "spam": True, "bio_channel": False, "media": False, "flood": True,
         })
 
     def test_unapproved_cache_entry_returns_all_disabled(self):
         class FakeRedis:
             async def get(self, key):
                 return json.dumps({
-                    "approved": False, "bio_link": True, "channel": True,
-                    "chat_links": True, "media": True,
+                    "approved": False, "spam": True, "bio_channel": True,
+                    "media": True, "flood": True,
                 })
 
         async def run():
@@ -106,7 +106,7 @@ class ApprovedPermissionTests(unittest.TestCase):
 
         result = __import__("asyncio").run(run())
         self.assertEqual(result, {
-            "bio_link": False, "channel": False, "chat_links": False, "media": False,
+            "spam": False, "bio_channel": False, "media": False, "flood": False,
         })
 
 # These tests intentionally live in a new file; existing test files remain untouched.
@@ -265,7 +265,7 @@ class ModerationCommandHandlerTests(unittest.IsolatedAsyncioTestCase):
     async def test_admin_toggle_updates_database_and_redis(self):
         row = MODULE.ApprovedPermissions(group_id=-100123, user_id=456, approved=True)
         callback = SimpleNamespace(
-            data="approved_perm:456:bio_link",
+            data="approved_perm:456:spam",
             from_user=SimpleNamespace(id=77),
             message=SimpleNamespace(
                 chat=SimpleNamespace(id=-100123, type="supergroup"),
@@ -280,7 +280,7 @@ class ModerationCommandHandlerTests(unittest.IsolatedAsyncioTestCase):
         session = _FakeSession(row)
         with patch.object(MODULE, "_callback_admin_check", AsyncMock(return_value=True)):
             await MODULE.toggle_approved_permission(callback, session)
-        self.assertTrue(row.bio_link)
+        self.assertTrue(row.spam)
         payload = json.loads(callback.bot._redis_client.values["approved_perms:-100123:456"])
-        self.assertTrue(payload["bio_link"])
+        self.assertTrue(payload["spam"])
         callback.message.edit_text.assert_awaited_once()
