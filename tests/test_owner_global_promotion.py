@@ -31,7 +31,7 @@ def test_migration_id_is_extracted_from_telegram_error():
     ) == -1005940520565
 
 
-def test_global_promotion_only_returns_verified_current_memberships():
+def test_global_promotion_excludes_confirmed_departures_and_keeps_verified_members():
     active = SimpleNamespace(
         id=-100111, telegram_chat_id=None, title="Active group",
         username="active_group", type="supergroup", is_active=True,
