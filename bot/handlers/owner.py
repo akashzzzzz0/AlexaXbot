@@ -183,8 +183,7 @@ async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSess
                     try:
                         chat = await bot.get_chat(f"@{group.username}")
                         target_id = int(chat.id)
-                        if target_id != int(group.id):
-                            group.telegram_chat_id = target_id
+                        group.telegram_chat_id = target_id if target_id != int(group.id) else None
                         member = await get_member(target_id)
                     except Exception as lookup_exc:
                         if _promotion_chat_is_gone(lookup_exc):
@@ -223,7 +222,9 @@ async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSess
     # Persist migrated IDs and confirmed departures without deleting group data.
     await session.commit()
     candidates = _unique_group_broadcast_targets(verified + unverified)
-    return candidates, unavailable, len(unverified)
+    confirmed_ids = {int(group.telegram_chat_id or group.id) for group in verified}
+    deferred_ids = {int(group.telegram_chat_id or group.id) for group in unverified} - confirmed_ids
+    return candidates, unavailable, len(deferred_ids)
 
 async def _copy_owner_promotion_message(message: Message, bot: Bot, chat_id: int):
     """Copy an owner message; fall back to resending its payload when copyMessage is refused."""
@@ -2335,6 +2336,7 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
         delivered = False
         last_error = None
         migration_retried = False
+        delivery_error_recorded = False
 
         for attempt in range(5):
             try:
@@ -2374,8 +2376,10 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
                     group.is_active = False
                     await db_session.commit()
                     unavailable.append((group_name, str(exc)[:180]))
+                    delivery_error_recorded = True
                 else:
                     failed.append((group_name, str(exc)[:180]))
+                    delivery_error_recorded = True
                 logger.warning(
                     "Owner group broadcast delivery failed",
                     group_id=group.id,
@@ -2390,12 +2394,15 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
                     group.is_active = False
                     await db_session.commit()
                     unavailable.append((group_name, str(exc)[:180]))
+                    delivery_error_recorded = True
                 else:
                     failed.append((group_name, str(exc)[:180]))
+                    delivery_error_recorded = True
                 break
             except Exception as exc:
                 last_error = exc
                 failed.append((group_name, str(exc)[:180]))
+                delivery_error_recorded = True
                 logger.warning(
                     "Owner group broadcast delivery failed",
                     group_id=group.id,
@@ -2405,8 +2412,8 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
                 )
                 break
 
-        if not delivered and last_error is None:
-            failed.append((group_name, "delivery failed"))
+        if not delivered and not delivery_error_recorded:
+            failed.append((group_name, str(last_error)[:180] if last_error else "delivery failed"))
 
         await asyncio.sleep(0.05)
 
@@ -2419,7 +2426,8 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
     summary = (
         "📣 <b>GLOBAL GROUP MESSAGE REPORT</b>\n\n"
         f"📚 Registered active DB groups: <b>{registered_total}</b>\n"
-        f"🔎 Verified Alexa membership: <b>{len(targets)}</b>\n"
+        f"🔎 Membership confirmed: <b>{len(targets) - membership_check_deferred}</b>\n"
+        f"🕒 Membership checks deferred: <b>{membership_check_deferred}</b>\n"
         f"🟢 Delivered: <b>{sent}</b>\n"
         f"🟠 Unavailable / no longer a member: <b>{len(unavailable)}</b>\n"
         f"🔴 Delivery failed: <b>{len(failed)}</b>"
