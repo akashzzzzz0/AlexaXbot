@@ -19,12 +19,12 @@ from bot.services.moderation_service import ban_user, mute_user, unban_user, unm
 logger = structlog.get_logger()
 router = Router(name="moderation_commands")
 
-PERMISSION_FIELDS = ("bio_link", "channel", "chat_links", "media")
+PERMISSION_FIELDS = ("spam", "bio_channel", "media", "flood")
 PERMISSION_LABELS = {
-    "bio_link": "🔗 Bio Link",
-    "channel": "📢 Channel",
-    "chat_links": "🌐 Chat Links",
+    "spam": "🚫 Spam",
+    "bio_channel": "🔗 Bio + Channel",
     "media": "🖼️ Media",
+    "flood": "🌊 Flood",
 }
 _DURATION_RE = re.compile(
     r"(\d+)(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks)",
@@ -57,7 +57,10 @@ class ApprovedPermissions(Base):
     channel = Column(Boolean, nullable=False, default=False)
     chat_links = Column(Boolean, nullable=False, default=False)
     media = Column(Boolean, nullable=False, default=False)
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    spam = Column(Boolean, nullable=False, default=False)
+    bio_channel = Column(Boolean, nullable=False, default=False)
+    flood = Column(Boolean, nullable=False, default=False)
+    updated_at =(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 def parse_duration(value: str):
@@ -102,10 +105,12 @@ MEDIA_LOCK_VIOLATIONS = frozenset({
 
 
 def filter_approved_violations(violations, permissions):
-    """Remove only link/media violations explicitly enabled in an approval."""
+    """Remove only the approved spam, media-lock, and flood violations."""
     allowed = set(violations)
-    if permissions.get("chat_links"):
-        allowed.difference_update({"link", "locked_link"})
+    if permissions.get("spam"):
+        allowed.discard("duplicate_spam")
+    if permissions.get("flood"):
+        allowed.discard("flood")
     if permissions.get("media"):
         allowed.difference_update(MEDIA_LOCK_VIOLATIONS)
     return [violation for violation in violations if violation in allowed]
