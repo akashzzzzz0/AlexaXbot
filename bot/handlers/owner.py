@@ -150,6 +150,7 @@ async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSess
     """Resolve current chat IDs and verify ALEXA is still a member before promotion."""
     semaphore = asyncio.Semaphore(4)
     unavailable = []
+    verified = []
 
     async def verify(group):
         async with semaphore:
@@ -207,12 +208,12 @@ async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSess
                 group.is_active = False
                 unavailable.append((group.title or str(group.id), "Alexa is no longer a member of this group."))
                 return
+            verified.append(group)
 
     await asyncio.gather(*(verify(group) for group in groups))
     # Persist verified migrations and retire only records Telegram proves are unreachable.
     await session.commit()
-    verified_groups = [group for group in groups if group.is_active]
-    return _unique_group_broadcast_targets(verified_groups), unavailable
+    return _unique_group_broadcast_targets(verified), unavailable
 
 
 async def _copy_owner_promotion_message(message: Message, bot: Bot, chat_id: int):
