@@ -61,7 +61,7 @@ def test_global_promotion_only_returns_verified_current_memberships():
             self.committed = True
 
     session = FakeSession()
-    targets, unavailable = asyncio.run(
+    targets, unavailable, deferred = asyncio.run(
         _verified_group_promotion_targets(FakeBot(), [active, kicked], session)
     )
 
@@ -71,4 +71,34 @@ def test_global_promotion_only_returns_verified_current_memberships():
     assert active.is_active is True
     assert kicked.is_active is False
     assert len(unavailable) == 1
+    assert deferred == 0
     assert session.committed is True
+
+
+
+def test_transient_membership_lookup_does_not_skip_active_database_group():
+    group = SimpleNamespace(
+        id=-100333, telegram_chat_id=None, title="Temporarily unavailable",
+        username=None, type="supergroup", is_active=True,
+    )
+
+    class FakeBot:
+        id = 999
+
+        async def get_chat_member(self, chat_id, user_id):
+            raise RuntimeError("temporary Telegram network timeout")
+
+    class FakeSession:
+        async def commit(self):
+            self.committed = True
+
+    targets, unavailable, deferred = asyncio.run(
+        _verified_group_promotion_targets(FakeBot(), [group], FakeSession())
+    )
+
+    assert len(targets) == 1
+    assert targets[0][0] == -100333
+    assert targets[0][1] is group
+    assert unavailable == []
+    assert deferred == 1
+    assert group.is_active is True
