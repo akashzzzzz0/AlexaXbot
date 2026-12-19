@@ -147,7 +147,7 @@ def _promotion_chat_is_gone(error: Exception) -> bool:
 
 
 async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSession):
-    """Verify current bot membership; retain active DB targets on transient lookup errors."""
+    """Verify bot membership, retaining active DB targets on transient Telegram lookup errors."""
     semaphore = asyncio.Semaphore(4)
     unavailable = []
     verified = []
