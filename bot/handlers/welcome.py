@@ -423,29 +423,29 @@ async def _channelguard_warn_and_mute(bot, db_session: AsyncSession, group_id: i
 
 def _bio_final_action_keyboard(group_id: int, user_id: int):
     builder = InlineKeyboardBuilder()
+    builder.button(text="🔄 Verify", callback_data=f"bio_verify:{group_id}:{user_id}")
     builder.button(text="✅ Approve & Reset", callback_data=f"bio_approve_reset:{group_id}:{user_id}")
     builder.button(text="❌ Close", callback_data=f"bio_close:{group_id}:{user_id}")
-    builder.adjust(1, 1)
+    builder.adjust(1, 1, 1)
     return builder.as_markup()
 
 
 def _channelguard_notice(group_id: int, user_id: int, display_name: str, state: str, count: int, warning_id=None, reason_text=None):
     user_link = mention_user(user_id, display_name or f"User {user_id}")
-    if count >= 3 or state in {"banned", "ban_failed", "muted"}:
-        if state in {"banned", "ban_failed"}:
-            return (
-                f"🔨 {user_link} (3/3) — Bio link / channel ki wajah se group se ban kar diya gaya.",
-                _bio_final_action_keyboard(group_id, user_id),
-            )
-        return (
-            f"🔇 {user_link} (3/3) — Bio link / channel ki wajah se permanently mute kar diya gaya.",
-            _bio_final_action_keyboard(group_id, user_id),
-        )
+    if count >= 3:
+        if state == "banned":
+            message = f"🔨 {user_link} (3/3) — Banned for having a prohibited bio link or connected channel."
+        elif state == "muted":
+            message = f"🔇 {user_link} (3/3) — Permanently muted for having a prohibited bio link or connected channel."
+        else:
+            message = f"⚠️ {user_link} (3/3) — The required moderation action could not be applied. Please check that Alexa has the necessary administrator permissions."
+        return message, _bio_final_action_keyboard(group_id, user_id)
     if state in {"warned", "mute_failed"}:
-        return (
-            f"🚫 {user_link} ({min(count, 2)}/3) — Bio link ya connected channel allowed nahi hai. Hata kar neeche verify karein:",
-            _bio_warning_card_keyboard(group_id, user_id),
-        )
+        if state == "mute_failed":
+            message = f"⚠️ {user_link} ({min(count, 2)}/3) — A prohibited bio link or connected channel was detected, but Alexa could not apply the warning mute. Please check administrator permissions. Remove it and tap Verify:"
+        else:
+            message = f"🚫 {user_link} ({min(count, 2)}/3) — Bio links and connected channels are not allowed. Remove it and tap Verify:"
+        return message, _bio_warning_card_keyboard(group_id, user_id)
     if state == "duplicate":
         return None, None
     return None, None
