@@ -158,6 +158,9 @@ async def create_tables() -> None:
                 "ALTER TABLE group_filters ADD COLUMN IF NOT EXISTS response_type VARCHAR(16) NOT NULL DEFAULT 'text'",
                 "ALTER TABLE group_filters ADD COLUMN IF NOT EXISTS target_user_id BIGINT",
                 "ALTER TABLE group_filters ADD COLUMN IF NOT EXISTS target_username VARCHAR(64)",
+                "ALTER TABLE approved_permissions ADD COLUMN IF NOT EXISTS spam BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE approved_permissions ADD COLUMN IF NOT EXISTS bio_channel BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE approved_permissions ADD COLUMN IF NOT EXISTS flood BOOLEAN NOT NULL DEFAULT FALSE",
             ]
             for statement in statements:
                 await conn.execute(text(statement))
@@ -179,6 +182,9 @@ async def create_tables() -> None:
                 ("group_filters", "response_type", "VARCHAR(16) NOT NULL DEFAULT 'text'"),
                 ("group_filters", "target_user_id", "BIGINT"),
                 ("group_filters", "target_username", "VARCHAR(64)"),
+                ("approved_permissions", "spam", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("approved_permissions", "bio_channel", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("approved_permissions", "flood", "BOOLEAN NOT NULL DEFAULT 0"),
             ]:
                 cols = await conn.exec_driver_sql(f"PRAGMA table_info({table})")
                 if column not in {row[1] for row in cols.fetchall()}:
