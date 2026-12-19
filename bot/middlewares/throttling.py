@@ -58,6 +58,25 @@ class FloodControlMiddleware(BaseMiddleware):
         group_security = data.get("group_security")
 
         if group_security and group_security.anti_flood:
+            # Approval exceptions are scoped to this exact group/user pair.
+            # Lookup failures fail closed: normal flood protection still runs.
+            try:
+                from bot.handlers.moderation_commands import get_approved_permissions
+                permissions = await get_approved_permissions(
+                    chat.id,
+                    user.id,
+                    redis_client=getattr(getattr(event, "bot", None), "_redis_client", None),
+                    db_session=db_session,
+                )
+                if permissions.get("flood"):
+                    return await handler(event, data)
+            except Exception as exc:
+                logger.warning(
+                    "Could not load approved flood exception; enforcing flood protection",
+                    group_id=chat.id,
+                    user_id=user.id,
+                    error=str(exc),
+                )
             limit = group_security.flood_limit or 5
             window = group_security.flood_window or 10
             key = f"flood:{chat.id}:{user.id}"

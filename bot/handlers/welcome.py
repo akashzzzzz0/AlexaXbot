@@ -762,13 +762,27 @@ async def on_new_member(event: ChatMemberUpdated, db_session: AsyncSession, **kw
         select(BioLinkProtectionSetting).where(BioLinkProtectionSetting.group_id == chat.id)
     )
     if bio_setting and bio_setting.enabled and joining_role_verified and not joining_user_is_admin:
+        approved_bio_channel = False
+        try:
+            from bot.handlers.moderation_commands import get_approved_permissions
+            approved_flags = await get_approved_permissions(
+                chat.id, user.id,
+                redis_client=getattr(event.bot, "_redis_client", None),
+                db_session=db_session,
+            )
+            approved_bio_channel = bool(approved_flags.get("bio_channel"))
+        except Exception as exc:
+            logger.warning(
+                "Could not load approved Bio+Channel exception; enforcing ChannelGuard",
+                chat_id=chat.id, user_id=user.id, error=str(exc),
+            )
         member_row = await db_session.scalar(
             select(GroupMember).where(
                 GroupMember.group_id == chat.id,
                 GroupMember.user_id == user.id,
             )
         )
-        if not (member_row and member_row.is_whitelisted):
+        if not approved_bio_channel and not (member_row and member_row.is_whitelisted):
             try:
                 await _channelguard_scan_join_profile(event.bot, chat.id, user)
             except Exception as exc:
@@ -1633,13 +1647,27 @@ async def group_message_handler(message: Message, db_session: AsyncSession, db_u
             )
         )
         if bio_setting and bio_setting.enabled:
+            approved_bio_channel = False
+            try:
+                from bot.handlers.moderation_commands import get_approved_permissions
+                approved_flags = await get_approved_permissions(
+                    db_group.id, message.from_user.id,
+                    redis_client=getattr(message.bot, "_redis_client", None),
+                    db_session=db_session,
+                )
+                approved_bio_channel = bool(approved_flags.get("bio_channel"))
+            except Exception as exc:
+                logger.warning(
+                    "Could not load approved Bio+Channel exception; enforcing ChannelGuard",
+                    chat_id=db_group.id, user_id=message.from_user.id, error=str(exc),
+                )
             member_row = await db_session.scalar(
                 select(GroupMember).where(
                     GroupMember.group_id == db_group.id,
                     GroupMember.user_id == message.from_user.id,
                 )
             )
-            if not (member_row and member_row.is_whitelisted):
+            if not approved_bio_channel and not (member_row and member_row.is_whitelisted):
                 try:
                     flagged = await _channelguard_enforce_message(
                         message.bot,
@@ -1783,6 +1811,24 @@ async def group_message_handler(message: Message, db_session: AsyncSession, db_u
                 "Anti-NSFW sticker scan crashed; remaining moderation checks continue",
                 chat_id=message.chat.id,
                 message_id=message.message_id,
+            )
+
+    # /approve exceptions apply only to this sender in this group. Filter
+    # only the matching spam/flood/media violation classes; unrelated checks
+    # (links, scams, NSFW, and other restrictions) remain active.
+    if message.from_user and violations:
+        try:
+            from bot.handlers.moderation_commands import get_approved_permissions, filter_approved_violations
+            approved_flags = await get_approved_permissions(
+                db_group.id, message.from_user.id,
+                redis_client=getattr(message.bot, "_redis_client", None),
+                db_session=db_session,
+            )
+            violations = filter_approved_violations(violations, approved_flags)
+        except Exception as exc:
+            logger.warning(
+                "Could not load approved moderation exceptions; enforcing protections",
+                chat_id=db_group.id, user_id=message.from_user.id, error=str(exc),
             )
 
     # Admins are exempt from NSFW/abuse screening, but all unrelated
