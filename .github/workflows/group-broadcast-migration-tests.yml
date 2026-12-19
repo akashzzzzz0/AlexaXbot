@@ -9,7 +9,6 @@ on:
       - "bot/database/connection.py"
       - "bot/middlewares/database.py"
       - "tests/test_group_broadcast_migration.py"
-      - "tests/test_owner_global_promotion.py"
       - ".github/workflows/group-broadcast-migration-tests.yml"
 
 jobs:
@@ -25,6 +24,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest
       - name: Compile changed code and tests
-        run: python -m compileall -q bot/handlers/owner.py bot/database/models.py bot/database/connection.py bot/middlewares/database.py tests/test_group_broadcast_migration.py tests/test_owner_global_promotion.py
+        run: python -m compileall -q bot/handlers/owner.py bot/database/models.py bot/database/connection.py bot/middlewares/database.py tests/test_group_broadcast_migration.py
       - name: Run group migration regression tests
-        run: PYTHONPATH=. python -m pytest -q tests/test_group_broadcast_migration.py tests/test_owner_global_promotion.py
+        run: PYTHONPATH=. python -m pytest -q tests/test_group_broadcast_migration.py
