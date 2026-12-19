@@ -172,7 +172,14 @@ class ModerationCommandHandlerTests(unittest.IsolatedAsyncioTestCase):
 
         member = SimpleNamespace(is_banned=False, ban_reason=None)
         session = _FakeSession()
-        bot = SimpleNamespace(id=999, ban_chat_member=AsyncMock())
+        bot = SimpleNamespace(
+            id=999,
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(
+                status="administrator", can_restrict_members=True
+            )),
+            ban_chat_member=AsyncMock(),
+            send_message=AsyncMock(),
+        )
         with patch.object(
             moderation_service, "_get_or_create_group_member", AsyncMock(return_value=member)
         ) as ensure_member:

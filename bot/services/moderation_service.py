@@ -156,6 +156,67 @@ def _should_announce_automatic_action(bot: Bot, admin_id: int, reason: str) -> b
     }
 
 
+async def _notify_missing_moderation_permission(
+    bot: Bot, group_id: int, action: str, detail: str = "",
+) -> None:
+    """Tell group admins when Alexa cannot safely perform a moderation action."""
+    action_label = "ban" if action == "ban" else "mute"
+    required_permission = "Ban Users / Restrict Members"
+    detail_text = f" Details: {html_escape(detail)}" if detail else ""
+    try:
+        await bot.send_message(
+            group_id,
+            "⚠️ <b>Admin notice:</b> Alexa cannot perform this "
+            f"{action_label} because it does not have the required "
+            f"<b>{required_permission}</b> administrator permission. "
+            "No action was applied. Please update Alexa's admin rights."
+            f"{detail_text}",
+            parse_mode="HTML",
+            disable_web_page_preview=True,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Could not notify group about missing moderation permission",
+            group_id=group_id,
+            action=action,
+            error=str(exc),
+        )
+
+
+async def _has_moderation_permission(bot: Bot, group_id: int, action: str) -> bool:
+    """Only allow ban/mute attempts after Telegram confirms Alexa has the right."""
+    try:
+        bot_member = await bot.get_chat_member(group_id, bot.id)
+    except Exception as exc:
+        logger.warning(
+            "Could not verify Alexa's moderation permissions; refusing action",
+            group_id=group_id,
+            action=action,
+            error=str(exc),
+        )
+        await _notify_missing_moderation_permission(bot, group_id, action)
+        return False
+
+    status = getattr(bot_member, "status", None)
+    status = getattr(status, "value", status)
+    if status == "creator":
+        return True
+
+    has_permission = (
+        status == "administrator"
+        and bool(getattr(bot_member, "can_restrict_members", False))
+    )
+    if not has_permission:
+        await _notify_missing_moderation_permission(bot, group_id, action)
+        logger.warning(
+            "Alexa lacks required administrator permission; moderation action skipped",
+            group_id=group_id,
+            action=action,
+            status=status,
+        )
+    return has_permission
+
+
 async def ban_user(
     bot: Bot,
     session: AsyncSession,
@@ -166,6 +227,8 @@ async def ban_user(
     until: Optional[datetime] = None,
 ) -> bool:
     try:
+        if not await _has_moderation_permission(bot, group_id, "ban"):
+            return False
         await bot.ban_chat_member(
             chat_id=group_id,
             user_id=user_id,
@@ -244,14 +307,8 @@ async def mute_user(
     reason: str = "",
 ) -> bool:
     try:
-        # Check Telegram's live admin rights first so permission failures are
-        # reported clearly instead of attempting an action that cannot succeed.
-        bot_member = await bot.get_chat_member(group_id, bot.id)
-        if getattr(bot_member, "status", None) not in ("administrator", "creator"):
-            logger.warning("Mute unavailable: Alexa is not a group administrator", group_id=group_id)
-            return False
-        if getattr(bot_member, "status", None) != "creator" and not getattr(bot_member, "can_restrict_members", False):
-            logger.warning("Mute unavailable: Alexa lacks Restrict Members permission", group_id=group_id)
+        # Refuse the action unless Telegram confirms Alexa has live permission.
+        if not await _has_moderation_permission(bot, group_id, "mute"):
             return False
         target_member = await bot.get_chat_member(group_id, user_id)
         if getattr(target_member, "status", None) in ("administrator", "creator"):
