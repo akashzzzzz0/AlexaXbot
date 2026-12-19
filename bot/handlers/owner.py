@@ -17,7 +17,7 @@ from bot.keyboards.main_menu import back_button_kb
 from bot.config import settings
 from bot.services.alexa_chat_switch import set_chat_enabled
 from bot.services.economy_service import add_coins
-from bot.services.group_registry import get_live_groups, paginate_groups, refresh_group_metadata
+from bot.services.group_registry import get_live_groups, paginate_groups, refresh_group_metadata, sync_group_metadata
 from bot.utils.helpers import format_number, format_money, parse_money
 import structlog
 from html import escape
@@ -118,6 +118,170 @@ def _unique_group_broadcast_targets(groups):
         if target_id not in unique_targets or group.telegram_chat_id:
             unique_targets[target_id] = group
     return list(unique_targets.items())
+
+
+def _telegram_bot_is_present(member) -> bool:
+    """Return True only for Telegram statuses that prove the bot is in the chat."""
+    raw_status = getattr(member, "status", "")
+    status = str(getattr(raw_status, "value", raw_status))
+    if status in {"left", "kicked"}:
+        return False
+    if status == "restricted":
+        return getattr(member, "is_member", True) is not False
+    return status in {"member", "administrator", "creator"}
+
+
+def _promotion_chat_is_gone(error: Exception) -> bool:
+    """Identify errors that prove this stored group is no longer reachable."""
+    text = str(error).lower()
+    return any(
+        marker in text
+        for marker in (
+            "bot was kicked",
+            "bot is not a member",
+            "chat not found",
+            "group is deactivated",
+            "chat was deactivated",
+        )
+    )
+
+
+async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSession):
+    """Resolve current chat IDs and verify ALEXA is still a member before promotion."""
+    semaphore = asyncio.Semaphore(4)
+    unavailable = []
+
+    async def verify(group):
+        async with semaphore:
+            stored_id = int(group.telegram_chat_id or group.id)
+            chat = None
+            try:
+                chat = await bot.get_chat(stored_id)
+            except TelegramBadRequest as exc:
+                migrated_id = _migrated_supergroup_id(exc)
+                if migrated_id:
+                    try:
+                        chat = await bot.get_chat(migrated_id)
+                    except Exception as retry_exc:
+                        if _promotion_chat_is_gone(retry_exc):
+                            group.is_active = False
+                        unavailable.append((group.title or str(group.id), str(retry_exc)[:180]))
+                        return
+                elif group.username:
+                    try:
+                        chat = await bot.get_chat(f"@{group.username}")
+                    except Exception as lookup_exc:
+                        if _promotion_chat_is_gone(lookup_exc):
+                            group.is_active = False
+                        unavailable.append((group.title or str(group.id), str(lookup_exc)[:180]))
+                        return
+                else:
+                    if _promotion_chat_is_gone(exc):
+                        group.is_active = False
+                    unavailable.append((group.title or str(group.id), str(exc)[:180]))
+                    return
+            except TelegramForbiddenError as exc:
+                if _promotion_chat_is_gone(exc):
+                    group.is_active = False
+                unavailable.append((group.title or str(group.id), str(exc)[:180]))
+                return
+            except Exception as exc:
+                # Transient lookup failures do not erase a registered group.
+                unavailable.append((group.title or str(group.id), f"Membership check unavailable: {str(exc)[:150]}"))
+                return
+
+            current_id = int(chat.id)
+            if current_id != stored_id:
+                group.telegram_chat_id = current_id
+            sync_group_metadata(group, chat)
+
+            try:
+                member = await bot.get_chat_member(current_id, bot.id)
+            except Exception as exc:
+                if _promotion_chat_is_gone(exc):
+                    group.is_active = False
+                unavailable.append((group.title or str(group.id), str(exc)[:180]))
+                return
+
+            if not _telegram_bot_is_present(member):
+                group.is_active = False
+                unavailable.append((group.title or str(group.id), "Alexa is no longer a member of this group."))
+                return
+
+    await asyncio.gather(*(verify(group) for group in groups))
+    # Persist verified migrations and retire only records Telegram proves are unreachable.
+    await session.commit()
+    verified_groups = [group for group in groups if group.is_active]
+    return _unique_group_broadcast_targets(verified_groups), unavailable
+
+
+async def _copy_owner_promotion_message(message: Message, bot: Bot, chat_id: int):
+    """Copy an owner message; fall back to resending its payload when copyMessage is refused."""
+    try:
+        return await message.copy_to(chat_id=chat_id)
+    except TelegramBadRequest as exc:
+        if "message can't be copied" not in str(exc).lower():
+            raise
+
+        markup = getattr(message, "reply_markup", None)
+        if message.text is not None:
+            return await bot.send_message(
+                chat_id=chat_id,
+                text=message.text,
+                entities=message.entities,
+                parse_mode=None,
+                reply_markup=markup,
+            )
+
+        caption = message.caption
+        caption_entities = message.caption_entities
+        common = {
+            "chat_id": chat_id,
+            "caption": caption,
+            "caption_entities": caption_entities,
+            "parse_mode": None,
+            "reply_markup": markup,
+        }
+        if message.photo:
+            return await bot.send_photo(photo=message.photo[-1].file_id, **common)
+        for attr, method in (
+            ("video", "send_video"),
+            ("animation", "send_animation"),
+            ("document", "send_document"),
+            ("audio", "send_audio"),
+            ("voice", "send_voice"),
+        ):
+            media = getattr(message, attr, None)
+            if media:
+                return await getattr(bot, method)(**{attr: media.file_id}, **common)
+        if message.sticker:
+            return await bot.send_sticker(
+                chat_id=chat_id, sticker=message.sticker.file_id, reply_markup=markup
+            )
+        if message.video_note:
+            return await bot.send_video_note(
+                chat_id=chat_id, video_note=message.video_note.file_id, reply_markup=markup
+            )
+        if message.contact:
+            return await bot.send_contact(
+                chat_id=chat_id, phone_number=message.contact.phone_number,
+                first_name=message.contact.first_name,
+                last_name=message.contact.last_name,
+                reply_markup=markup,
+            )
+        if message.location:
+            return await bot.send_location(
+                chat_id=chat_id, latitude=message.location.latitude,
+                longitude=message.location.longitude, reply_markup=markup,
+            )
+        if message.venue:
+            return await bot.send_venue(
+                chat_id=chat_id, latitude=message.venue.location.latitude,
+                longitude=message.venue.location.longitude,
+                title=message.venue.title, address=message.venue.address,
+                reply_markup=markup,
+            )
+        raise
 
 
 class OwnerStates(StatesGroup):
@@ -2146,18 +2310,13 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
         await message.answer("Alexa is not currently recorded in any active groups.")
         return
 
-    # Refresh current Telegram names/usernames before building the delivery report.
-    await refresh_group_metadata(bot, groups)
-
-    # Old and newly-created registry rows can refer to the same migrated chat.
-    # Deliver once per current Telegram ID, preferring the row that carries the
-    # migration mapping. No group/member/settings records are deleted or re-keyed.
-    targets = _unique_group_broadcast_targets(groups)
+    registered_total = len(groups)
+    # Do not trust stale is_active flags alone: verify ALEXA's current Telegram
+    # membership, repair migrated IDs, and retire only confirmed unreachable rows.
+    targets, unavailable = await _verified_group_promotion_targets(bot, groups, db_session)
 
     sent = 0
     failed = []
-    total = len(targets)
-
     for initial_target_id, group in targets:
         group_name = group.title or str(group.id)
         if group.username:
@@ -2167,11 +2326,9 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
         last_error = None
         migration_retried = False
 
-        # Retry flood waits, and when Telegram reports a migrated group, persist
-        # the replacement ID then retry the exact same message against it.
         for attempt in range(5):
             try:
-                await message.copy_to(chat_id=target_id)
+                await _copy_owner_promotion_message(message, bot, target_id)
                 delivered = True
                 sent += 1
                 break
@@ -2203,6 +2360,12 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
                         group_title=group_name,
                     )
                     continue
+                if _promotion_chat_is_gone(exc):
+                    group.is_active = False
+                    await db_session.commit()
+                    unavailable.append((group_name, str(exc)[:180]))
+                else:
+                    failed.append((group_name, str(exc)[:180]))
                 logger.warning(
                     "Owner group broadcast delivery failed",
                     group_id=group.id,
@@ -2210,9 +2373,19 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
                     group_title=group_name,
                     error=str(exc),
                 )
+                break
+            except TelegramForbiddenError as exc:
+                last_error = exc
+                if _promotion_chat_is_gone(exc):
+                    group.is_active = False
+                    await db_session.commit()
+                    unavailable.append((group_name, str(exc)[:180]))
+                else:
+                    failed.append((group_name, str(exc)[:180]))
                 break
             except Exception as exc:
                 last_error = exc
+                failed.append((group_name, str(exc)[:180]))
                 logger.warning(
                     "Owner group broadcast delivery failed",
                     group_id=group.id,
@@ -2222,29 +2395,29 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
                 )
                 break
 
-        if not delivered:
-            reason = str(last_error) if last_error else "delivery failed"
-            failed.append((group_name, reason[:180]))
+        if not delivered and last_error is None:
+            failed.append((group_name, "delivery failed"))
 
-        # Keep a safe global sending pace while still delivering to all groups.
         await asyncio.sleep(0.05)
 
     await state.clear()
 
-    details = "\n".join(
-        f"• {escape(name)} — <code>{escape(reason)}</code>"
-        for name, reason in failed[:15]
-    )
+    details = []
+    for name, reason in (unavailable + failed)[:15]:
+        category = "Unavailable" if (name, reason) in unavailable else "Delivery failed"
+        details.append(f"• {escape(name)} — <b>{category}:</b> <code>{escape(reason)}</code>")
     summary = (
         "📣 <b>GLOBAL GROUP MESSAGE REPORT</b>\n\n"
-        f"👥 Active Alexa groups: <b>{total}</b>\n"
+        f"📚 Registered active DB groups: <b>{registered_total}</b>\n"
+        f"🔎 Verified Alexa membership: <b>{len(targets)}</b>\n"
         f"🟢 Delivered: <b>{sent}</b>\n"
-        f"🔴 Failed: <b>{len(failed)}</b>"
+        f"🟠 Unavailable / no longer a member: <b>{len(unavailable)}</b>\n"
+        f"🔴 Delivery failed: <b>{len(failed)}</b>"
     )
     if details:
-        summary += "\n\n<b>Failed groups (first 15):</b>\n" + details
-    if len(failed) > 15:
-        summary += f"\n…and {len(failed) - 15} more."
+        summary += "\n\n<b>Unavailable / failed groups (first 15):</b>\n" + "\n".join(details)
+    if len(unavailable) + len(failed) > 15:
+        summary += f"\n…and {len(unavailable) + len(failed) - 15} more."
 
     summary += (
         f"\n\nCompleted: "
