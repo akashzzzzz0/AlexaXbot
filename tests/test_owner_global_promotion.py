@@ -1,0 +1,74 @@
+import asyncio
+from types import SimpleNamespace
+
+from bot.handlers.owner import (
+    _migrated_supergroup_id,
+    _promotion_chat_is_gone,
+    _telegram_bot_is_present,
+    _verified_group_promotion_targets,
+)
+
+
+def test_telegram_bot_membership_statuses_are_checked_explicitly():
+    assert _telegram_bot_is_present(SimpleNamespace(status="member"))
+    assert _telegram_bot_is_present(SimpleNamespace(status="administrator"))
+    assert _telegram_bot_is_present(SimpleNamespace(status="creator"))
+    assert _telegram_bot_is_present(SimpleNamespace(status="restricted", is_member=True))
+    assert not _telegram_bot_is_present(SimpleNamespace(status="left"))
+    assert not _telegram_bot_is_present(SimpleNamespace(status="kicked"))
+    assert not _telegram_bot_is_present(SimpleNamespace(status="restricted", is_member=False))
+
+
+def test_promotion_unavailable_error_classification():
+    assert _promotion_chat_is_gone(Exception("Forbidden: bot was kicked from the group chat"))
+    assert _promotion_chat_is_gone(Exception("Bad Request: chat not found"))
+    assert not _promotion_chat_is_gone(Exception("Bad Request: CHAT_RESTRICTED"))
+
+
+def test_migration_id_is_extracted_from_telegram_error():
+    assert _migrated_supergroup_id(
+        Exception("The group has been migrated to a supergroup with id -1005940520565")
+    ) == -1005940520565
+
+
+def test_global_promotion_only_returns_verified_current_memberships():
+    active = SimpleNamespace(
+        id=-100111, telegram_chat_id=None, title="Active group",
+        username="active_group", type="supergroup", is_active=True,
+    )
+    kicked = SimpleNamespace(
+        id=-100222, telegram_chat_id=None, title="Removed group",
+        username=None, type="supergroup", is_active=True,
+    )
+
+    class FakeBot:
+        id = 999
+
+        async def get_chat(self, chat_id):
+            if chat_id == -100222:
+                return SimpleNamespace(id=chat_id, title="Removed group", username=None, type="supergroup")
+            return SimpleNamespace(id=chat_id, title="Active group", username="active_group", type="supergroup")
+
+        async def get_chat_member(self, chat_id, user_id):
+            assert user_id == self.id
+            status = "administrator" if chat_id == -100111 else "kicked"
+            return SimpleNamespace(status=status)
+
+    class FakeSession:
+        committed = False
+
+        async def commit(self):
+            self.committed = True
+
+    session = FakeSession()
+    targets, unavailable = asyncio.run(
+        _verified_group_promotion_targets(FakeBot(), [active, kicked], session)
+    )
+
+    assert len(targets) == 1
+    assert targets[0][0] == -100111
+    assert targets[0][1] is active
+    assert active.is_active is True
+    assert kicked.is_active is False
+    assert len(unavailable) == 1
+    assert session.committed is True
