@@ -65,7 +65,7 @@ class FloodControlMiddleware(BaseMiddleware):
                 permissions = await get_approved_permissions(
                     chat.id,
                     user.id,
-                    redis_client=getattr(data.get("bot"), "_redis_client", None),
+                    redis_client=getattr(getattr(event, "bot", None), "_redis_client", None),
                     db_session=db_session,
                 )
                 if permissions.get("flood"):
