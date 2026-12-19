@@ -147,10 +147,11 @@ def _promotion_chat_is_gone(error: Exception) -> bool:
 
 
 async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSession):
-    """Verify current bot membership, repair migrated IDs, and retire stale records."""
+    """Verify current bot membership; retain active DB targets on transient lookup errors."""
     semaphore = asyncio.Semaphore(4)
     unavailable = []
     verified = []
+    unverified = []
 
     async def get_member(chat_id: int):
         try:
@@ -174,7 +175,9 @@ async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSess
                     except Exception as retry_exc:
                         if _promotion_chat_is_gone(retry_exc):
                             group.is_active = False
-                        unavailable.append((group.title or str(group.id), str(retry_exc)[:180]))
+                            unavailable.append((group.title or str(group.id), str(retry_exc)[:180]))
+                        else:
+                            unverified.append(group)
                         return
                 elif "chat not found" in str(exc).lower() and group.username:
                     try:
@@ -186,21 +189,28 @@ async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSess
                     except Exception as lookup_exc:
                         if _promotion_chat_is_gone(lookup_exc):
                             group.is_active = False
-                        unavailable.append((group.title or str(group.id), str(lookup_exc)[:180]))
+                            unavailable.append((group.title or str(group.id), str(lookup_exc)[:180]))
+                        else:
+                            unverified.append(group)
                         return
-                else:
-                    if _promotion_chat_is_gone(exc):
-                        group.is_active = False
+                elif _promotion_chat_is_gone(exc):
+                    group.is_active = False
                     unavailable.append((group.title or str(group.id), str(exc)[:180]))
+                    return
+                else:
+                    # Errors such as CHAT_RESTRICTED are not proof that Alexa left.
+                    unverified.append(group)
                     return
             except TelegramForbiddenError as exc:
                 if _promotion_chat_is_gone(exc):
                     group.is_active = False
-                unavailable.append((group.title or str(group.id), str(exc)[:180]))
+                    unavailable.append((group.title or str(group.id), str(exc)[:180]))
+                else:
+                    unverified.append(group)
                 return
-            except Exception as exc:
-                # Do not retire records on network/server errors; report the check separately.
-                unavailable.append((group.title or str(group.id), f"Membership check unavailable: {str(exc)[:150]}"))
+            except Exception:
+                # Network/server errors must not hide a DB-registered group from this send.
+                unverified.append(group)
                 return
 
             if not _telegram_bot_is_present(member):
@@ -212,7 +222,8 @@ async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSess
     await asyncio.gather(*(verify(group) for group in groups))
     # Persist migrated IDs and confirmed departures without deleting group data.
     await session.commit()
-    return _unique_group_broadcast_targets(verified), unavailable
+    candidates = _unique_group_broadcast_targets(verified + unverified)
+    return candidates, unavailable, len(unverified)
 
 async def _copy_owner_promotion_message(message: Message, bot: Bot, chat_id: int):
     """Copy an owner message; fall back to resending its payload when copyMessage is refused."""
@@ -2312,7 +2323,7 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
     registered_total = len(groups)
     # Do not trust stale is_active flags alone: verify ALEXA's current Telegram
     # membership, repair migrated IDs, and retire only confirmed unreachable rows.
-    targets, unavailable = await _verified_group_promotion_targets(bot, groups, db_session)
+    targets, unavailable, membership_check_deferred = await _verified_group_promotion_targets(bot, groups, db_session)
 
     sent = 0
     failed = []
