@@ -6,6 +6,7 @@ from bot.handlers.owner import (
     _promotion_chat_is_gone,
     _telegram_bot_is_present,
     _verified_group_promotion_targets,
+    _unique_group_broadcast_targets,
 )
 
 
@@ -102,3 +103,15 @@ def test_transient_membership_lookup_does_not_skip_active_database_group():
     assert unavailable == []
     assert deferred == 1
     assert group.is_active is True
+
+
+
+def test_duplicate_migrated_registry_rows_send_to_one_current_chat():
+    old_record = SimpleNamespace(id=-555, telegram_chat_id=-100555, title="Old record")
+    current_record = SimpleNamespace(id=-100555, telegram_chat_id=None, title="Current record")
+
+    targets = _unique_group_broadcast_targets([current_record, old_record])
+
+    assert len(targets) == 1
+    assert targets[0][0] == -100555
+    assert targets[0][1] is old_record
