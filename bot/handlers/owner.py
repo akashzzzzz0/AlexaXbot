@@ -2470,22 +2470,32 @@ async def process_broadcast(message: Message, _: callable, db_session: AsyncSess
     if message.chat.type != "private":
         return
     if (message.text or "").strip().lower() == "/cancel":
-        await state.clear(); await message.reply("DM broadcast cancelled."); return
-    users = await db_session.execute(
-        select(User).where(User.dm_started.is_(True), User.is_banned.is_(False)).order_by(User.id.asc())
-    )
-    sent = failed = 0
-    for user in users.scalars().all():
-        try:
-            await _send_owner_dm_message(message, user.id); sent += 1
-        except TelegramRetryAfter as exc:
-            await asyncio.sleep(max(1, exc.retry_after))
-            try: await _send_owner_dm_message(message, user.id); sent += 1
-            except Exception: failed += 1
-        except Exception: failed += 1
-        await asyncio.sleep(0.05)
+        await state.clear()
+        await message.reply("DM broadcast cancelled.")
+        return
+
+    from bot.services.dm_broadcast import enqueue_dm_broadcast, start_dm_broadcast_worker
+    try:
+        job_id, eligible = await enqueue_dm_broadcast(
+            db_session,
+            owner_id=message.from_user.id,
+            source_chat_id=message.chat.id,
+            source_message_id=message.message_id,
+        )
+    except RuntimeError as exc:
+        await state.clear()
+        await message.reply(f"📨 {escape(str(exc))}")
+        return
+
     await state.clear()
-    await message.reply(f"📨 <b>DM Broadcast Result</b>\n\nSent: <b>{sent}</b>\nFailed: <b>{failed}</b>", parse_mode="HTML")
+    start_dm_broadcast_worker(message.bot)
+    await message.reply(
+        "📨 <b>DM Broadcast queued</b>\\n\\n"
+        f"Eligible users: <b>{eligible}</b>\\n"
+        "Alexa will deliver the original message gradually, automatically wait when Telegram applies a rate limit, and resume the queue. "
+        "A final delivery report will be sent here.",
+        parse_mode="HTML",
+    )
 
 
 @router.callback_query(F.data == "owner:broadcast")
@@ -2493,7 +2503,7 @@ async def start_broadcast(callback: CallbackQuery, _: callable, state: FSMContex
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
-    await callback.message.answer("📨 <b>DM Broadcast</b>\nSend the message to every recorded user who has started ALEXA in private.\n\nSend /cancel to stop.", parse_mode="HTML")
+    await callback.message.answer("📨 <b>DM Broadcast</b>\\nSend the message to every recorded user who has started ALEXA in private.\\n\\nSend /cancel to stop.", parse_mode="HTML")
     await state.set_state(OwnerStates.waiting_broadcast)
     await callback.answer()
 
