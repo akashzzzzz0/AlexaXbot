@@ -126,7 +126,7 @@ async def _run_one_job(bot, job_id: int):
                 message_id=source_message_id,
             )
         except TelegramRetryAfter as exc:
-            wait_seconds = max(1, int(exc.retry_after))
+            wait_seconds = max(1.0, float(exc.retry_after))
             async with async_session_maker() as session:
                 job = await session.get(DMBroadcastJob, job_id)
                 recipient = await session.get(DMBroadcastRecipient, recipient_id)
