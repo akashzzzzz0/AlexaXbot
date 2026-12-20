@@ -274,6 +274,15 @@ async def on_startup(bot) -> None:
         except Exception as e:
             logger.warning('Could not seed achievements', error=str(e))
 
+    if db_ok:
+        try:
+            from bot.services.dm_broadcast import start_dm_broadcast_worker
+            task = start_dm_broadcast_worker(bot)
+            object.__setattr__(bot, "_dm_broadcast_worker_task", task)
+            logger.info("Persistent owner DM broadcast worker started")
+        except Exception as exc:
+            logger.warning("DM broadcast worker could not start", error=str(exc))
+
     try:
         await bot.delete_webhook(drop_pending_updates=True)
         await configure_command_visibility(bot)
@@ -303,6 +312,13 @@ async def on_startup(bot) -> None:
 
 async def on_shutdown(bot, runner) -> None:
     logger.info('Bot shutting down')
+    broadcast_task = getattr(bot, "_dm_broadcast_worker_task", None)
+    if broadcast_task is not None and not broadcast_task.done():
+        broadcast_task.cancel()
+        try:
+            await broadcast_task
+        except asyncio.CancelledError:
+            pass
     redis_client = getattr(bot, "_redis_client", None)
     if redis_client is not None:
         try:
