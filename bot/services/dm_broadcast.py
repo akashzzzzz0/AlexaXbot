@@ -1,6 +1,6 @@
 """Persistent, Telegram-rate-limit-aware owner DM broadcast worker."""
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import structlog
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
@@ -75,13 +75,26 @@ async def _run_one_job(bot, job_id: int):
         job = await session.get(DMBroadcastJob, job_id)
         if job is None:
             return
-        job.status = "running"
+        resume_at = job.resume_at if job.status == "paused" else None
         if job.started_at is None:
             job.started_at = with_start
         await session.commit()
         owner_id = job.owner_id
         source_chat_id = job.source_chat_id
         source_message_id = job.source_message_id
+
+    # A process restart must not bypass a Telegram RetryAfter wait.
+    if resume_at is not None:
+        if resume_at.tzinfo is None:
+            resume_at = resume_at.replace(tzinfo=timezone.utc)
+        await asyncio.sleep(max(0, (resume_at - datetime.now(timezone.utc)).total_seconds()))
+    async with async_session_maker() as session:
+        job = await session.get(DMBroadcastJob, job_id)
+        if job is None:
+            return
+        job.status = "running"
+        job.resume_at = None
+        await session.commit()
 
     while True:
         async with async_session_maker() as session:
@@ -121,6 +134,7 @@ async def _run_one_job(bot, job_id: int):
                     return
                 job.status = "paused"
                 job.retry_count += 1
+                job.resume_at = datetime.now(timezone.utc) + timedelta(seconds=wait_seconds)
                 recipient.attempts += 1
                 recipient.last_error = f"Telegram rate limit; waiting {wait_seconds}s"
                 await session.commit()
@@ -130,6 +144,7 @@ async def _run_one_job(bot, job_id: int):
                 job = await session.get(DMBroadcastJob, job_id)
                 if job is not None and job.status == "paused":
                     job.status = "running"
+                    job.resume_at = None
                     await session.commit()
             continue
         except (TelegramForbiddenError, TelegramBadRequest) as exc:
