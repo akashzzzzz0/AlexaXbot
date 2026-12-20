@@ -23,6 +23,7 @@ class DMBroadcastJob(Base):
     source_message_id = Column(BigInteger, nullable=False)
     status = Column(String(16), default="queued", nullable=False)
     retry_count = Column(Integer, default=0, nullable=False)
+    resume_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     started_at = Column(DateTime(timezone=True), nullable=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
