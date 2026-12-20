@@ -2520,7 +2520,7 @@ async def process_broadcast(message: Message, _: callable, db_session: AsyncSess
         await users.close()
     await state.clear()
     await message.reply(
-        f"📨 <b>DM Broadcast Result</b>\\n\\nSent: <b>{sent}</b>\\nFailed: <b>{failed}</b>\\nBatches: <b>{batch_number}</b>",
+        f"📨 <b>DM Broadcast Result</b>\n\nSent: <b>{sent}</b>\nFailed: <b>{failed}</b>\nBatches: <b>{batch_number}</b>",
         parse_mode="HTML",
     )
 
