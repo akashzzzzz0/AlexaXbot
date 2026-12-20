@@ -1,4 +1,5 @@
 import asyncio
+import random
 import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -2471,21 +2472,57 @@ async def process_broadcast(message: Message, _: callable, db_session: AsyncSess
         return
     if (message.text or "").strip().lower() == "/cancel":
         await state.clear(); await message.reply("DM broadcast cancelled."); return
-    users = await db_session.execute(
-        select(User).where(User.dm_started.is_(True), User.is_banned.is_(False)).order_by(User.id.asc())
+    # Stream recipients in small chunks: never load the full DM audience into RAM.
+    # Keep a conservative per-chat send interval as well as the requested pause
+    # between batches. Telegram RetryAfter is authoritative and must be obeyed.
+    users = await db_session.stream_scalars(
+        select(User)
+        .where(User.dm_started.is_(True), User.is_banned.is_(False))
+        .order_by(User.id.asc())
+        .execution_options(yield_per=25)
     )
     sent = failed = 0
-    for user in users.scalars().all():
-        try:
-            await _send_owner_dm_message(message, user.id); sent += 1
-        except TelegramRetryAfter as exc:
-            await asyncio.sleep(max(1, exc.retry_after))
-            try: await _send_owner_dm_message(message, user.id); sent += 1
-            except Exception: failed += 1
-        except Exception: failed += 1
-        await asyncio.sleep(0.05)
+    batch_number = 0
+    try:
+        async for batch in users.partitions(25):
+            batch_number += 1
+            for user in batch:
+                attempts = 0
+                while True:
+                    try:
+                        await _send_owner_dm_message(message, user.id)
+                        sent += 1
+                        break
+                    except TelegramRetryAfter as exc:
+                        attempts += 1
+                        await asyncio.sleep(max(1.0, float(exc.retry_after)) + 1.0)
+                        if attempts >= 3:
+                            failed += 1
+                            logger.warning(
+                                "DM broadcast recipient skipped after repeated Telegram rate limits",
+                                user_id=user.id,
+                                retry_after=exc.retry_after,
+                            )
+                            break
+                    except (TelegramForbiddenError, TelegramBadRequest) as exc:
+                        failed += 1
+                        logger.info("DM broadcast recipient unavailable", user_id=user.id, error=str(exc))
+                        break
+                    except Exception as exc:
+                        failed += 1
+                        logger.warning("DM broadcast delivery failed", user_id=user.id, error=str(exc))
+                        break
+                # Global pacing across recipients; avoid burst-sending 25 messages.
+                await asyncio.sleep(1.1)
+            if len(batch) == 25:
+                await asyncio.sleep(random.uniform(3.0, 4.0))
+    finally:
+        await users.close()
     await state.clear()
-    await message.reply(f"📨 <b>DM Broadcast Result</b>\n\nSent: <b>{sent}</b>\nFailed: <b>{failed}</b>", parse_mode="HTML")
+    await message.reply(
+        f"📨 <b>DM Broadcast Result</b>\n\nSent: <b>{sent}</b>\nFailed: <b>{failed}</b>\nBatches: <b>{batch_number}</b>",
+        parse_mode="HTML",
+    )
 
 
 @router.callback_query(F.data == "owner:broadcast")
