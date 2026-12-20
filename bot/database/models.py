@@ -12,6 +12,39 @@ class Base(DeclarativeBase):
     pass
 
 
+class DMBroadcastJob(Base):
+    """Durable owner-triggered private-message broadcast job."""
+    __tablename__ = "dm_broadcast_jobs"
+    __table_args__ = (Index("ix_dm_broadcast_jobs_status_id", "status", "id"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    owner_id = Column(BigInteger, nullable=False)
+    source_chat_id = Column(BigInteger, nullable=False)
+    source_message_id = Column(BigInteger, nullable=False)
+    status = Column(String(16), default="queued", nullable=False)
+    retry_count = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class DMBroadcastRecipient(Base):
+    """One durable delivery record per recipient in a broadcast."""
+    __tablename__ = "dm_broadcast_recipients"
+    __table_args__ = (
+        UniqueConstraint("job_id", "user_id", name="uq_dm_broadcast_job_user"),
+        Index("ix_dm_broadcast_recipients_job_status_id", "job_id", "status", "id"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    job_id = Column(Integer, ForeignKey("dm_broadcast_jobs.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(BigInteger, nullable=False)
+    status = Column(String(16), default="pending", nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    last_error = Column(String(512), nullable=True)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+
+
 class GlobalSetting(Base):
     """Small persistent key/value settings shared across all bot chats."""
     __tablename__ = "global_settings"
