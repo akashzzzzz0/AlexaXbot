@@ -18,7 +18,7 @@ _worker_task = None
 _completion_lock = asyncio.Lock()
 
 
-async def enqueue_group_broadcast(session, campaign_id: int, owner_id: int, source_chat_id: int, source_message_id: int):
+async def enqueue_group_broadcast(session, campaign_id: int, owner_id: int, source_chat_id: int, source_message_id: int, *, commit: bool = True):
     """Snapshot only active groups whose admins explicitly opted into promotion posts."""
     active = await session.scalar(
         select(GroupBroadcastJob.id).where(
@@ -51,7 +51,8 @@ async def enqueue_group_broadcast(session, campaign_id: int, owner_id: int, sour
             GroupBroadcastRecipient(job_id=job.id, chat_id=int(chat_id), status="pending")
             for chat_id in targets
         ])
-    await session.commit()
+    if commit:
+        await session.commit()
     return job.id, len(targets)
 
 
