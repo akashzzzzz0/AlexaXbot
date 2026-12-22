@@ -27,14 +27,14 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await _consume_free_companion_message(session, user), 1)
             self.assertEqual(await _consume_free_companion_message(session, user), 2)
             self.assertEqual(await _consume_free_companion_message(session, user), 3)
-            self.assertEqual(await _consume_free_companion_message(session, user), 3)
+            self.assertEqual(await _consume_free_companion_message(session, user), None)
             await session.commit()
         async with self.factory() as session:
             user = await session.get(User, 9001)
             self.assertEqual(user.free_companion_used, 3)
 
     async def test_missing_trial_state_fails_closed(self):
-        self.assertEqual(await _consume_free_companion_message(None, None), 3)
+        self.assertIsNone(await _consume_free_companion_message(None, None))
 
     def test_teaser_copy_is_exact(self):
         self.assertEqual(
