@@ -146,6 +146,7 @@ async def _run_group_job(bot, job_id: int):
                     recipient.attempts += 1
                     recipient.last_error = str(exc)[:512]
                     await session.commit()
+            await asyncio.sleep(_GROUP_PACING_SECONDS)
         except Exception as exc:
             next_attempt = attempts + 1
             async with async_session_maker() as session:
@@ -156,6 +157,7 @@ async def _run_group_job(bot, job_id: int):
                     if next_attempt >= _MAX_TRANSIENT_ATTEMPTS:
                         recipient.status = "failed"
                     await session.commit()
+            await asyncio.sleep(_GROUP_PACING_SECONDS)
             if next_attempt < _MAX_TRANSIENT_ATTEMPTS:
                 await asyncio.sleep(min(300, 2 ** next_attempt))
         else:
@@ -175,7 +177,7 @@ async def sync_paid_campaign_completion(bot):
         async with async_session_maker() as session:
             campaigns = (await session.scalars(
                 select(PaidBroadcastCampaign).where(
-                    PaidBroadcastCampaign.status.in_(("approved", "running")),
+                    PaidBroadcastCampaign.status.in_(("approved", "running", "completed")),
                     PaidBroadcastCampaign.completion_notified.is_(False),
                 ).order_by(PaidBroadcastCampaign.id.asc()).limit(50)
             )).all()
