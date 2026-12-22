@@ -179,7 +179,7 @@ async def paid_ads_pinned(callback: CallbackQuery, state: FSMContext, db_session
     await callback.answer()
 
 
-@router.pre_checkout_query()
+@router.pre_checkout_query(F.invoice_payload.startswith("ad_"))
 async def paid_ads_pre_checkout(query: PreCheckoutQuery):
     parts = (query.invoice_payload or "").split("_")
     valid = (
@@ -192,7 +192,7 @@ async def paid_ads_pre_checkout(query: PreCheckoutQuery):
     await query.answer(ok=valid, error_message=None if valid else "This Stars invoice is invalid or no longer matches its price.")
 
 
-@router.message(F.successful_payment)
+@router.message(F.successful_payment.invoice_payload.startswith("ad_"))
 async def paid_ads_payment_success(message: Message, state: FSMContext, **kwargs):
     payment = message.successful_payment
     parts = (payment.invoice_payload or "").split("_")
