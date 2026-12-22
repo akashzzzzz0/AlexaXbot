@@ -59,22 +59,24 @@ def _pricing_markup(total_users: int, total_groups: int):
 
 
 @router.message(Command("ads_off"))
-async def paid_ads_dm_opt_out(message: Message, db_session, **kwargs):
+async def paid_ads_dm_opt_out(message: Message, db_session, state: FSMContext, **kwargs):
     if message.chat.type != "private" or not message.from_user:
         return
     existing = await db_session.get(PaidAdsDMOptOut, message.from_user.id)
     if existing is None:
         db_session.add(PaidAdsDMOptOut(user_id=message.from_user.id))
         await db_session.commit()
+    await state.clear()
     await message.answer("✅ You are opted out of paid DM advertising. Use /ads_on if you change your mind.")
 
 
 @router.message(Command("ads_on"))
-async def paid_ads_dm_opt_in(message: Message, db_session, **kwargs):
+async def paid_ads_dm_opt_in(message: Message, db_session, state: FSMContext, **kwargs):
     if message.chat.type != "private" or not message.from_user:
         return
     await db_session.execute(delete(PaidAdsDMOptOut).where(PaidAdsDMOptOut.user_id == message.from_user.id))
     await db_session.commit()
+    await state.clear()
     await message.answer("✅ Paid DM advertising is enabled for your account again.")
 
 
@@ -223,7 +225,7 @@ async def paid_ads_submit_broadcast(message: Message, state: FSMContext, db_sess
         await state.clear()
         await message.answer("Broadcast submission cancelled.")
         return
-    if not any(getattr(message, field, None) for field in ("text", "caption", "photo", "video", "document", "animation", "audio", "voice")):
+    if not any(getattr(message, field, None) for field in ("text", "caption", "photo", "video", "document", "animation", "audio", "voice", "sticker", "video_note")):
         await message.answer("Please send an ad message with text or media, optionally including a link.")
         return
     data = await state.get_data()
