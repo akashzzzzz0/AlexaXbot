@@ -70,6 +70,8 @@ class User(Base):
     referral_link_requested = Column(Boolean, default=False, nullable=False)
     has_added_bot_to_group = Column(Boolean, default=False, nullable=False)
     is_premium = Column(Boolean, default=False)
+    is_vip = Column(Boolean, default=False, nullable=False)
+    vip_expiry = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
     last_seen = Column(DateTime(timezone=True), server_default=func.now())
