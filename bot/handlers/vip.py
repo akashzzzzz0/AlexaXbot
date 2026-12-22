@@ -1,0 +1,180 @@
+"""VIP Companion plans and Telegram Stars checkout."""
+from datetime import datetime, timedelta, timezone
+
+from aiogram import F, Router
+from aiogram.filters import Command
+from aiogram.types import (
+    CallbackQuery,
+    LabeledPrice,
+    Message,
+    PreCheckoutQuery,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from bot.database.models import User
+
+router = Router(name="vip_companion")
+
+PLANS = {
+    3: {"stars": 30, "label": "3 Days"},
+    7: {"stars": 60, "label": "7 Days"},
+    30: {"stars": 150, "label": "30 Days"},
+}
+
+
+def vip_plans_keyboard():
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="⚡ 3 Days (30 Stars)", callback_data="vip:buy:3")
+    builder.button(text="🔥 7 Days (60 Stars)", callback_data="vip:buy:7")
+    builder.button(text="👑 30 Days (150 Stars)", callback_data="vip:buy:30")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def _plans_text() -> str:
+    return (
+        "💎 <b>VIP COMPANION</b>\n\n"
+        "Choose your VIP duration:\n"
+        "⚡ 3 Days — 30 Telegram Stars\n"
+        "🔥 7 Days — 60 Telegram Stars\n"
+        "👑 30 Days — 150 Telegram Stars"
+    )
+
+
+@router.message(Command("vipcompanion"))
+async def vip_companion_command(message: Message):
+    if message.chat.type != "private":
+        await message.answer("Please open ALEXA in a private chat to purchase VIP Companion.")
+        return
+    await message.answer(_plans_text(), parse_mode="HTML", reply_markup=vip_plans_keyboard())
+
+
+@router.callback_query(F.data == "vip:open")
+async def vip_companion_menu(callback: CallbackQuery):
+    if not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Open ALEXA in a private chat to view VIP Companion.", show_alert=True)
+        return
+    try:
+        await callback.message.edit_text(
+            _plans_text(),
+            parse_mode="HTML",
+            reply_markup=vip_plans_keyboard(),
+        )
+    except Exception:
+        await callback.message.answer(
+            _plans_text(),
+            parse_mode="HTML",
+            reply_markup=vip_plans_keyboard(),
+        )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("vip:buy:"))
+async def vip_buy_plan(callback: CallbackQuery):
+    if not callback.message or callback.message.chat.type != "private":
+        await callback.answer("VIP Companion can only be purchased in a private chat.", show_alert=True)
+        return
+    try:
+        days = int((callback.data or "").rsplit(":", 1)[1])
+    except (ValueError, IndexError):
+        await callback.answer("Invalid VIP plan.", show_alert=True)
+        return
+    plan = PLANS.get(days)
+    if not plan:
+        await callback.answer("This VIP plan is unavailable.", show_alert=True)
+        return
+
+    user_id = callback.from_user.id
+    await callback.bot.send_invoice(
+        chat_id=callback.message.chat.id,
+        title=f"VIP Companion — {plan['label']}",
+        description=f"Activate ALEXA VIP Companion for {plan['label'].lower()}.",
+        payload=f"vip_companion:{days}:{user_id}",
+        provider_token="",
+        currency="XTR",
+        prices=[LabeledPrice(label=plan["label"], amount=plan["stars"])],
+    )
+    await callback.answer()
+
+
+@router.pre_checkout_query()
+async def vip_pre_checkout(query: PreCheckoutQuery):
+    try:
+        prefix, raw_days, raw_user_id = query.invoice_payload.split(":")
+        days = int(raw_days)
+        user_id = int(raw_user_id)
+        plan = PLANS.get(days)
+        valid = (
+            prefix == "vip_companion"
+            and plan is not None
+            and query.from_user.id == user_id
+            and query.currency == "XTR"
+            and query.total_amount == plan["stars"]
+        )
+    except (ValueError, AttributeError):
+        valid = False
+
+    if not valid:
+        await query.answer(
+            ok=False,
+            error_message="This VIP invoice is invalid or no longer available. Please open /vip and try again.",
+        )
+        return
+    await query.answer(ok=True)
+
+
+@router.message(F.successful_payment)
+async def vip_payment_success(
+    message: Message,
+    db_session: AsyncSession = None,
+    db_user: User = None,
+    **kwargs,
+):
+    payment = message.successful_payment
+    if message.chat.type != "private" or not message.from_user or not db_session:
+        await message.answer("Payment received, but VIP activation needs support. Please contact ALEXA support.")
+        return
+
+    try:
+        prefix, raw_days, raw_user_id = payment.invoice_payload.split(":")
+        days = int(raw_days)
+        user_id = int(raw_user_id)
+        plan = PLANS.get(days)
+        if (
+            prefix != "vip_companion"
+            or plan is None
+            or user_id != message.from_user.id
+            or payment.currency != "XTR"
+            or payment.total_amount != plan["stars"]
+        ):
+            await message.answer("Payment details could not be verified. Please contact ALEXA support.")
+            return
+
+        user = db_user or await db_session.get(User, message.from_user.id)
+        if user is None:
+            await message.answer("Payment received, but your account could not be found. Please contact ALEXA support.")
+            return
+
+        now = datetime.now(timezone.utc)
+        current_expiry = user.vip_expiry
+        if current_expiry is not None and current_expiry.tzinfo is None:
+            current_expiry = current_expiry.replace(tzinfo=timezone.utc)
+        base_time = current_expiry if current_expiry and current_expiry > now else now
+        user.is_vip = True
+        user.vip_expiry = base_time + timedelta(days=days)
+        await db_session.flush()
+        await db_session.commit()
+
+        expiry_text = user.vip_expiry.strftime("%Y-%m-%d %H:%M UTC")
+        await message.answer(
+            "🎉 <b>VIP COMPANION ACTIVATED!</b>\n\n"
+            f"💎 Plan: <b>{plan['label']}</b>\n"
+            f"📅 Active until: <b>{expiry_text}</b>\n\n"
+            "Your VIP time has been added to any remaining active VIP period.",
+            parse_mode="HTML",
+        )
+    except Exception:
+        await db_session.rollback()
+        await message.answer("Payment was received, but VIP activation could not be completed. Please contact ALEXA support.")

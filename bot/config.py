@@ -112,6 +112,9 @@ class Settings(BaseSettings):
     SUPPORTED_LANGUAGES: list[str] = ["en"]
     DEFAULT_LANGUAGE: str = "en"
 
+    # Optional system prompt for the paid VIP Companion experience.
+    VIP_COMPANION_PROMPT: str = ""
+
     @model_validator(mode="after")
     def fix_database_url(self) -> "Settings":
         url = self.DATABASE_URL
