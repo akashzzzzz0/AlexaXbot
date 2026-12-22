@@ -1233,3 +1233,16 @@ class ProtectionReminder(Base):
     minutes_before = Column(Integer, nullable=False)
     remind_at = Column(DateTime(timezone=True), nullable=False, index=True)
     sent_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class PaidAdSubmission(Base):
+    """Pending paid/owner-free sponsor button awaiting owner review."""
+    __tablename__ = "paid_ad_submissions"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(BigInteger, nullable=False, index=True)
+    title = Column(String(64), nullable=False)
+    url = Column(String(512), nullable=False)
+    status = Column(String(16), default="pending", nullable=False, index=True)
+    payment_charge_id = Column(String(128), nullable=True, unique=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    approved_at = Column(DateTime(timezone=True), nullable=True)

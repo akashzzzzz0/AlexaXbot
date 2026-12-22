@@ -1,5 +1,5 @@
 from aiogram import Router
-from bot.handlers import rankings, start, intro, security, moderation_commands, moderation, economy, games, duels, statistics, settings, help, owner, owner_admin, owner_group_message, owner_group_activity, force_join, welcome, tournaments, alexa_games, group_tools, ultra_vip, vip, ai, ai_chat, owner_ai_control, owner_intelligence, missing_games, group_promotion, sticker_id, join_requests
+from bot.handlers import rankings, start, paid_ads, intro, security, moderation_commands, moderation, economy, games, duels, statistics, settings, help, owner, owner_admin, owner_group_message, owner_group_activity, force_join, welcome, tournaments, alexa_games, group_tools, ultra_vip, vip, ai, ai_chat, owner_ai_control, owner_intelligence, missing_games, group_promotion, sticker_id, join_requests
 from bot.handlers.auto_delete_middleware import StartMenuAutoDeleteMessageMiddleware, StartMenuAutoDeleteCallbackMiddleware
 
 class DailyGroupMessageCounterMiddleware:
@@ -72,6 +72,7 @@ def get_main_router() -> Router:
     # or callbacks intended for the other feature routers.
     # Force-join guard must run before feature handlers so unjoined members cannot use commands either.
     router.include_router(force_join.router)
+    router.include_router(paid_ads.router)
     router.include_router(start.router)
     router.include_router(intro.router)
     router.include_router(security.router)

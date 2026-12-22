@@ -1,0 +1,30 @@
+name: Paid ads Phase 2A checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "bot/handlers/paid_ads.py"
+      - "bot/handlers/start.py"
+      - "bot/handlers/owner.py"
+      - "bot/handlers/__init__.py"
+      - "bot/database/models.py"
+      - "tests/test_paid_ads.py"
+      - ".github/workflows/paid-ads-phase-2a.yml"
+
+jobs:
+  paid-ads-phase-2a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Compile paid ads implementation and tests
+        run: python -m compileall -q bot/handlers/paid_ads.py bot/handlers/start.py bot/handlers/owner.py bot/handlers/__init__.py bot/database/models.py tests/test_paid_ads.py
+      - name: Run paid ads and sponsor regression tests
+        run: PYTHONPATH=. python -m pytest -q tests/test_paid_ads.py tests/test_sponsor_button.py
