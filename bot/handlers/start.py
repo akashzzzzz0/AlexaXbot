@@ -172,7 +172,7 @@ async def cmd_start(message: Message, _: callable, db_session: AsyncSession = No
     if args == "owner" and message.from_user and message.from_user.id == settings.effective_owner_id:
         from bot.handlers.owner import owner_kb
         await message.answer(
-            "👑 <b>ALEXA OWNER PANEL</b>\\n\\nOwner authentication verified. Choose a control below.",
+            "👑 <b>ALEXA OWNER PANEL</b>\n\nOwner authentication verified. Choose a control below.",
             parse_mode="HTML",
             reply_markup=owner_kb(),
         )
@@ -210,8 +210,8 @@ async def cmd_start(message: Message, _: callable, db_session: AsyncSession = No
 @router.callback_query(F.data == "paid_ads_info")
 async def paid_ads_info(callback: CallbackQuery, **kwargs):
     text = (
-        "📢 <b>PAID ADS / PROMOTE</b>\\n\\n"
-        "Promote your channel, group, or service through ALEXA advertising placements.\\n"
+        "📢 <b>PAID ADS / PROMOTE</b>\n\n"
+        "Promote your channel, group, or service through ALEXA advertising placements.\n"
         "For available placements and pricing, contact the ALEXA owner."
     )
     if callback.message:
