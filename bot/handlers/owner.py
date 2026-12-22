@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, delete
 from sqlalchemy.exc import IntegrityError
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from bot.database.models import User, Group, GroupMember, GroupSettings, ActionLog, SecuritySettings, BioLinkProtectionSetting, BioLinkProtectionConfig, ScamReview, InboxMessage, GlobalSetting, GroupPromotionOptIn, Referral, AffiliateRequest
+from bot.database.models import User, Group, GroupMember, GroupSettings, ActionLog, SecuritySettings, BioLinkProtectionSetting, BioLinkProtectionConfig, ScamReview, InboxMessage, GlobalSetting, GroupPromotionOptIn, Referral
 from bot.keyboards.main_menu import back_button_kb
 from bot.config import settings
 from bot.services.alexa_chat_switch import set_chat_enabled
@@ -2814,88 +2814,6 @@ async def owner_referrals(callback: CallbackQuery, db_session: AsyncSession, **k
     total = await db_session.scalar(select(func.count()).select_from(Referral)) or 0
     rewarded = await db_session.scalar(
         select(func.count()).select_from(Referral).where(Referral.reward_given.is_(True))
-    ) or 0
-    pending_count = await db_session.scalar(select(func.count()).select_from(AffiliateRequest).where(AffiliateRequest.status == "pending")) or 0
-    pending = (await db_session.scalars(
-        select(AffiliateRequest).where(AffiliateRequest.status == "pending")
-        .order_by(AffiliateRequest.created_at.asc()).limit(12)
-    )).all()
-    top = (await db_session.execute(
-        select(User, func.count(Referral.id).label("ref_count"))
-        .join(Referral, Referral.referrer_id == User.id)
-        .group_by(User.id).order_by(desc(func.count(Referral.id))).limit(5)
-    )).all()
-
-    lines = [
-        "🎁 <b>REFERRALS & REWARDS</b>",
-        f"Recorded referrals: <b>{format_number(total)}</b>",
-        f"Rewards marked given: <b>{format_number(rewarded)}</b>",
-        f"Pending Stars/Premium requests: <b>{format_number(pending_count)}</b>",
-    ]
-    if top:
-        lines.extend(["", "<b>Top referrers</b>"])
-        lines.extend(
-            f"• {escape(user.first_name or 'User')} · <code>{user.id}</code> — {count}"
-            for user, count in top
-        )
-    if pending:
-        lines.extend(["", "<b>Pending requests</b>"])
-        for item in pending:
-            user = await db_session.get(User, item.user_id)
-            name = escape(user.first_name if user else f"User {item.user_id}")
-            kind = "Stars" if item.request_type == "stars" else "Telegram Premium"
-            amount = f" · {item.requested_stars} Stars" if item.requested_stars else ""
-            lines.append(f"• #{item.id} · {name} · {kind}{amount}")
-    else:
-        lines.extend(["", "No pending reward requests."])
-
-    builder = InlineKeyboardBuilder()
-    for item in pending:
-        kind = "Stars" if item.request_type == "stars" else "Premium"
-        builder.button(text=f"✅ Approve #{item.id} ({kind})", callback_data=f"owner:affiliate:{item.id}:approved")
-        builder.button(text=f"❌ Reject #{item.id}", callback_data=f"owner:affiliate:{item.id}:rejected")
-    builder.button(text="🔄 Refresh", callback_data="owner:referrals")
-    builder.button(text="👑 Owner Panel", callback_data="owner:menu")
-    builder.adjust(2, 2, 1, 1)
-    await callback.message.edit_text("\n".join(lines), parse_mode="HTML", reply_markup=builder.as_markup())
-    if not kwargs.get("_skip_callback_answer"):
-        await callback.answer()
-
-
-@router.callback_query(F.data.startswith("owner:affiliate:"))
-async def owner_affiliate_review(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
-    if not is_owner(callback.from_user.id):
-        await callback.answer("Not available.", show_alert=True)
-        return
-    try:
-        _, _, request_id_text, status = callback.data.split(":", 3)
-        request_id = int(request_id_text)
-    except (ValueError, TypeError):
-        await callback.answer("Invalid request.", show_alert=True)
-        return
-    if status not in {"approved", "rejected"}:
-        await callback.answer("Invalid review status.", show_alert=True)
-        return
-    item = await db_session.get(AffiliateRequest, request_id)
-    if not item or item.status != "pending":
-        await callback.answer("Pending request not found.", show_alert=True)
-        return
-    item.status = status
-    item.admin_reply = "Reviewed by the owner in Telegram Owner Panel"
-    await db_session.commit()
-    try:
-        kind = "Stars" if item.request_type == "stars" else "Telegram Premium"
-        await callback.bot.send_message(
-            item.user_id,
-            f"👑 Your {kind} reward request #{item.id} has been {status}. "
-            + ("The owner will arrange the approved reward separately." if status == "approved" else "You can contact the owner if you need more information.")
-        )
-    except Exception as exc:
-        logger.warning("Owner affiliate decision saved but user notification failed", request_id=item.id, error=str(exc))
-    await callback.answer(f"Request #{request_id} {status}.", show_alert=True)
-    await owner_referrals(callback, db_session, _skip_callback_answer=True)
-
-
 @router.callback_query(F.data.startswith("owner:"))
 async def owner_catch_all(callback: CallbackQuery, _: callable, **kwargs):
     if not is_owner(callback.from_user.id):
