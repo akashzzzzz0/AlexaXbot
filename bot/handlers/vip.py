@@ -75,8 +75,12 @@ def _is_bot_owner(user_id: int) -> bool:
     """Check both supported owner-ID settings through the canonical alias."""
     from bot.config import settings
 
-    owner_id = settings.BOT_OWNER_ID or settings.OWNER_ID
-    return bool(owner_id and int(user_id) == int(owner_id))
+    owner_ids = {
+        int(owner_id)
+        for owner_id in (settings.OWNER_ID, settings.BOT_OWNER_ID)
+        if owner_id
+    }
+    return int(user_id) in owner_ids
 
 
 def _extend_vip_access(user: User, days: int, now: datetime = None) -> datetime:
