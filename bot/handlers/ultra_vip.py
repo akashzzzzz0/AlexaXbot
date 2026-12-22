@@ -96,7 +96,7 @@ async def vip_profile(message: Message, db_session: AsyncSession = None, db_user
     # Keep the existing Elite Club profile intact and expose the separate paid Companion plans.
     from bot.handlers.vip import vip_plans_keyboard
     await message.answer(
-        "💎 <b>VIP COMPANION</b>\\nChoose a plan to activate VIP Companion:",
+        "💎 <b>VIP COMPANION</b>\nChoose a plan to activate VIP Companion:",
         parse_mode="HTML",
         reply_markup=vip_plans_keyboard(),
     )
