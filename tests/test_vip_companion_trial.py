@@ -39,7 +39,7 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
     def test_teaser_copy_is_exact(self):
         self.assertEqual(
             _PRIVATE_COMPANION_GATE,
-            "✨ You’ve used your 3 free private chat messages!\\n\\n"
+            "✨ You’ve used your 3 free private chat messages!\n\n"
             "Upgrade to Alexa VIP Mode to unlock unlimited private conversations, instant priority AI replies, and exclusive VIP access. 👇",
         )
 
