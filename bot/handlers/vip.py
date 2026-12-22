@@ -71,8 +71,37 @@ async def vip_companion_menu(callback: CallbackQuery):
     await callback.answer()
 
 
+def _is_bot_owner(user_id: int) -> bool:
+    """Check both supported owner-ID settings through the canonical alias."""
+    from bot.config import settings
+
+    owner_ids = {
+        int(owner_id)
+        for owner_id in (settings.OWNER_ID, settings.BOT_OWNER_ID)
+        if owner_id
+    }
+    return int(user_id) in owner_ids
+
+
+def _extend_vip_access(user: User, days: int, now: datetime = None) -> datetime:
+    """Extend from the later of now or the user's existing VIP expiry."""
+    now = now or datetime.now(timezone.utc)
+    current_expiry = user.vip_expiry
+    if current_expiry is not None and current_expiry.tzinfo is None:
+        current_expiry = current_expiry.replace(tzinfo=timezone.utc)
+    base_time = current_expiry if current_expiry and current_expiry > now else now
+    user.is_vip = True
+    user.vip_expiry = base_time + timedelta(days=days)
+    return user.vip_expiry
+
+
 @router.callback_query(F.data.startswith("vip:buy:"))
-async def vip_buy_plan(callback: CallbackQuery):
+async def vip_buy_plan(
+    callback: CallbackQuery,
+    db_session: AsyncSession = None,
+    db_user: User = None,
+    **kwargs,
+):
     if not callback.message or callback.message.chat.type != "private":
         await callback.answer("VIP Companion can only be purchased in a private chat.", show_alert=True)
         return
@@ -87,6 +116,29 @@ async def vip_buy_plan(callback: CallbackQuery):
         return
 
     user_id = callback.from_user.id
+    if _is_bot_owner(user_id):
+        if db_session is None:
+            await callback.answer("VIP activation is temporarily unavailable. Please try again.", show_alert=True)
+            return
+        try:
+            user = db_user or await db_session.get(User, user_id)
+            if user is None:
+                await callback.answer("Your account is not ready for VIP activation. Please send /start first.", show_alert=True)
+                return
+            _extend_vip_access(user, days)
+            await db_session.flush()
+            await db_session.commit()
+        except Exception:
+            await db_session.rollback()
+            await callback.answer("VIP activation failed. Please try again.", show_alert=True)
+            return
+
+        await callback.message.answer(
+            f"✅ Owner Bypass: VIP activated for {days} days (Free Test Mode)!"
+        )
+        await callback.answer("VIP activated for free.")
+        return
+
     await callback.bot.send_invoice(
         chat_id=callback.message.chat.id,
         title=f"VIP Companion — {plan['label']}",
@@ -157,13 +209,7 @@ async def vip_payment_success(
             await message.answer("Payment received, but your account could not be found. Please contact ALEXA support.")
             return
 
-        now = datetime.now(timezone.utc)
-        current_expiry = user.vip_expiry
-        if current_expiry is not None and current_expiry.tzinfo is None:
-            current_expiry = current_expiry.replace(tzinfo=timezone.utc)
-        base_time = current_expiry if current_expiry and current_expiry > now else now
-        user.is_vip = True
-        user.vip_expiry = base_time + timedelta(days=days)
+        _extend_vip_access(user, days)
         await db_session.flush()
         await db_session.commit()
 

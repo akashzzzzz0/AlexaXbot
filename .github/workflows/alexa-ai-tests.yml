@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "bot/handlers/ai_chat.py"
+      - "bot/handlers/vip.py"
+      - "tests/test_vip_owner_bypass.py"
       - "bot/handlers/owner_ai_control.py"
       - "bot/services/alexa_ai_runtime.py"
       - "bot/services/alexa_ai_provider_override.py"
@@ -54,6 +56,8 @@ jobs:
         run: python -m pytest tests/test_sqlite_schema.py -q
       - name: Test VIP companion trial and sales panel
         run: python -m pytest tests/test_vip_companion_trial.py -q
+      - name: Test VIP owner free-activation bypass
+        run: python -m pytest tests/test_vip_owner_bypass.py -q
       - name: Test Alexa persona, greetings, context, stickers, and Telegram entities
         run: python -m pytest tests/test_alexa_natural_persona.py tests/test_ai_chat_greetings.py tests/test_ai_chat_local_greetings.py tests/test_ai_chat_reply_context.py tests/test_ai_chat_sticker_packs.py tests/test_ai_chat_telegram_entities.py -q
       - name: Compile chat integration and database middleware
