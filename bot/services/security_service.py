@@ -78,8 +78,8 @@ _leave_windows = defaultdict(deque)
 _TRACKING_SWEEP_INTERVAL = 60.0
 _TRACKING_GC_INTERVAL = 300.0
 _TRACKING_IDLE_TTL = 3605.0
-_LAST_TRACKING_SWEEP = 0.0
-_LAST_TRACKING_GC = 0.0
+_LAST_TRACKING_SWEEP = time.monotonic()
+_LAST_TRACKING_GC = _LAST_TRACKING_SWEEP
 
 
 def _bounded_tracking_queue(mapping, key, maxlen: int):
