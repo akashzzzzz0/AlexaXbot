@@ -103,7 +103,7 @@ async def configure_command_visibility(bot) -> None:
         ("task", "View game tasks"), ("bomb", "Play Bomb"), ("bluff", "Play Bluff"),
         ("hack", "Play Hack"), ("pfp", "View profile photo"),
         ("empire", "View Empire ranking"), ("empirecontribute", "Contribute Empire XP"),
-        ("vip", "View Elite Club status"), ("pro", "View VIP status"),
+        ("vip", "View VIP plans"), ("pro", "View Elite status"),
         ("vault", "Open Legendary Vault"), ("badges", "View badges"),
     ]
 

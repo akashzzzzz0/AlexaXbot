@@ -14,6 +14,7 @@ from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.enums import ChatType
 from aiogram.types import Message, MessageEntity, ReplyParameters
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.config import settings
@@ -50,7 +51,10 @@ _GROUP_GREETING_RE = re.compile(
     re.IGNORECASE,
 )
 _GROUP_CHAT_REPLY_CHANCE = 0.60
-_PRIVATE_COMPANION_GATE = "Yeh Private Companion Mode sirf VIP members ke liye hai ❤️"
+_PRIVATE_COMPANION_GATE = (
+    "✨ You’ve used your 3 free private chat messages!\n\n"
+    "Upgrade to Alexa VIP Mode to unlock unlimited private conversations, instant priority AI replies, and exclusive VIP access. 👇"
+)
 _NORMAL_PROVIDER_ORDER = ("gemini", "openai", "cloudflare")
 _VIP_PROVIDER_ORDER = ("groq", "cloudflare")
 _FLIRTY_MESSAGE_RE = re.compile(
@@ -75,6 +79,23 @@ def _is_active_vip(db_user) -> bool:
 
 def _is_flirty_message(text: str) -> bool:
     return bool(_FLIRTY_MESSAGE_RE.search(str(text or "")))
+
+
+async def _consume_free_companion_message(db_session, db_user) -> int | None:
+    """Consume a free message; return None when the three-message trial is exhausted."""
+    if db_session is None or db_user is None:
+        return None
+    result = await db_session.execute(
+        update(User)
+        .where(User.id == db_user.id, User.free_companion_used < 3)
+        .values(free_companion_used=User.free_companion_used + 1)
+        .returning(User.free_companion_used)
+    )
+    used = result.scalar_one_or_none()
+    if used is None:
+        return None
+    db_user.free_companion_used = used
+    return int(used)
 
 
 async def _reply_with_provider_profile(brain, chat_id, user_id, display_name, text, *, is_group, vip_mode):
@@ -733,7 +754,9 @@ async def companion_command(message: Message, db_user: User = None) -> None:
     if _is_active_vip(db_user):
         await message.answer("💎 VIP Companion active hai. Baat shuru karo.")
         return
-    await message.answer(_PRIVATE_COMPANION_GATE, reply_markup=vip_plans_keyboard())
+    await message.answer(
+        "✨ You have 3 free private chat messages available. Send a message to begin."
+    )
 
 
 @router.message(
@@ -754,13 +777,15 @@ async def alexa_ai_chat(
 
     is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
     vip_mode = (not is_group) and _is_active_vip(db_user)
-    if not is_group and not vip_mode and _is_flirty_message(text):
-        await message.answer(_PRIVATE_COMPANION_GATE, reply_markup=vip_plans_keyboard())
-        return
-
     chat_enabled = await _owner_chat_enabled(db_session)
     if not _should_process_chat_message(text, chat_enabled):
         return
+
+    if not is_group and not vip_mode and _is_flirty_message(text):
+        free_used = await _consume_free_companion_message(db_session, db_user)
+        if free_used is None:
+            await message.answer(_PRIVATE_COMPANION_GATE, reply_markup=vip_plans_keyboard())
+            return
 
     placeholder = None
     typing_task = None
