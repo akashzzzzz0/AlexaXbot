@@ -133,7 +133,7 @@ async def vault_command(message: Message, db_session: AsyncSession = None, db_us
         detail = f"{icon} <b>{escape(name)} badge unlocked!</b>"
     else: detail = f"🪙 <b>+{format_money(result['amount'])}</b> added to your wallet. Balance: {format_money(result['balance'])}."
     await message.reply("🎁 <b>LEGENDARY MYSTERY VAULT</b>\n\n" + detail +
-        "\n✨ +10 Elite XP\n\nCheck your status with /vip and collection with /badges.", parse_mode="HTML")
+        "\n✨ +10 Elite XP\n\nCheck your status with /pro and collection with /badges.", parse_mode="HTML")
 
 @router.message(Command("badges"))
 async def badges_command(message: Message, db_session: AsyncSession = None, db_user=None, **kwargs):
