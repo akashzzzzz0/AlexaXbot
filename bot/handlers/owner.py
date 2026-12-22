@@ -2814,6 +2814,36 @@ async def owner_referrals(callback: CallbackQuery, db_session: AsyncSession, **k
     total = await db_session.scalar(select(func.count()).select_from(Referral)) or 0
     rewarded = await db_session.scalar(
         select(func.count()).select_from(Referral).where(Referral.reward_given.is_(True))
+    ) or 0
+    top = (await db_session.execute(
+        select(User, func.count(Referral.id).label("ref_count"))
+        .join(Referral, Referral.referrer_id == User.id)
+        .group_by(User.id).order_by(desc(func.count(Referral.id))).limit(5)
+    )).all()
+
+    lines = [
+        "🎁 <b>VIRTUAL ECONOMY REFERRALS</b>",
+        f"Recorded referrals: <b>{format_number(total)}</b>",
+        f"Coin rewards marked given: <b>{format_number(rewarded)}</b>",
+    ]
+    if top:
+        lines.extend(["", "<b>Top referrers</b>"])
+        lines.extend(
+            f"• {escape(user.first_name or 'User')} · <code>{user.id}</code> — {count}"
+            for user, count in top
+        )
+    else:
+        lines.extend(["", "No virtual-economy referrals recorded yet."])
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🔄 Refresh", callback_data="owner:referrals")
+    builder.button(text="👑 Owner Panel", callback_data="owner:menu")
+    builder.adjust(2)
+    await callback.message.edit_text("\n".join(lines), parse_mode="HTML", reply_markup=builder.as_markup())
+    if not kwargs.get("_skip_callback_answer"):
+        await callback.answer()
+
+
 @router.callback_query(F.data.startswith("owner:"))
 async def owner_catch_all(callback: CallbackQuery, _: callable, **kwargs):
     if not is_owner(callback.from_user.id):
