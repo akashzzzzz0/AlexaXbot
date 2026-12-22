@@ -1243,5 +1243,6 @@ class PaidAdSubmission(Base):
     title = Column(String(64), nullable=False)
     url = Column(String(512), nullable=False)
     status = Column(String(16), default="pending", nullable=False, index=True)
+    payment_charge_id = Column(String(128), nullable=True, unique=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     approved_at = Column(DateTime(timezone=True), nullable=True)
