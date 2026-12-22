@@ -1,6 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
+from bot.config import settings
 from bot.handlers import group_promotion
 from bot.handlers.group_promotion import _send_owner_request
 from bot.handlers.owner import _send_owner_dm_message
@@ -38,8 +39,10 @@ def test_owner_inbox_link_reply_targets_the_selected_dm_user():
     assert bot.kwargs["reply_parameters"].message_id == 77
 
 
-def test_owner_promotion_review_alert_still_works_for_existing_requests():
+def test_owner_promotion_review_alert_still_works_for_existing_requests(monkeypatch):
     owner_id = 8936537852
+    monkeypatch.setattr(settings, "BOT_OWNER_ID", owner_id)
+    monkeypatch.setattr(settings, "OWNER_ID", 0)
 
     class FakeBot:
         def __init__(self):
@@ -58,7 +61,7 @@ def test_owner_promotion_review_alert_still_works_for_existing_requests():
         group_link="https://t.me/example_group",
     )
 
-    asyncio.run(_send_owner_request(bot, request, group_resolved=False, owner_id=owner_id))
+    asyncio.run(_send_owner_request(bot, request, group_resolved=False))
 
     assert bot.messages
     assert bot.messages[0][0][0] == owner_id
