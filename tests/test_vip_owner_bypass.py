@@ -72,6 +72,19 @@ class VipOwnerBypassTests(unittest.IsolatedAsyncioTestCase):
             "✅ Owner Bypass: VIP activated for 3 days (Free Test Mode)!"
         )
 
+    async def test_either_configured_owner_id_is_authorized(self):
+        callback = self._callback(7001, 30)
+        with patch("bot.config.settings.BOT_OWNER_ID", 9999), patch(
+            "bot.config.settings.OWNER_ID", 7001
+        ):
+            async with self.factory() as session:
+                user = await session.get(User, 7001)
+                await vip_buy_plan(callback, db_session=session, db_user=user)
+        callback.bot.send_invoice.assert_not_awaited()
+        callback.message.answer.assert_awaited_once_with(
+            "✅ Owner Bypass: VIP activated for 30 days (Free Test Mode)!"
+        )
+
     async def test_normal_user_still_receives_stars_invoice(self):
         callback = self._callback(7002, 30)
         with patch("bot.config.settings.BOT_OWNER_ID", 7001), patch(
