@@ -59,6 +59,7 @@ def _init_engine():
     engine_options = {
         "echo": False,
         "connect_args": connect_args,
+        "pool_recycle": 300,
     }
     if clean_url.startswith("sqlite+"):
         # Telegram polling can process several updates concurrently. A single
@@ -72,8 +73,8 @@ def _init_engine():
     if not clean_url.startswith("sqlite+"):
         engine_options.update({
             "pool_pre_ping": True,
-            "pool_size": settings.POOL_SIZE,
-            "max_overflow": max(0, settings.MAX_CONNECTIONS - settings.POOL_SIZE),
+            "pool_size": 3,
+            "max_overflow": 2,
         })
     _engine = create_async_engine(clean_url, **engine_options)
     if clean_url.startswith("sqlite+"):
