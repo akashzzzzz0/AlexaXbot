@@ -3,7 +3,10 @@ from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKe
 from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.exceptions import TelegramForbiddenError
+from sqlalchemy import select
+from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
+from bot.database.models import SponsorButton
 from bot.config import settings
 from bot.keyboards.main_menu import main_menu_kb, group_main_menu_kb, back_button_kb
 import structlog
@@ -49,17 +52,35 @@ def _detect_lang(tg_lang):
     return "en"
 
 
-async def _send_add_group_prompt(message: Message, db_user=None, user=None):
+async def _active_sponsor_button(db_session):
+    if db_session is None:
+        return None
+    now = datetime.now(timezone.utc)
+    return await db_session.scalar(
+        select(SponsorButton)
+        .where(SponsorButton.expiry > now)
+        .order_by(SponsorButton.id.desc())
+        .limit(1)
+    )
+
+
+async def _send_add_group_prompt(message: Message, db_user=None, user=None, db_session=None):
     me = await message.bot.get_me()
-    kb = InlineKeyboardMarkup(inline_keyboard=[
+    kb_rows = [
         [InlineKeyboardButton(text="➕ Add Me to Your Group", url=f"https://t.me/{me.username}?startgroup=true")],
         [
             InlineKeyboardButton(text="💬 Discussion Group", url="https://t.me/+dGq9_BqdD5hjYzk0"),
             InlineKeyboardButton(text="📢 Updates Channel", url="https://t.me/+X5aelUHksVRlODQ8"),
         ],
-        [InlineKeyboardButton(text="⭐ Get Telegram Premium + Stars", callback_data="affiliate:promo")],
-        [InlineKeyboardButton(text="📢 Promotion Channel", url="https://t.me/+tdfGw6ekfNA4OTNk")],
-    ])
+        [
+            InlineKeyboardButton(text="💎 VIP Companion", callback_data="vip:open"),
+            InlineKeyboardButton(text="📢 Paid Ads / Promote", callback_data="paid_ads_info"),
+        ],
+    ]
+    sponsor = await _active_sponsor_button(db_session)
+    if sponsor and sponsor.title and sponsor.url:
+        kb_rows.append([InlineKeyboardButton(text=sponsor.title[:64], url=sponsor.url)])
+    kb = InlineKeyboardMarkup(inline_keyboard=kb_rows)
     user = user or message.from_user
     first_name = escape(user.first_name or "there") if user else "there"
     username_line = f"👤 @{escape(user.username)}\n" if user and user.username else ""
@@ -70,11 +91,6 @@ async def _send_add_group_prompt(message: Message, db_user=None, user=None):
         "🛡️ Smart Group Protection\n"
         "🎮 Fun Games & Rewards\n"
         "🤖 Smart AI Conversations\n\n"
-        "🚀 FREE GROUP PROMOTION\n"
-        "Want more people to discover your group?\n"
-        "1️⃣ Add Alexa to your group.\n"
-        "2️⃣ Make Alexa an administrator.\n"
-        "3️⃣ Send your group link here for free promotion.\n\n"
         "👇 Choose an option below to get started."
     )
     # Use ordinary Unicode emoji and plain text. This avoids invalid custom-emoji
@@ -149,27 +165,6 @@ async def cmd_start(message: Message, _: callable, db_session: AsyncSession = No
         else:
             await message.answer("Please send /setintro again to start your profile.")
         return
-    # Dedicated Telegram deep link: https://t.me/<bot_username>?start=promotion
-    # Opens the existing Free Group Promotion instructions directly, without
-    # changing the normal /start welcome flow or any promotion verification logic.
-    if args == "promotion":
-        me = await message.bot.get_me()
-        promotion_markup = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="➕ Add Me to Your Group", url=f"https://t.me/{me.username}?startgroup=true")],
-            [InlineKeyboardButton(text="◀️ Back to Main Menu", callback_data="start:open")],
-        ])
-        await message.answer(
-            "📣 <b>FREE GROUP PROMOTION</b>\n\n"
-            "Promote your Telegram group through ALEXA.\n\n"
-            "1. Add ALEXA to your Telegram group and promote her to Admin.\n"
-            "2. Send your group link here by itself, or send <code>.done https://t.me/YourGroup</code>.\n"
-            "3. Alexa will verify that she is an Admin in the group.\n"
-            "4. After verification, your request will wait for the owner's approval.\n\n"
-            "Once approved, your group will be promoted within <b>24 hours of approval</b>. 🚀",
-            parse_mode="HTML",
-            reply_markup=promotion_markup,
-        )
-        return
     if db_user:
         db_user.dm_started = True
     # The Mini App's "Open Alexa Bot" deep link must land on the real owner
@@ -207,9 +202,25 @@ async def cmd_start(message: Message, _: callable, db_session: AsyncSession = No
             logger.warning("Could not process referral start payload", error=str(exc))
             raise
     # Always show the Alexa welcome screen on private /start.
-    await _send_add_group_prompt(message, db_user)
+    await _send_add_group_prompt(message, db_user, db_session=db_session)
     return
 
+
+
+@router.callback_query(F.data == "paid_ads_info")
+async def paid_ads_info(callback: CallbackQuery, **kwargs):
+    text = (
+        "📢 <b>PAID ADS / PROMOTE</b>\n\n"
+        "Promote your channel, group, or service through ALEXA advertising placements.\n"
+        "For available placements and pricing, contact the ALEXA owner."
+    )
+    if callback.message:
+        try:
+            await callback.message.answer(text, parse_mode="HTML")
+        except Exception:
+            await callback.answer("Paid advertising information is temporarily unavailable.", show_alert=True)
+            return
+    await callback.answer()
 
 
 @router.callback_query(F.data == "start:help")
@@ -244,35 +255,8 @@ async def start_help(callback: CallbackQuery, _: callable, **kwargs):
     await callback.answer()
 
 
-@router.callback_query(F.data == "start:promotion")
-async def start_group_promotion(callback: CallbackQuery, **kwargs):
-    text = (
-        "📣 <b>FREE GROUP PROMOTION</b>\n\n"
-        "Promote your Telegram group through ALEXA.\n\n"
-        "1. Add ALEXA to your Telegram group and promote her to Admin.\n"
-        "2. Send your group link here by itself, or send <code>.done https://t.me/YourGroup</code>.\n"
-        "3. Alexa will verify that she is an Admin in the group.\n"
-        "4. After verification, your request will wait for the owner's approval.\n\n"
-        "Once approved, your group will be promoted within <b>24 hours of approval</b>. 🚀"
-    )
-    try:
-        markup = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="➕ Add Me to Your Group", url=f"https://t.me/{(await callback.bot.get_me()).username}?startgroup=true")],
-            [InlineKeyboardButton(text="◀️ Back to Commands", callback_data="start:open")],
-        ])
-        if callback.message.photo:
-            await callback.message.edit_caption(text, parse_mode="HTML", reply_markup=markup)
-        else:
-            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=markup)
-    except Exception as exc:
-        logger.warning("Could not open group promotion instructions", error=str(exc))
-        await callback.answer("Please open /start again.", show_alert=True)
-        return
-    await callback.answer()
-
-
 @router.callback_query(F.data == "start:open")
-async def start_open_menu(callback: CallbackQuery, _: callable, **kwargs):
+async def start_open_menu(callback: CallbackQuery, _: callable, db_session: AsyncSession = None, **kwargs):
     if callback.message:
         chat_id = callback.message.chat.id
         try:
@@ -283,7 +267,7 @@ async def start_open_menu(callback: CallbackQuery, _: callable, **kwargs):
         await callback.bot.send_message(
             chat_id,
             _get_commands("en", name),
-            reply_markup=main_menu_kb(_, is_owner=(callback.from_user.id == settings.effective_owner_id)),
+            reply_markup=main_menu_kb(_, is_owner=(callback.from_user.id == settings.effective_owner_id), sponsor_title=(s.title if (s := await _active_sponsor_button(db_session)) else None), sponsor_url=(s.url if s else None)),
         )
     await callback.answer()
 

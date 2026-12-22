@@ -12,11 +12,13 @@ def language_selection_kb(_=None):
     b.adjust(1)
     return b.as_markup()
 
-def main_menu_kb(_, is_owner=False):
+def main_menu_kb(_, is_owner=False, sponsor_title=None, sponsor_url=None):
     b = InlineKeyboardBuilder()
-    for text, cb in [("🔒 Security","menu:security"),("⚖️ Moderation","menu:moderation"),("💰 Economy","menu:economy"),("🎮 Games","menu:games"),("⚔️ Duels","menu:duels"),("🏅 Achievements","menu:achievements"),("📊 Statistics","menu:statistics"),("⚙️ Settings","menu:settings"),("💎 VIP Companion","vip:open")]: _btn(b,text,cb)
+    for text, cb in [("🔒 Security","menu:security"),("⚖️ Moderation","menu:moderation"),("💰 Economy","menu:economy"),("🎮 Games","menu:games"),("⚔️ Duels","menu:duels"),("🏅 Achievements","menu:achievements"),("📊 Statistics","menu:statistics"),("⚙️ Settings","menu:settings"),("💎 VIP Companion","vip:open"),("📢 Paid Ads / Promote","paid_ads_info")]: _btn(b,text,cb)
     if is_owner:
         _btn(b, "👑 Owner Panel", "owner:menu")
+    if sponsor_title and sponsor_url:
+        b.button(text=sponsor_title[:64], url=sponsor_url)
     b.adjust(2,2,2,2,2)
     return b.as_markup()
 

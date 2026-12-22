@@ -148,7 +148,6 @@ async def create_tables() -> None:
                 "ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS preview TEXT",
                 "ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS is_read BOOLEAN NOT NULL DEFAULT FALSE",
                 "ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP",
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_link_requested BOOLEAN NOT NULL DEFAULT FALSE",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS has_added_bot_to_group BOOLEAN NOT NULL DEFAULT FALSE",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_vip BOOLEAN NOT NULL DEFAULT FALSE",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS vip_expiry TIMESTAMPTZ",
@@ -175,7 +174,6 @@ async def create_tables() -> None:
                 ("inbox_messages", "preview", "TEXT"),
                 ("inbox_messages", "is_read", "BOOLEAN NOT NULL DEFAULT 0"),
                 ("inbox_messages", "created_at", "DATETIME"),
-                ("users", "referral_link_requested", "BOOLEAN NOT NULL DEFAULT 0"),
                 ("users", "has_added_bot_to_group", "BOOLEAN NOT NULL DEFAULT 0"),
                 ("users", "is_vip", "BOOLEAN NOT NULL DEFAULT 0"),
                 ("users", "vip_expiry", "DATETIME"),
@@ -201,16 +199,6 @@ async def create_tables() -> None:
         # open record and close older duplicate records before enforcing uniqueness.
         if conn.dialect.name == "sqlite":
             await conn.execute(text("""
-                UPDATE affiliate_requests
-                SET status = 'cancelled'
-                WHERE status IN ('pending', 'approved')
-                  AND id NOT IN (
-                    SELECT MAX(id) FROM affiliate_requests
-                    WHERE status IN ('pending', 'approved')
-                    GROUP BY user_id, request_type
-                  )
-            """))
-            await conn.execute(text("""
                 UPDATE group_promotion_requests
                 SET status = 'cancelled'
                 WHERE status IN ('pending', 'approved')
@@ -231,11 +219,6 @@ async def create_tables() -> None:
                   )
             """))
             await conn.execute(text("""
-                CREATE UNIQUE INDEX IF NOT EXISTS uq_affiliate_requests_open_user_type
-                ON affiliate_requests (user_id, request_type)
-                WHERE status IN ('pending', 'approved')
-            """))
-            await conn.execute(text("""
                 CREATE UNIQUE INDEX IF NOT EXISTS uq_group_promotion_open_group
                 ON group_promotion_requests (group_id)
                 WHERE status IN ('pending', 'approved')
@@ -246,19 +229,6 @@ async def create_tables() -> None:
                 WHERE status = 'active'
             """))
         elif conn.dialect.name == "postgresql":
-            await conn.execute(text("""
-                WITH ranked AS (
-                    SELECT id, ROW_NUMBER() OVER (
-                        PARTITION BY user_id, request_type ORDER BY id DESC
-                    ) AS rn
-                    FROM affiliate_requests
-                    WHERE status IN ('pending', 'approved')
-                )
-                UPDATE affiliate_requests AS target
-                SET status = 'cancelled'
-                FROM ranked
-                WHERE target.id = ranked.id AND ranked.rn > 1
-            """))
             await conn.execute(text("""
                 WITH ranked AS (
                     SELECT id, ROW_NUMBER() OVER (
@@ -284,11 +254,6 @@ async def create_tables() -> None:
                 SET status = 'cancelled'
                 FROM ranked
                 WHERE target.id = ranked.id AND ranked.rn > 1
-            """))
-            await conn.execute(text("""
-                CREATE UNIQUE INDEX IF NOT EXISTS uq_affiliate_requests_open_user_type
-                ON affiliate_requests (user_id, request_type)
-                WHERE status IN ('pending', 'approved')
             """))
             await conn.execute(text("""
                 CREATE UNIQUE INDEX IF NOT EXISTS uq_group_promotion_open_group

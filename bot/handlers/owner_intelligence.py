@@ -43,7 +43,7 @@ FEATURE_ROUTERS = (
     ("Games", "games"),
     ("Alexa games", "alexa_games"),
     ("World events", "world_events"),
-    ("Referrals", "affiliate"),
+    ("Referrals", "referral"),
     ("Group promotion", "group_promotion"),
     ("Welcome and join flow", "welcome"),
     ("Owner panel", "owner"),

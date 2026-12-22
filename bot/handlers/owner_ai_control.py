@@ -26,7 +26,7 @@ from bot.config import settings
 from bot.services.ollama_ai import ollama_chat
 from bot.services.alexa_ai_runtime import get_brain
 from bot.database.models import (GlobalSetting, Group, GroupMember, GroupSettings, SecuritySettings, User, Warning,
-    Economy, Wallet, Referral, AffiliateRequest, ActionLog, GroupStats, InboxMessage, ScamReview, DailyGroupMessageStat)
+    Economy, Wallet, Referral, ActionLog, GroupStats, InboxMessage, ScamReview, DailyGroupMessageStat)
 from bot.services.moderation_service import ban_user, unban_user, kick_user, mute_user, unmute_user, warn_user
 
 router = Router(name="owner_ai_control")
@@ -190,7 +190,7 @@ async def _classify_request(text: str) -> dict:
         "Allowed action values: report_today, list_groups, list_users, lookup_user, user_details, referral_report, group_activity, bot_health, global_controls_status, inbox_summary, group_settings_status, group_status, lock_content, unlock_content, ban, mute, kick, promote, demote, demote_self, promote_self, make_bot_admin, unban, unmute, warn, reset_warnings, help, unsupported. "
         "Schema fields: action (string), type (string), duration_seconds (integer), reason (string). "
         "For lock/unlock, type must be one of text, links, photos, videos, stickers, all. "
-        "For global daily user counts choose report_today. For listing active registered groups choose list_groups. For listing recent recorded users choose list_users. For a user's saved name, username or Telegram ID or full saved profile choose lookup_user or user_details. For referral/Stars requests choose referral_report. For group activity choose group_activity. For bot process/database status choose bot_health. For global anti-spam/flood/lockdown overview choose global_controls_status. For unread user inbox counts choose inbox_summary. For group security/lock configuration choose group_settings_status. "
+        "For global daily user counts choose report_today. For listing active registered groups choose list_groups. For listing recent recorded users choose list_users. For a user's saved name, username or Telegram ID or full saved profile choose lookup_user or user_details. For virtual-economy referral reports choose referral_report. For group activity choose group_activity. For bot process/database status choose bot_health. For global anti-spam/flood/lockdown overview choose global_controls_status. For unread user inbox counts choose inbox_summary. For group security/lock configuration choose group_settings_status. "
         "For current chat bot permissions/status choose group_status. If owner says remove me/myself from admin, choose demote_self. If owner says make me/myself admin, choose promote_self. If owner asks to make Alexa/the bot an admin, choose make_bot_admin (never pretend the bot can promote itself). For ban/mute/kick/promote/demote/unban/unmute/warn/reset warnings choose the matching action only when clearly requested. Mute duration is seconds, default 3600. Keep reason short. Target is resolved separately from an explicit mention, reply, or user ID. If not clearly supported choose unsupported. "
         "Never output code, commands, explanations, or extra JSON fields."
     )
@@ -333,23 +333,15 @@ async def _user_details(session: AsyncSession, prompt: str) -> str:
 async def _referral_report(session: AsyncSession) -> str:
     total = await session.scalar(select(func.count()).select_from(Referral))
     rewarded = await session.scalar(select(func.count()).select_from(Referral).where(Referral.reward_given.is_(True)))
-    pending = await session.scalar(select(func.count()).select_from(AffiliateRequest).where(AffiliateRequest.status == "pending"))
-    stars_pending = await session.scalar(select(func.count()).select_from(AffiliateRequest).where(
-        AffiliateRequest.status == "pending", AffiliateRequest.request_type == "stars"
-    ))
-    premium_pending = await session.scalar(select(func.count()).select_from(AffiliateRequest).where(
-        AffiliateRequest.status == "pending", AffiliateRequest.request_type == "premium"
-    ))
     top = (await session.execute(
         select(User, func.count(Referral.id).label("ref_count"))
         .join(Referral, Referral.referrer_id == User.id)
         .group_by(User.id).order_by(func.count(Referral.id).desc()).limit(5)
     )).all()
     lines = [
-        "🎁 <b>Referral / Affiliate overview</b>",
+        "🎁 <b>Virtual Economy Referral Overview</b>",
         f"Total recorded referrals: <b>{total or 0}</b>",
         f"Rewards marked given: <b>{rewarded or 0}</b>",
-        f"Pending requests: <b>{pending or 0}</b> (Stars: {stars_pending or 0}, Premium: {premium_pending or 0})",
     ]
     if top:
         lines.extend(["", "<b>Top referrers</b>"])
@@ -676,7 +668,7 @@ async def _run_request(message: Message, session: AsyncSession, prompt: str) -> 
         return await _lookup_user(session, prompt)
     if re.search(r"\b(list|show|all|recent)\b", normalized) and re.search(r"\b(users|members|users list|members list|saved users)\b", normalized):
         return await _users_report(session)
-    if re.search(r"\b(referral|referrals|affiliate|withdrawal|withdrawals|stars request|premium request)\b", normalized):
+    if re.search(r"\b(referral|referrals|coin referral|coin referrals)\b", normalized):
         return await _referral_report(session)
     if re.search(r"\b(inbox|unread messages|user messages|messages from users)\b", normalized):
         return await _inbox_report(session)

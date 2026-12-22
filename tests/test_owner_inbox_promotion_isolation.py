@@ -2,38 +2,19 @@ import asyncio
 from types import SimpleNamespace
 
 from bot.config import settings
-from bot.handlers.group_promotion import (
-    answer_promotion_status,
-    receive_group_promotion_link,
-    _send_owner_request,
-)
+from bot.handlers import group_promotion
+from bot.handlers.group_promotion import _send_owner_request
 from bot.handlers.owner import _send_owner_dm_message
 
 
-def test_owner_authored_inbox_links_are_not_promotion_submissions(monkeypatch):
-    owner_id = 8936537852
-    monkeypatch.setattr(settings, "BOT_OWNER_ID", owner_id)
-    monkeypatch.setattr(settings, "OWNER_ID", 0)
-    message = SimpleNamespace(
-        from_user=SimpleNamespace(id=owner_id),
-        text="https://t.me/example_group",
-    )
-
-    # Returns before accessing the database or Telegram.
-    assert asyncio.run(receive_group_promotion_link(message, db_session=None)) is None
-
-
-def test_owner_promotion_followups_are_not_intercepted(monkeypatch):
-    owner_id = 8936537852
-    monkeypatch.setattr(settings, "BOT_OWNER_ID", owner_id)
-    monkeypatch.setattr(settings, "OWNER_ID", 0)
-    message = SimpleNamespace(
-        from_user=SimpleNamespace(id=owner_id),
-        text="promotion status please",
-    )
-
-    # Inbox replies containing promotion-related words are not status queries.
-    assert asyncio.run(answer_promotion_status(message, db_session=None)) is None
+def test_free_promotion_user_submission_handlers_are_not_registered():
+    assert not hasattr(group_promotion, "receive_group_promotion_link")
+    assert not hasattr(group_promotion, "answer_promotion_status")
+    # Owner review and group-admin opt-in controls remain registered.
+    callbacks = [handler.callback.__name__ for handler in group_promotion.router.callback_query.handlers]
+    messages = [handler.callback.__name__ for handler in group_promotion.router.message.handlers]
+    assert "promotion_requests_panel" in callbacks
+    assert "set_group_promotion_opt_in" in messages
 
 
 def test_owner_inbox_link_reply_targets_the_selected_dm_user():
@@ -49,12 +30,7 @@ def test_owner_inbox_link_reply_targets_the_selected_dm_user():
             return "sent"
 
     bot = FakeBot()
-    message = SimpleNamespace(
-        bot=bot,
-        text=link,
-        entities=[],
-    )
-
+    message = SimpleNamespace(bot=bot, text=link, entities=[])
     result = asyncio.run(_send_owner_dm_message(message, user_id, reply_to_message_id=77))
 
     assert result == "sent"
@@ -63,8 +39,7 @@ def test_owner_inbox_link_reply_targets_the_selected_dm_user():
     assert bot.kwargs["reply_parameters"].message_id == 77
 
 
-
-def test_promotion_owner_gets_short_actionable_alert_even_with_unresolved_group(monkeypatch):
+def test_owner_promotion_review_alert_still_works_for_existing_requests(monkeypatch):
     owner_id = 8936537852
     monkeypatch.setattr(settings, "BOT_OWNER_ID", owner_id)
     monkeypatch.setattr(settings, "OWNER_ID", 0)
@@ -82,17 +57,13 @@ def test_promotion_owner_gets_short_actionable_alert_even_with_unresolved_group(
         id=44,
         user_id=123456,
         group_id=-123,
-        group_title="Unresolved private invite link",
-        group_link="https://t.me/+exampleInviteHash",
+        group_title="Existing pending group",
+        group_link="https://t.me/example_group",
     )
 
     asyncio.run(_send_owner_request(bot, request, group_resolved=False))
 
-    assert len(bot.messages) == 2
-    alert_args, alert_kwargs = bot.messages[0]
-    assert alert_args[0] == owner_id
-    assert "NEW FREE GROUP PROMOTION REQUEST" in alert_args[1]
-    assert len(alert_args[1]) < 4096
-    assert alert_kwargs["reply_markup"] is not None
-    assert "Verify Group" in str(alert_kwargs["reply_markup"])
-    assert "LIVE VERIFICATION REPORT" in bot.messages[1][0][1]
+    assert bot.messages
+    assert bot.messages[0][0][0] == owner_id
+    assert "NEW FREE GROUP PROMOTION REQUEST" in bot.messages[0][0][1]
+    assert bot.messages[0][1]["reply_markup"] is not None

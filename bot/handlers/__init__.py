@@ -1,5 +1,5 @@
 from aiogram import Router
-from bot.handlers import rankings, start, intro, security, moderation_commands, moderation, economy, games, duels, statistics, settings, help, affiliate, owner, owner_admin, owner_group_message, owner_group_activity, force_join, welcome, tournaments, alexa_games, group_tools, ultra_vip, vip, ai, ai_chat, owner_ai_control, owner_intelligence, missing_games, group_promotion, sticker_id, join_requests
+from bot.handlers import rankings, start, intro, security, moderation_commands, moderation, economy, games, duels, statistics, settings, help, owner, owner_admin, owner_group_message, owner_group_activity, force_join, welcome, tournaments, alexa_games, group_tools, ultra_vip, vip, ai, ai_chat, owner_ai_control, owner_intelligence, missing_games, group_promotion, sticker_id, join_requests
 from bot.handlers.auto_delete_middleware import StartMenuAutoDeleteMessageMiddleware, StartMenuAutoDeleteCallbackMiddleware
 
 class DailyGroupMessageCounterMiddleware:
@@ -87,7 +87,6 @@ def get_main_router() -> Router:
     router.include_router(settings.router)
     router.include_router(help.router)
     router.include_router(tournaments.router)
-    router.include_router(affiliate.router)
     # Register this specific owner callback router before owner's catch-all callback.
     router.include_router(owner_group_message.router)
     # Group Activity owns the five-section owner submenu; register before legacy owner callbacks.
