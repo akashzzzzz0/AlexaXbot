@@ -283,6 +283,15 @@ async def on_startup(bot) -> None:
         except Exception as exc:
             logger.warning("DM broadcast worker could not start", error=str(exc))
 
+    if db_ok:
+        try:
+            from bot.services.group_broadcast import start_group_broadcast_worker
+            task = start_group_broadcast_worker(bot)
+            object.__setattr__(bot, "_group_broadcast_worker_task", task)
+            logger.info("Persistent paid group broadcast worker started")
+        except Exception as exc:
+            logger.warning("Paid group broadcast worker could not start", error=str(exc))
+
     try:
         await bot.delete_webhook(drop_pending_updates=True)
         await configure_command_visibility(bot)
@@ -317,6 +326,13 @@ async def on_shutdown(bot, runner) -> None:
         broadcast_task.cancel()
         try:
             await broadcast_task
+        except asyncio.CancelledError:
+            pass
+    group_broadcast_task = getattr(bot, "_group_broadcast_worker_task", None)
+    if group_broadcast_task is not None and not group_broadcast_task.done():
+        group_broadcast_task.cancel()
+        try:
+            await group_broadcast_task
         except asyncio.CancelledError:
             pass
     redis_client = getattr(bot, "_redis_client", None)
