@@ -236,35 +236,40 @@ async def paid_ads_submit_broadcast(message: Message, state: FSMContext, db_sess
             await state.clear()
             await message.answer("This Stars payment has already been submitted.")
             return
-    campaign = PaidBroadcastCampaign(
-        advertiser_id=message.from_user.id,
-        owner_id=settings.effective_owner_id,
-        package=data["broadcast_package"],
-        source_chat_id=message.chat.id,
-        source_message_id=message.message_id,
-        payment_charge_id=charge_id,
-        status="pending",
-    )
-    db_session.add(campaign)
-    await db_session.commit()
     preview = await message.bot.copy_message(
         chat_id=settings.effective_owner_id,
         from_chat_id=message.chat.id,
         message_id=message.message_id,
     )
+    campaign = PaidBroadcastCampaign(
+        advertiser_id=message.from_user.id,
+        owner_id=settings.effective_owner_id,
+        package=data["broadcast_package"],
+        # Queue from the owner's retained preview copy so deleting the
+        # advertiser's original message cannot break a scheduled campaign.
+        source_chat_id=settings.effective_owner_id,
+        source_message_id=preview.message_id,
+        payment_charge_id=charge_id,
+        status="pending",
+    )
+    db_session.add(campaign)
+    await db_session.commit()
     markup = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="✅ Approve & Run", callback_data=f"paid_broadcast_approve:{campaign.id}"),
         InlineKeyboardButton(text="❌ Reject", callback_data=f"paid_broadcast_reject:{campaign.id}"),
     ]])
+    await message.bot.edit_message_reply_markup(
+        chat_id=settings.effective_owner_id,
+        message_id=preview.message_id,
+        reply_markup=markup,
+    )
     await message.bot.send_message(
         settings.effective_owner_id,
         f"📢 <b>Paid broadcast awaiting approval</b>\\n"
         f"Campaign: <code>#{campaign.id}</code> · Package: <b>{campaign.package.upper()}</b>\\n"
         f"Advertiser: <code>{message.from_user.id}</code>\\n"
-        f"Payment: {'Owner free bypass' if data.get('owner_free') else 'Telegram Stars verified'}\\n"
-        f"Preview message ID: <code>{preview.message_id}</code>",
+        f"Payment: {'Owner free bypass' if data.get('owner_free') else 'Telegram Stars verified'}",
         parse_mode="HTML",
-        reply_markup=markup,
     )
     await state.clear()
     await message.answer("✅ Ad received. The owner will review the preview before any broadcast starts.")
