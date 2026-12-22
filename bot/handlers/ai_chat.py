@@ -66,15 +66,33 @@ _FLIRTY_MESSAGE_RE = re.compile(
 )
 
 
+def _is_bot_owner(user_id: int) -> bool:
+    """Recognize either configured owner ID without relying on a database VIP row."""
+    owner_ids = {
+        int(owner_id)
+        for owner_id in (settings.OWNER_ID, settings.BOT_OWNER_ID)
+        if owner_id
+    }
+    return int(user_id) in owner_ids
+
+
 def _is_active_vip(db_user) -> bool:
     if not db_user or not getattr(db_user, "is_vip", False):
         return False
     expiry = getattr(db_user, "vip_expiry", None)
     if expiry is None:
+        # Keep compatibility with deployments that expose the alternate column name.
+        expiry = getattr(db_user, "vip_expires_at", None)
+    if expiry is None:
         return False
     if expiry.tzinfo is None:
         expiry = expiry.replace(tzinfo=timezone.utc)
     return expiry > datetime.now(timezone.utc)
+
+
+def _has_private_chat_access(user_id: int, db_user) -> bool:
+    """Owner bypass and active VIP are evaluated before the free-message gate."""
+    return _is_bot_owner(user_id) or _is_active_vip(db_user)
 
 
 def _is_flirty_message(text: str) -> bool:
@@ -776,7 +794,9 @@ async def alexa_ai_chat(
         return
 
     is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
-    vip_mode = (not is_group) and _is_active_vip(db_user)
+    # Resolve privileged access before any free-message accounting/paywall check.
+    # The owner bypass must work even if their DB row has no VIP flag or is stale.
+    vip_mode = (not is_group) and _has_private_chat_access(user.id, db_user)
     chat_enabled = await _owner_chat_enabled(db_session)
     if not _should_process_chat_message(text, chat_enabled):
         return
