@@ -172,7 +172,7 @@ async def cmd_start(message: Message, _: callable, db_session: AsyncSession = No
     if args == "owner" and message.from_user and message.from_user.id == settings.effective_owner_id:
         from bot.handlers.owner import owner_kb
         await message.answer(
-            "👑 <b>ALEXA OWNER PANEL</b>\n\nOwner authentication verified. Choose a control below.",
+            "👑 <b>ALEXA OWNER PANEL</b>\\n\\nOwner authentication verified. Choose a control below.",
             parse_mode="HTML",
             reply_markup=owner_kb(),
         )
