@@ -17,7 +17,7 @@ def test_alexa_persona_handles_anger_without_canned_refusals():
     assert "calm confidence and empathy" in source
     assert "brief, assertive boundary" in source
     assert "I can't help with this" in source
-    assert '"HISTORY_LIMIT": "20"' in source
+    assert '"HISTORY_LIMIT": "6"' in source
 
 
 def test_alexa_gives_complete_but_concise_answers_for_all_fallback_providers():
