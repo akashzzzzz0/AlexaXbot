@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from bot.database.models import Base, User
 from bot.handlers.vip import _extend_vip_access, vip_buy_plan
+from bot.handlers.ai_chat import _has_private_chat_access
 
 
 class VipOwnerBypassTests(unittest.IsolatedAsyncioTestCase):
@@ -96,6 +97,40 @@ class VipOwnerBypassTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(invoice["currency"], "XTR")
         self.assertEqual(invoice["prices"][0].amount, 150)
         callback.message.answer.assert_not_awaited()
+
+    def test_owner_has_private_chat_access_without_database_vip(self):
+        user = SimpleNamespace(is_vip=False, vip_expiry=None, free_companion_used=3)
+        with patch("bot.config.settings.BOT_OWNER_ID", 7001), patch(
+            "bot.config.settings.OWNER_ID", 0
+        ):
+            self.assertTrue(_has_private_chat_access(7001, user))
+
+    def test_owner_alias_has_private_chat_access(self):
+        user = SimpleNamespace(is_vip=False, vip_expiry=None, free_companion_used=3)
+        with patch("bot.config.settings.BOT_OWNER_ID", 0), patch(
+            "bot.config.settings.OWNER_ID", 7001
+        ):
+            self.assertTrue(_has_private_chat_access(7001, user))
+
+    def test_active_vip_has_private_chat_access(self):
+        user = SimpleNamespace(
+            is_vip=True,
+            vip_expiry=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        with patch("bot.config.settings.BOT_OWNER_ID", 9999), patch(
+            "bot.config.settings.OWNER_ID", 0
+        ):
+            self.assertTrue(_has_private_chat_access(7002, user))
+
+    def test_expired_vip_does_not_have_private_chat_access(self):
+        user = SimpleNamespace(
+            is_vip=True,
+            vip_expiry=datetime.now(timezone.utc) - timedelta(days=1),
+        )
+        with patch("bot.config.settings.BOT_OWNER_ID", 9999), patch(
+            "bot.config.settings.OWNER_ID", 0
+        ):
+            self.assertFalse(_has_private_chat_access(7002, user))
 
     def test_vip_expiry_extends_from_existing_active_expiry(self):
         now = datetime(2026, 12, 22, tzinfo=timezone.utc)
