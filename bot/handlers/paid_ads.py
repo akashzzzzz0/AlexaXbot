@@ -336,8 +336,10 @@ async def _paid_broadcast_owner_action(callback: CallbackQuery, db_session, appr
             dm_count = 0
         await db_session.commit()
     except Exception as exc:
-        campaign.status = "pending"
-        await db_session.commit()
+        # Both queue snapshots are staged in this transaction. Roll back the
+        # entire Full Combo if either side cannot be created; never leave one
+        # half running after an approval failure.
+        await db_session.rollback()
         await callback.answer(f"Queue could not start: {str(exc)[:120]}", show_alert=True)
         return
 
