@@ -28,6 +28,7 @@ class VirtualEconomyReferralTests(unittest.IsolatedAsyncioTestCase):
                 wallet = await session.scalar(select(Wallet).where(Wallet.user_id == 910001))
                 referral = await session.scalar(select(Referral).where(Referral.referred_id == 910002))
                 self.assertIsNotNone(wallet)
+                await session.refresh(wallet)
                 self.assertEqual(wallet.balance, settings.REFERRAL_REWARD)
                 self.assertIsNotNone(referral)
                 self.assertTrue(referral.reward_given)
