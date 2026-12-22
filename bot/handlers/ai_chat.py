@@ -769,7 +769,8 @@ async def alexa_ai_chat(
         # Greetings inside another member's reply/mention conversation are not
         # Alexa-directed and stay silent. Non-directed group greetings follow the
         # same 60/40 participation ratio as other group messages.
-        local_greeting = _local_greeting_reply(text)
+        # VIP private messages always use the VIP Groq/Cloudflare route, including greetings.
+        local_greeting = None if vip_mode else _local_greeting_reply(text)
         addressed_to_other = (
             is_group
             and not direct
