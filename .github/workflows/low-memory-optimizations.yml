@@ -1,0 +1,31 @@
+name: Low-memory container optimization checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - "bot/database/connection.py"
+      - "bot/services/alexa_ai_runtime.py"
+      - "bot/services/security_service.py"
+      - "tests/test_low_memory_optimizations.py"
+      - "tests/test_alexa_ai_package.py"
+      - "tests/test_security_service.py"
+      - ".github/workflows/low-memory-optimizations.yml"
+
+jobs:
+  low-memory-optimizations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Compile optimized modules
+        run: python -m compileall -q bot/database/connection.py bot/services/alexa_ai_runtime.py bot/services/security_service.py tests/test_low_memory_optimizations.py
+      - name: Run memory, AI history, and moderation regressions
+        run: PYTHONPATH=. python -m pytest -q tests/test_low_memory_optimizations.py tests/test_alexa_ai_package.py tests/test_security_service.py
