@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from bot.database.models import (
     Base, Group, GroupPromotionOptIn, PaidBroadcastCampaign,
-    GroupBroadcastJob, GroupBroadcastRecipient, GroupBroadcastCampaign,
+    GroupBroadcastJob, GroupBroadcastRecipient,
     User, PaidAdsDMOptOut, DMBroadcastJob, DMBroadcastRecipient,
 )
 from bot.services.group_broadcast import enqueue_group_broadcast, _GROUP_PACING_SECONDS
