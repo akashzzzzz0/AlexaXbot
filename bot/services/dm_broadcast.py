@@ -6,7 +6,7 @@ import structlog
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from sqlalchemy import func, select
 from bot.database.connection import async_session_maker
-from bot.database.models import DMBroadcastJob, DMBroadcastRecipient, User
+from bot.database.models import DMBroadcastJob, DMBroadcastRecipient, User, PaidAdsDMOptOut
 
 logger = structlog.get_logger()
 
@@ -34,7 +34,7 @@ async def enqueue_dm_broadcast(session, owner_id: int, source_chat_id: int, sour
 
     recipient_ids = (await session.scalars(
         select(User.id)
-        .where(User.dm_started.is_(True), User.is_banned.is_(False))
+        .where(User.dm_started.is_(True), User.is_banned.is_(False), User.is_bot.is_(False), ~User.id.in_(select(PaidAdsDMOptOut.user_id)))
         .order_by(User.id.asc())
     )).all()
     if recipient_ids:
