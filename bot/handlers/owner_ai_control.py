@@ -668,7 +668,7 @@ async def _run_request(message: Message, session: AsyncSession, prompt: str) -> 
         return await _lookup_user(session, prompt)
     if re.search(r"\b(list|show|all|recent)\b", normalized) and re.search(r"\b(users|members|users list|members list|saved users)\b", normalized):
         return await _users_report(session)
-    if re.search(r"\b(referral|referrals|affiliate|withdrawal|withdrawals|stars request|premium request)\b", normalized):
+    if re.search(r"\b(referral|referrals|coin referral|coin referrals)\b", normalized):
         return await _referral_report(session)
     if re.search(r"\b(inbox|unread messages|user messages|messages from users)\b", normalized):
         return await _inbox_report(session)
