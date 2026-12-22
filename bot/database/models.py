@@ -65,6 +65,13 @@ class PaidBroadcastCampaign(Base):
     completed_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class PaidAdsDMOptOut(Base):
+    """A user's explicit preference to exclude them from paid DM advertising."""
+    __tablename__ = "paid_ads_dm_opt_outs"
+    user_id = Column(BigInteger, primary_key=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class GroupBroadcastJob(Base):
     """Independent durable queue for approved group advertising campaigns."""
     __tablename__ = "group_broadcast_jobs"
