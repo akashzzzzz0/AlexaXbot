@@ -15,7 +15,7 @@ _MAX_TRANSIENT_ATTEMPTS = 8
 _worker_task = None
 
 
-async def enqueue_dm_broadcast(session, owner_id: int, source_chat_id: int, source_message_id: int):
+async def enqueue_dm_broadcast(session, owner_id: int, source_chat_id: int, source_message_id: int, *, commit: bool = True):
     """Snapshot eligible DM users into a durable queue and return its job."""
     active = await session.scalar(
         select(DMBroadcastJob.id).where(DMBroadcastJob.status.in_(("queued", "running", "paused"))).limit(1)
@@ -42,7 +42,8 @@ async def enqueue_dm_broadcast(session, owner_id: int, source_chat_id: int, sour
             DMBroadcastRecipient(job_id=job.id, user_id=user_id, status="pending")
             for user_id in recipient_ids
         ])
-    await session.commit()
+    if commit:
+        await session.commit()
     return job.id, len(recipient_ids)
 
 
