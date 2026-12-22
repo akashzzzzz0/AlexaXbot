@@ -216,9 +216,19 @@ async def dm_broadcast_worker(bot):
                     .limit(1)
                 )
             if job_id is None:
+                try:
+                    from bot.services.group_broadcast import sync_paid_campaign_completion
+                    await sync_paid_campaign_completion(bot)
+                except Exception as sync_exc:
+                    logger.warning("Paid campaign completion sync failed", error=str(sync_exc))
                 await asyncio.sleep(5)
                 continue
             await _run_one_job(bot, job_id)
+            try:
+                from bot.services.group_broadcast import sync_paid_campaign_completion
+                await sync_paid_campaign_completion(bot)
+            except Exception as sync_exc:
+                logger.warning("Paid campaign completion sync failed", error=str(sync_exc))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
