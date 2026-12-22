@@ -6,7 +6,7 @@ import structlog
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from sqlalchemy import func, select
 from bot.database.connection import async_session_maker
-from bot.database.models import DMBroadcastJob, DMBroadcastRecipient, User
+from bot.database.models import DMBroadcastJob, DMBroadcastRecipient, User, PaidAdsDMOptOut
 
 logger = structlog.get_logger()
 
@@ -15,7 +15,7 @@ _MAX_TRANSIENT_ATTEMPTS = 8
 _worker_task = None
 
 
-async def enqueue_dm_broadcast(session, owner_id: int, source_chat_id: int, source_message_id: int):
+async def enqueue_dm_broadcast(session, owner_id: int, source_chat_id: int, source_message_id: int, *, commit: bool = True):
     """Snapshot eligible DM users into a durable queue and return its job."""
     active = await session.scalar(
         select(DMBroadcastJob.id).where(DMBroadcastJob.status.in_(("queued", "running", "paused"))).limit(1)
@@ -34,7 +34,7 @@ async def enqueue_dm_broadcast(session, owner_id: int, source_chat_id: int, sour
 
     recipient_ids = (await session.scalars(
         select(User.id)
-        .where(User.dm_started.is_(True), User.is_banned.is_(False))
+        .where(User.dm_started.is_(True), User.is_banned.is_(False), User.is_bot.is_(False), ~User.id.in_(select(PaidAdsDMOptOut.user_id)))
         .order_by(User.id.asc())
     )).all()
     if recipient_ids:
@@ -42,7 +42,8 @@ async def enqueue_dm_broadcast(session, owner_id: int, source_chat_id: int, sour
             DMBroadcastRecipient(job_id=job.id, user_id=user_id, status="pending")
             for user_id in recipient_ids
         ])
-    await session.commit()
+    if commit:
+        await session.commit()
     return job.id, len(recipient_ids)
 
 
@@ -216,9 +217,19 @@ async def dm_broadcast_worker(bot):
                     .limit(1)
                 )
             if job_id is None:
+                try:
+                    from bot.services.group_broadcast import sync_paid_campaign_completion
+                    await sync_paid_campaign_completion(bot)
+                except Exception as sync_exc:
+                    logger.warning("Paid campaign completion sync failed", error=str(sync_exc))
                 await asyncio.sleep(5)
                 continue
             await _run_one_job(bot, job_id)
+            try:
+                from bot.services.group_broadcast import sync_paid_campaign_completion
+                await sync_paid_campaign_completion(bot)
+            except Exception as sync_exc:
+                logger.warning("Paid campaign completion sync failed", error=str(sync_exc))
         except asyncio.CancelledError:
             raise
         except Exception as exc:

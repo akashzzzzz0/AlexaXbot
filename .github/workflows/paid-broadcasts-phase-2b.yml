@@ -1,0 +1,32 @@
+name: Paid broadcasts Phase 2B checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "bot/database/models.py"
+      - "bot/handlers/paid_ads.py"
+      - "bot/services/dm_broadcast.py"
+      - "bot/services/group_broadcast.py"
+      - "bot/main.py"
+      - "tests/test_paid_broadcast_phase_2b.py"
+      - "tests/test_paid_ads.py"
+      - "tests/test_dm_broadcast_queue.py"
+      - ".github/workflows/paid-broadcasts-phase-2b.yml"
+
+jobs:
+  paid-broadcasts-phase-2b:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Compile Phase 2B implementation
+        run: python -m compileall -q bot/database/models.py bot/handlers/paid_ads.py bot/services/dm_broadcast.py bot/services/group_broadcast.py bot/main.py tests/test_paid_broadcast_phase_2b.py
+      - name: Run paid broadcast and existing queue regressions
+        run: PYTHONPATH=. python -m pytest -q tests/test_paid_broadcast_phase_2b.py tests/test_paid_ads.py tests/test_sponsor_button.py tests/test_dm_broadcast_queue.py tests/test_group_broadcast_migration.py

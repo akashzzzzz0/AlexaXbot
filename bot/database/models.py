@@ -46,6 +46,65 @@ class DMBroadcastRecipient(Base):
     sent_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class PaidBroadcastCampaign(Base):
+    """Owner-reviewed paid broadcast with durable queue links for each channel."""
+    __tablename__ = "paid_broadcast_campaigns"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    advertiser_id = Column(BigInteger, nullable=False, index=True)
+    owner_id = Column(BigInteger, nullable=False)
+    package = Column(String(16), nullable=False)
+    source_chat_id = Column(BigInteger, nullable=False)
+    source_message_id = Column(BigInteger, nullable=False)
+    payment_charge_id = Column(String(128), nullable=True, unique=True, index=True)
+    status = Column(String(16), default="pending", nullable=False, index=True)
+    group_job_id = Column(Integer, nullable=True, index=True)
+    dm_job_id = Column(Integer, nullable=True, index=True)
+    completion_notified = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class PaidAdsDMOptOut(Base):
+    """A user's explicit preference to exclude them from paid DM advertising."""
+    __tablename__ = "paid_ads_dm_opt_outs"
+    user_id = Column(BigInteger, primary_key=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class GroupBroadcastJob(Base):
+    """Independent durable queue for approved group advertising campaigns."""
+    __tablename__ = "group_broadcast_jobs"
+    __table_args__ = (Index("ix_group_broadcast_jobs_status_id", "status", "id"),)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    campaign_id = Column(Integer, ForeignKey("paid_broadcast_campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_id = Column(BigInteger, nullable=False)
+    source_chat_id = Column(BigInteger, nullable=False)
+    source_message_id = Column(BigInteger, nullable=False)
+    status = Column(String(16), default="queued", nullable=False)
+    retry_count = Column(Integer, default=0, nullable=False)
+    resume_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class GroupBroadcastRecipient(Base):
+    """One durable delivery record per opted-in group."""
+    __tablename__ = "group_broadcast_recipients"
+    __table_args__ = (
+        UniqueConstraint("job_id", "chat_id", name="uq_group_broadcast_job_chat"),
+        Index("ix_group_broadcast_recipients_job_status_id", "job_id", "status", "id"),
+    )
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    job_id = Column(Integer, ForeignKey("group_broadcast_jobs.id", ondelete="CASCADE"), nullable=False)
+    chat_id = Column(BigInteger, nullable=False)
+    status = Column(String(16), default="pending", nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    last_error = Column(String(512), nullable=True)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+
+
 class SponsorButton(Base):
     """Owner-managed sponsor URL displayed in /start until its expiry."""
     __tablename__ = "sponsor_buttons"
