@@ -605,6 +605,35 @@ async def _send_owner_request(
         )
 
 
+@router.message(StateFilter(None), F.chat.type == ChatType.PRIVATE, F.forward_origin)
+async def capture_promotion_channel(message: Message, db_session: AsyncSession, **kwargs):
+    """Save the channel ID from an owner-forwarded channel post."""
+    if not message.from_user or not _is_owner(message.from_user.id):
+        return
+    origin = message.forward_origin
+    origin_type = str(getattr(getattr(origin, "type", None), "value", getattr(origin, "type", ""))).lower()
+    channel = getattr(origin, "chat", None)
+    if origin_type != "channel" or channel is None:
+        await message.answer("Please forward a message directly from your Alexa Promotion Channel.")
+        return
+    setting = await db_session.get(GlobalSetting, "group_promotion_channel_id")
+    if setting is None:
+        setting = GlobalSetting(key="group_promotion_channel_id", value=str(channel.id))
+        db_session.add(setting)
+    else:
+        setting.value = str(channel.id)
+    await db_session.commit()
+    await message.answer(
+        "✅ <b>Promotion channel connected!</b>\n\n"
+        f"Channel: <b>{escape(getattr(channel, 'title', None) or 'Alexa Promotion Channel')}</b>\n"
+        f"Channel ID: <code>{channel.id}</code>\n\n"
+        "Approved group links will be posted only in this channel.",
+        parse_mode="HTML",
+    )
+
+
+
+
 @router.message(
     F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}),
     F.text.regexp(re.compile(r"(?i)^/promotions(?:@\w+)?\s+(on|off)\s*$")),
