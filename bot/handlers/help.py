@@ -93,7 +93,7 @@ def build_help_text(_: callable) -> str:
         f"/help — {_('help_cmd_help')}\n\n"
         "🌌 <b>Ultra VIP Package</b>\n/empire — Global Empire ranking\n"
         "/empirecreate — Create an Empire (group admins)\n/empirecontribute — Add daily Empire XP\n"
-        "/vip — View paid VIP plans\n/pro — Elite Club profile\n/vault — Open daily Legendary Vault\n/badges — View your collection\n\n"
+        "/vip — Unlock Private VIP Companion (Stars)\n/companion — Private VIP Chat\n/pro — Elite Club profile\n/vault — Open daily Legendary Vault\n/badges — View your collection\n\n"
         f"<i>{_('help_hint')}</i>"
     )
 
