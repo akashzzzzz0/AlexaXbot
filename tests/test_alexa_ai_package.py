@@ -359,7 +359,7 @@ def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert "_CUSTOM_EMOJI_IDS = {" in source
     assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
-    assert "return {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}" in source
+    assert "matches = [str(custom_id) for custom_id in owner_ids if str(custom_id) in live_ids]" in source
     assert "def _custom_emoji_entities(" in source
     assert "custom_emoji_id=emoji_id" in source
     assert "def _random_pack_emoji(emoji_map=None)" in source
@@ -373,7 +373,7 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     assert "text_value, entities = _prepare_chat_text_emojis(" in source
     assert "raw_text != cleaned and not entities" in source
     assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
-    assert "return {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}" in source
+    assert "matches = [str(custom_id) for custom_id in owner_ids if str(custom_id) in live_ids]" in source
     assert "Unmapped emoji-only items are intentionally dropped" in source
     emoji_branch = source.split('elif item.kind == "emoji" and item.value:', 1)[1].split(
         'elif item.kind == "sticker"', 1
@@ -580,6 +580,11 @@ def test_normal_chat_text_gets_animated_custom_emoji_entity_not_unicode_emoji(mo
 
     sent = {}
     async def get_sticker_set(name):
+        if name == chat._EMOJI_PACK_NAME:
+            return SimpleNamespace(stickers=[
+                SimpleNamespace(emoji="🌸", custom_emoji_id="animated-id-1",
+                                is_animated=True, is_video=False),
+            ])
         return SimpleNamespace(stickers=[])
 
     async def reply(text, **kwargs):
@@ -594,6 +599,7 @@ def test_normal_chat_text_gets_animated_custom_emoji_entity_not_unicode_emoji(mo
         reply=reply,
     )
     monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", True)
+    monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["animated-id-1"]})
     monkeypatch.setattr(chat, "_CUSTOM_EMOJI_IDS", {"🌸": ["animated-id-1"]})
     monkeypatch.setattr(chat, "_STICKER_PACK_LOADED", True)
 
@@ -630,17 +636,14 @@ def test_mood_emoji_does_not_force_random_emojis_for_neutral_replies():
     ) is None
 
 
-def test_chat_emoji_ids_are_available_without_pack_lookup():
+def test_chat_emoji_ids_fail_closed_without_successful_live_pack_lookup(monkeypatch):
     import bot.handlers.ai_chat as chat
 
-    # The owner supplied these Telegram IDs directly; chat must not depend on
-    # get_sticker_set succeeding before it can create custom_emoji entities.
-    assert chat._chat_emoji_id_map() == chat._CUSTOM_EMOJI_IDS
-    assert "5433660888215221686" in chat._chat_emoji_id_map()["😛"]
-    assert "5431811449527757792" in chat._chat_emoji_id_map()["☺️"]
+    monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", False)
+    monkeypatch.setattr(chat, "_EMOJI_PACK_CUSTOM_IDS", {})
+    assert chat._chat_emoji_id_map() == {}
     entities = chat._custom_emoji_entities("Hello 🦕", emoji_map=chat._chat_emoji_id_map())
-    assert len(entities) == 1
-    assert entities[0].custom_emoji_id == "5429213136047597208"
+    assert entities == []
 
 
 

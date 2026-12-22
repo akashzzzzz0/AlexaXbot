@@ -47,11 +47,15 @@ def test_live_custom_emoji_pack_loader_keeps_only_animated_pack_ids(monkeypatch)
     assert ai_chat._EMOJI_PACK_LOADED is True
     assert ai_chat._EMOJI_PACK_CUSTOM_IDS == {
         "🌸": ["animated-rose"],
-        "❤️": ["video-heart"],
     }
-    # Loading a live pack must not authorize its IDs for chat output.
-    assert ai_chat._chat_emoji_id_map() == {}
-    assert ai_chat._CUSTOM_EMOJI_IDS == {}
+    # Only IDs also present in the owner's exact allowlist may be used.
+    monkeypatch.setattr(ai_chat, "_CUSTOM_EMOJI_IDS", {
+        "🌸": ["animated-rose", "stale-owner-id"],
+        "❤️": ["video-heart"],
+    })
+    assert ai_chat._chat_emoji_id_map() == {
+        "🌸": ["animated-rose"],
+    }
 
 
 def test_pack_custom_emoji_ids_are_used_for_telegram_entities(monkeypatch):
@@ -76,10 +80,10 @@ def test_alexa_chat_keeps_owner_custom_emoji_ids_when_live_pack_is_unavailable(m
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {})
 
     assert ai_chat._emoji_id_map() == owner_ids
-    assert ai_chat._chat_emoji_id_map() == owner_ids
+    # Without a successful Telegram pack lookup, IDs are not considered verified.
+    assert ai_chat._chat_emoji_id_map() == {}
     entities = ai_chat._custom_emoji_entities("Hello 🌸", emoji_map=ai_chat._chat_emoji_id_map())
-    assert len(entities) == 1
-    assert entities[0].custom_emoji_id == "owner-rose-id"
+    assert entities == []
     assert ai_chat._strip_unmapped_emoji("Hello 😊 🌸", emoji_map={}) == "Hello"
 
 
@@ -89,7 +93,10 @@ def test_alexa_chat_entities_ignore_unapproved_live_pack_ids(monkeypatch):
     owner_ids = {"🌟": ["approved-owner-id"]}
     monkeypatch.setattr(ai_chat, "_CUSTOM_EMOJI_IDS", owner_ids)
     monkeypatch.setattr(ai_chat, "_EMOJI_PACK_LOADED", True)
-    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {"🌸": ["pack-rose-id"]})
+    monkeypatch.setattr(ai_chat, "_EMOJI_PACK_CUSTOM_IDS", {
+        "🌟": ["approved-owner-id"],
+        "🌸": ["pack-rose-id"],
+    })
     emoji_map = ai_chat._chat_emoji_id_map()
     assert emoji_map == owner_ids
     assert ai_chat._custom_emoji_entities("Hello 🌟", emoji_map=emoji_map)[0].custom_emoji_id == "approved-owner-id"
