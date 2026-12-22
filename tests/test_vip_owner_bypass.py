@@ -50,7 +50,10 @@ class VipOwnerBypassTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(user.vip_expiry)
                 await session.refresh(user)
                 self.assertTrue(user.is_vip)
-                self.assertGreater(user.vip_expiry, datetime.now(timezone.utc))
+                expiry = user.vip_expiry
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=timezone.utc)
+                self.assertGreater(expiry, datetime.now(timezone.utc))
         callback.bot.send_invoice.assert_not_awaited()
         callback.message.answer.assert_awaited_once_with(
             "✅ Owner Bypass: VIP activated for 7 days (Free Test Mode)!"
