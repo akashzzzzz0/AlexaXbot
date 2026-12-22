@@ -25,7 +25,7 @@ def test_alexa_gives_complete_but_concise_answers_for_all_fallback_providers():
     assert "Give a complete answer to the actual question" in source
     assert "one to three natural" in source
     assert "Never pad the answer into a long paragraph" in source
-    assert '"MAX_TOKENS": "320"' in source
+    assert '"MAX_TOKENS": "180"' in source
     adapter = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert '_NORMAL_PROVIDER_ORDER = ("gemini", "openai", "cloudflare")' in adapter
     assert '_VIP_PROVIDER_ORDER = ("groq", "cloudflare")' in adapter
