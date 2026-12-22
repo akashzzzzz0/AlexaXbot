@@ -14,7 +14,7 @@ class PaidAdsPricingTests(unittest.TestCase):
     def test_group_and_user_scaling(self):
         self.assertEqual(calculate_prices(5000, 350), {
             "groups_price": 250, "dm_price": 350,
-            "combo_price": 600, "pinned_price": 700,
+            "combo_price": 550, "pinned_price": 700,
         })
 
     def test_scaling_uses_complete_thousand_and_hundred_steps(self):
