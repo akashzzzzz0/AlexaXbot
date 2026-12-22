@@ -40,6 +40,14 @@ def _prepare_db_url_and_ssl(url: str):
     return clean, connect_args
 
 
+def _pool_options(clean_url: str) -> dict:
+    """Return the low-memory pool configuration supported by each async dialect."""
+    options = {"pool_recycle": 300, "pool_size": 3, "max_overflow": 2}
+    if not clean_url.startswith("sqlite+"):
+        options["pool_pre_ping"] = True
+    return options
+
+
 def _init_engine():
     """Create the async engine and session maker if not already done."""
     global _engine, _session_maker
@@ -59,23 +67,11 @@ def _init_engine():
     engine_options = {
         "echo": False,
         "connect_args": connect_args,
-        "pool_recycle": 300,
+        **_pool_options(clean_url),
     }
     if clean_url.startswith("sqlite+"):
-        # Telegram polling can process several updates concurrently. A single
-        # SQLite connection was being held for the lifetime of each update
-        # handler, exhausting the pool while handlers awaited Telegram/AI APIs.
-        # WAL + busy_timeout still serialize writes safely; a small pool allows
-        # concurrent readers and prevents unrelated updates from timing out.
-        engine_options.update({"pool_size": 3, "max_overflow": 2})
-    # SQLite uses a different pool implementation and rejects PostgreSQL pool
-    # sizing arguments. Only pass these options to network databases.
-    if not clean_url.startswith("sqlite+"):
-        engine_options.update({
-            "pool_pre_ping": True,
-            "pool_size": 3,
-            "max_overflow": 2,
-        })
+        # SQLite's busy timeout is in seconds for the driver. WAL and the small
+        # async pool allow concurrent readers while keeping writes serialized.
     _engine = create_async_engine(clean_url, **engine_options)
     if clean_url.startswith("sqlite+"):
         # Keep SQLite responsive under concurrent Telegram updates. WAL improves
