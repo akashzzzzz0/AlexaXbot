@@ -46,6 +46,15 @@ class DMBroadcastRecipient(Base):
     sent_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class SponsorButton(Base):
+    """Owner-managed sponsor URL displayed in /start until its expiry."""
+    __tablename__ = "sponsor_buttons"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    title = Column(String(64), nullable=False)
+    url = Column(String(512), nullable=False)
+    expiry = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
 class GlobalSetting(Base):
     """Small persistent key/value settings shared across all bot chats."""
     __tablename__ = "global_settings"
