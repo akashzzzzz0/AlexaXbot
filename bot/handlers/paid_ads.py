@@ -3,14 +3,14 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from aiogram import Router, F
-from aiogram.filters import StateFilter
+from aiogram.filters import StateFilter, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup, InlineKeyboardButton, LabeledPrice, PreCheckoutQuery
-from sqlalchemy import select, func
+from sqlalchemy import select, func, delete
 
 from bot.config import settings
-from bot.database.models import (User, Group, SponsorButton, PaidAdSubmission, PaidBroadcastCampaign, DMBroadcastJob, GroupBroadcastJob)
+from bot.database.models import (User, Group, SponsorButton, PaidAdSubmission, PaidBroadcastCampaign, DMBroadcastJob, GroupBroadcastJob, PaidAdsDMOptOut)
 
 router = Router()
 _URL_RE = re.compile(r"^https://t\.me/[A-Za-z0-9_+/=-]+/?$")
@@ -56,6 +56,26 @@ def _pricing_markup(total_users: int, total_groups: int):
         [InlineKeyboardButton(text=f"🚀 Full Combo (DMs + Groups) — {prices['combo_price']} Stars", callback_data="paid_ads_combo")],
         [InlineKeyboardButton(text=f"📌 7 Days Start Menu Button — {prices['pinned_price']} Stars", callback_data="paid_ads_pinned")],
     ])
+
+
+@router.message(Command("ads_off"))
+async def paid_ads_dm_opt_out(message: Message, db_session, **kwargs):
+    if message.chat.type != "private" or not message.from_user:
+        return
+    existing = await db_session.get(PaidAdsDMOptOut, message.from_user.id)
+    if existing is None:
+        db_session.add(PaidAdsDMOptOut(user_id=message.from_user.id))
+        await db_session.commit()
+    await message.answer("✅ You are opted out of paid DM advertising. Use /ads_on if you change your mind.")
+
+
+@router.message(Command("ads_on"))
+async def paid_ads_dm_opt_in(message: Message, db_session, **kwargs):
+    if message.chat.type != "private" or not message.from_user:
+        return
+    await db_session.execute(delete(PaidAdsDMOptOut).where(PaidAdsDMOptOut.user_id == message.from_user.id))
+    await db_session.commit()
+    await message.answer("✅ Paid DM advertising is enabled for your account again.")
 
 
 @router.callback_query(F.data == "paid_ads_info")
