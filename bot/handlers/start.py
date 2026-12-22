@@ -91,11 +91,6 @@ async def _send_add_group_prompt(message: Message, db_user=None, user=None, db_s
         "🛡️ Smart Group Protection\n"
         "🎮 Fun Games & Rewards\n"
         "🤖 Smart AI Conversations\n\n"
-        "🚀 FREE GROUP PROMOTION\n"
-        "Want more people to discover your group?\n"
-        "1️⃣ Add Alexa to your group.\n"
-        "2️⃣ Make Alexa an administrator.\n"
-        "3️⃣ Send your group link here for free promotion.\n\n"
         "👇 Choose an option below to get started."
     )
     # Use ordinary Unicode emoji and plain text. This avoids invalid custom-emoji
@@ -169,27 +164,6 @@ async def cmd_start(message: Message, _: callable, db_session: AsyncSession = No
             await start_intro_setup(message, state)
         else:
             await message.answer("Please send /setintro again to start your profile.")
-        return
-    # Dedicated Telegram deep link: https://t.me/<bot_username>?start=promotion
-    # Opens the existing Free Group Promotion instructions directly, without
-    # changing the normal /start welcome flow or any promotion verification logic.
-    if args == "promotion":
-        me = await message.bot.get_me()
-        promotion_markup = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="➕ Add Me to Your Group", url=f"https://t.me/{me.username}?startgroup=true")],
-            [InlineKeyboardButton(text="◀️ Back to Main Menu", callback_data="start:open")],
-        ])
-        await message.answer(
-            "📣 <b>FREE GROUP PROMOTION</b>\n\n"
-            "Promote your Telegram group through ALEXA.\n\n"
-            "1. Add ALEXA to your Telegram group and promote her to Admin.\n"
-            "2. Send your group link here by itself, or send <code>.done https://t.me/YourGroup</code>.\n"
-            "3. Alexa will verify that she is an Admin in the group.\n"
-            "4. After verification, your request will wait for the owner's approval.\n\n"
-            "Once approved, your group will be promoted within <b>24 hours of approval</b>. 🚀",
-            parse_mode="HTML",
-            reply_markup=promotion_markup,
-        )
         return
     if db_user:
         db_user.dm_started = True
@@ -277,33 +251,6 @@ async def start_help(callback: CallbackQuery, _: callable, **kwargs):
     except Exception as exc:
         logger.warning("Could not open ALEXA help menu", error=str(exc))
         await callback.answer("Please use /help to see commands.", show_alert=True)
-        return
-    await callback.answer()
-
-
-@router.callback_query(F.data == "start:promotion")
-async def start_group_promotion(callback: CallbackQuery, **kwargs):
-    text = (
-        "📣 <b>FREE GROUP PROMOTION</b>\n\n"
-        "Promote your Telegram group through ALEXA.\n\n"
-        "1. Add ALEXA to your Telegram group and promote her to Admin.\n"
-        "2. Send your group link here by itself, or send <code>.done https://t.me/YourGroup</code>.\n"
-        "3. Alexa will verify that she is an Admin in the group.\n"
-        "4. After verification, your request will wait for the owner's approval.\n\n"
-        "Once approved, your group will be promoted within <b>24 hours of approval</b>. 🚀"
-    )
-    try:
-        markup = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="➕ Add Me to Your Group", url=f"https://t.me/{(await callback.bot.get_me()).username}?startgroup=true")],
-            [InlineKeyboardButton(text="◀️ Back to Commands", callback_data="start:open")],
-        ])
-        if callback.message.photo:
-            await callback.message.edit_caption(text, parse_mode="HTML", reply_markup=markup)
-        else:
-            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=markup)
-    except Exception as exc:
-        logger.warning("Could not open group promotion instructions", error=str(exc))
-        await callback.answer("Please open /start again.", show_alert=True)
         return
     await callback.answer()
 
