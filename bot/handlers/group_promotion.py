@@ -661,62 +661,6 @@ async def set_group_promotion_opt_in(message: Message, db_session: AsyncSession,
         await message.answer("🔕 This group has opted out. Alexa will no longer send cross-group promotion posts here.")
 
 
-@router.message(
-    StateFilter(None),
-    F.chat.type == ChatType.PRIVATE,
-    F.text.regexp(_PROMOTION_STATUS_RE),
-)
-async def answer_promotion_status(message: Message, db_session: AsyncSession, **kwargs):
-    """Answer promotion follow-ups from the user's actual request status."""
-    if (
-        not message.from_user
-        or _is_owner(message.from_user.id)
-        or (message.text or "").lstrip().startswith("/")
-    ):
-        return
-
-    request = await db_session.scalar(
-        select(GroupPromotionRequest)
-        .where(GroupPromotionRequest.user_id == message.from_user.id)
-        .order_by(desc(GroupPromotionRequest.requested_at))
-        .limit(1)
-    )
-    if request is None:
-        await message.answer(
-            "🔗 Please send your group's direct link (for example, <code>https://t.me/YourGroup</code>) "
-            "so Alexa can verify it and check the promotion request.",
-            parse_mode="HTML",
-        )
-        return
-
-    if request.status == "pending":
-        await message.answer(
-            "👑 <b>Your Group Is on Alexa's Promotion List!</b> 💜\n\n"
-            "⏳ Your request is awaiting review. Please be patient; we aim to promote verified groups within "
-            "<b>24 hours</b>.\n\n"
-            "✨ Thank you for growing with Alexa!",
-            parse_mode="HTML",
-        )
-    elif request.status == "approved":
-        await message.answer(
-            "💜 Your group request is approved and awaiting promotion. "
-            "Please be patient while Alexa completes the promotion within <b>24 hours</b>. 🚀",
-            parse_mode="HTML",
-        )
-    elif request.status == "promoted":
-        await message.answer(
-            "🎉💜 Alexa has already started promoting your group! "
-            "Thank you for being part of the Alexa community. 👑",
-            parse_mode="HTML",
-        )
-    else:
-        await message.answer(
-            "💜 I couldn't find an active promotion request for your group. "
-            "Please send your group's direct link again so Alexa can verify it.",
-            parse_mode="HTML",
-        )
-
-
 async def _run_promotion(request: GroupPromotionRequest, bot, session: AsyncSession):
     targets = (await session.scalars(
         select(Group)
