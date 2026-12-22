@@ -81,10 +81,10 @@ def _is_flirty_message(text: str) -> bool:
     return bool(_FLIRTY_MESSAGE_RE.search(str(text or "")))
 
 
-async def _consume_free_companion_message(db_session, db_user) -> int:
-    """Atomically consume one of the three free private companion messages."""
+async def _consume_free_companion_message(db_session, db_user) -> int | None:
+    """Consume a free message; return None when the three-message trial is exhausted."""
     if db_session is None or db_user is None:
-        return 3
+        return None
     result = await db_session.execute(
         update(User)
         .where(User.id == db_user.id, User.free_companion_used < 3)
@@ -93,7 +93,7 @@ async def _consume_free_companion_message(db_session, db_user) -> int:
     )
     used = result.scalar_one_or_none()
     if used is None:
-        return 3
+        return None
     db_user.free_companion_used = used
     return int(used)
 
@@ -783,7 +783,7 @@ async def alexa_ai_chat(
 
     if not is_group and not vip_mode and _is_flirty_message(text):
         free_used = await _consume_free_companion_message(db_session, db_user)
-        if free_used >= 3:
+        if free_used is None:
             await message.answer(_PRIVATE_COMPANION_GATE, reply_markup=vip_plans_keyboard())
             return
 
