@@ -322,6 +322,7 @@ def owner_kb(_=None) -> object:
     builder.button(text="👤 Active DM Users", callback_data="owner:users")
     builder.button(text="📩 User Messages / Inbox", callback_data="owner:inbox")
     builder.button(text="📨 DM Broadcast", callback_data="owner:broadcast")
+    builder.button(text="📢 Manage Paid Ads", callback_data="owner:paid_ads")
     builder.button(text="👑 GLOBAL PROMOTION — ALL GROUPS", callback_data="owner:promotion")
     builder.button(text="🚀 Free Group Promotion Requests", callback_data="owner:promo_requests")
     builder.button(text="✉️ Message Selected Groups", callback_data="owner:group_message")
