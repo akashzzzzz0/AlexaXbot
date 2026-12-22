@@ -8,13 +8,17 @@ import logging
 import random
 import re
 import time
+from datetime import datetime, timezone
 
 from aiogram import F, Router
+from aiogram.filters import Command
 from aiogram.enums import ChatType
 from aiogram.types import Message, MessageEntity, ReplyParameters
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from bot.database.models import GlobalSetting
+from bot.config import settings
+from bot.database.models import GlobalSetting, User
+from bot.handlers.vip import vip_plans_keyboard
 from bot.services.alexa_chat_switch import is_chat_enabled
 from bot.services.alexa_ai_runtime import get_brain
 
@@ -46,6 +50,49 @@ _GROUP_GREETING_RE = re.compile(
     re.IGNORECASE,
 )
 _GROUP_CHAT_REPLY_CHANCE = 0.60
+_PRIVATE_COMPANION_GATE = "Yeh Private Companion Mode sirf VIP members ke liye hai ❤️"
+_NORMAL_PROVIDER_ORDER = ("gemini", "openai", "cloudflare")
+_VIP_PROVIDER_ORDER = ("groq", "cloudflare")
+_FLIRTY_MESSAGE_RE = re.compile(
+    r"\b(?:i\s+love\s+you|love\s+you|miss\s+you|kiss(?:\s+me)?|hug\s+me|"
+    r"date\s+me|be\s+my|girlfriend|boyfriend|sweetheart|darling|babe|baby|cutie|"
+    r"meri\s+jaan|jaan(?:u)?|tumse\s+pyaar|tum\s+se\s+pyaar|"
+    r"pyaar\s+kart[ae]\s+hoon|mujhse\s+shaadi|marry\s+me|flirt|romantic)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_active_vip(db_user) -> bool:
+    if not db_user or not getattr(db_user, "is_vip", False):
+        return False
+    expiry = getattr(db_user, "vip_expiry", None)
+    if expiry is None:
+        return False
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    return expiry > datetime.now(timezone.utc)
+
+
+def _is_flirty_message(text: str) -> bool:
+    return bool(_FLIRTY_MESSAGE_RE.search(str(text or "")))
+
+
+async def _reply_with_provider_profile(brain, chat_id, user_id, display_name, text, *, is_group, vip_mode):
+    """Apply request-local provider and prompt settings without mutating shared pool state."""
+    from alexa_ai.providers import reset_request_profile, set_request_profile
+
+    provider_order = _VIP_PROVIDER_ORDER if vip_mode else _NORMAL_PROVIDER_ORDER
+    system_prompt = None
+    if vip_mode:
+        configured_prompt = str(getattr(settings, "VIP_COMPANION_PROMPT", "") or "")
+        system_prompt = configured_prompt.replace("\\n", "\n")
+    token = set_request_profile(provider_order=provider_order, system_prompt=system_prompt)
+    try:
+        return await brain.reply_rich(
+            chat_id, user_id, display_name, text, is_group=is_group
+        )
+    finally:
+        reset_request_profile(token)
 
 
 def _is_group_greeting(text: str) -> bool:
@@ -679,11 +726,25 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             logger.debug("Could not remove empty chat placeholder", exc_info=True)
 
 
+@router.message(Command("companion"))
+async def companion_command(message: Message, db_user: User = None) -> None:
+    if message.chat.type != ChatType.PRIVATE:
+        return
+    if _is_active_vip(db_user):
+        await message.answer("💎 VIP Companion active hai. Baat shuru karo.")
+        return
+    await message.answer(_PRIVATE_COMPANION_GATE, reply_markup=vip_plans_keyboard())
+
+
 @router.message(
     F.chat.type.in_({ChatType.PRIVATE, ChatType.GROUP, ChatType.SUPERGROUP}),
     F.text | F.caption,
 )
-async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> None:
+async def alexa_ai_chat(
+    message: Message,
+    db_session: AsyncSession = None,
+    db_user: User = None,
+) -> None:
     user = message.from_user
     if not user or user.is_bot:
         return
@@ -691,11 +752,16 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
     if not text or text.startswith("/"):
         return
 
+    is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
+    vip_mode = (not is_group) and _is_active_vip(db_user)
+    if not is_group and not vip_mode and _is_flirty_message(text):
+        await message.answer(_PRIVATE_COMPANION_GATE, reply_markup=vip_plans_keyboard())
+        return
+
     chat_enabled = await _owner_chat_enabled(db_session)
     if not _should_process_chat_message(text, chat_enabled):
         return
 
-    is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
     placeholder = None
     typing_task = None
     try:
@@ -703,7 +769,8 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
         # Greetings inside another member's reply/mention conversation are not
         # Alexa-directed and stay silent. Non-directed group greetings follow the
         # same 60/40 participation ratio as other group messages.
-        local_greeting = _local_greeting_reply(text)
+        # VIP private messages always use the VIP Groq/Cloudflare route, including greetings.
+        local_greeting = None if vip_mode else _local_greeting_reply(text)
         addressed_to_other = (
             is_group
             and not direct
@@ -728,12 +795,10 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
                 if _should_reply_to_group_message(message.chat.id, user.id, text):
                     typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
                     brain = get_brain()
-                    items = await brain.reply_rich(
-                        message.chat.id,
-                        user.id,
-                        user.full_name or user.username or "Member",
-                        text,
-                        is_group=True,
+                    items = await _reply_with_provider_profile(
+                        brain, message.chat.id, user.id,
+                        user.full_name or user.username or "Member", text,
+                        is_group=True, vip_mode=False,
                     )
                 else:
                     items = []
@@ -743,12 +808,10 @@ async def alexa_ai_chat(message: Message, db_session: AsyncSession = None) -> No
                     clean = message.reply_to_message.text
                 typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
                 brain = get_brain()
-                items = await brain.reply_rich(
-                    message.chat.id,
-                    user.id,
-                    user.full_name or user.username or "Member",
-                    clean,
-                    is_group=is_group,
+                items = await _reply_with_provider_profile(
+                    brain, message.chat.id, user.id,
+                    user.full_name or user.username or "Member", clean,
+                    is_group=is_group, vip_mode=vip_mode,
                 )
         if items:
             await _send_items(message, items, placeholder=placeholder)

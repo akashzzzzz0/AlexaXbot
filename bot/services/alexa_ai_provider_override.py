@@ -1,6 +1,7 @@
 import datetime
 import email.utils
 import logging
+from contextvars import ContextVar
 import os
 import re
 import time
@@ -14,9 +15,23 @@ log = logging.getLogger("alexa.providers")
 _THINK = re.compile(r"<think>.*?(?:</think>|\Z)", re.S | re.I)
 MAX_REPLY_TOKENS = 128
 MAX_HISTORY_MESSAGES = 6
+_REQUEST_PROFILE = ContextVar("alexa_provider_request_profile", default=None)
 
 
-def _compact_messages(messages):
+def set_request_profile(provider_order=None, system_prompt=None):
+    """Set provider routing and optional system prompt for this async request only."""
+    return _REQUEST_PROFILE.set({
+        "provider_order": tuple(provider_order) if provider_order else None,
+        "system_prompt": system_prompt,
+    })
+
+
+def reset_request_profile(token):
+    """Restore the previous async request profile."""
+    _REQUEST_PROFILE.reset(token)
+
+
+def _compact_messages(messages, system_prompt=None):
     """Keep system instructions and only the latest conversational turns."""
     if not isinstance(messages, list):
         return messages
@@ -28,6 +43,8 @@ def _compact_messages(messages):
         message for message in messages
         if isinstance(message, dict) and message.get("role") != "system"
     ]
+    if isinstance(system_prompt, str) and system_prompt.strip():
+        system_messages = [{"role": "system", "content": system_prompt.strip()}]
     return system_messages + conversation[-MAX_HISTORY_MESSAGES:]
 
 
@@ -105,9 +122,11 @@ class ProviderPool:
         log.info("AI keys loaded: %s", {provider: len(items) for provider, items in pool.by_provider.items()})
         return pool
 
-    def _candidates(self):
+    def _candidates(self, provider_order=None):
         candidates = []
-        for provider in self.order:
+        # Keep independent round-robin cursors while limiting providers per request.
+        active_order = [p for p in (provider_order or self.order) if p in self.by_provider]
+        for provider in active_order:
             endpoints = self.by_provider[provider]
             if not endpoints:
                 continue
@@ -126,9 +145,10 @@ class ProviderPool:
 
     async def chat(self, messages, max_tokens=250, temperature=0.9):
         deadline = time.time() + self.deadline
-        messages = _compact_messages(messages)
+        profile = _REQUEST_PROFILE.get() or {}
+        messages = _compact_messages(messages, profile.get("system_prompt"))
         max_tokens = min(max(int(max_tokens), 1), MAX_REPLY_TOKENS)
-        for endpoint in self._candidates():
+        for endpoint in self._candidates(profile.get("provider_order")):
             if time.time() > deadline:
                 return None
             answer = await self._try(endpoint, messages, max_tokens, temperature)
