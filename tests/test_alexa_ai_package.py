@@ -24,20 +24,20 @@ def test_supplied_package_contains_all_expected_modules():
     assert expected <= names
 
 
-def test_supplied_package_memory_keeps_latest_twenty_messages(tmp_path):
+def test_supplied_package_memory_keeps_latest_six_messages(tmp_path):
     _load_package()
     from alexa_ai.memory import Memory
 
-    memory = Memory(str(tmp_path / "memory.sqlite3"), limit=20)
+    memory = Memory(str(tmp_path / "memory.sqlite3"), limit=6)
     try:
         for index in range(12):
             memory.add(123, "user", f"user-{index}")
             memory.add(123, "assistant", f"assistant-{index}")
         history = memory.history(123)
-        assert len(history) == 20
+        assert len(history) == 6
         assert history[0]["role"] == "user"
         assert history[-1]["content"] == "assistant-11"
-        assert history[0]["content"] == "user-2"
+        assert history[0]["content"] == "user-9"
     finally:
         memory.db.close()
 
@@ -115,7 +115,7 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "do not escalate into romantic-partner roleplay" in source
     assert "do not append another" in source
     assert "1-2 short sentences" not in source
-    assert '"HISTORY_LIMIT": "20"' in source
+    assert '"HISTORY_LIMIT": "6"' in source
     assert '"MAX_TOKENS": "320"' in source
     adapter = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert '_NORMAL_PROVIDER_ORDER = ("gemini", "openai", "cloudflare")' in adapter

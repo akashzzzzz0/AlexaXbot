@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import re
 import random
 import string
@@ -70,6 +71,61 @@ _recent_texts = defaultdict(deque)
 _message_windows = defaultdict(deque)
 _join_windows = defaultdict(deque)
 _leave_windows = defaultdict(deque)
+
+# Keep anti-spam/flood windows bounded per sender and periodically discard
+# inactive sender keys. Flood settings allow windows up to 3600 seconds, so
+# retain those timestamps for at least that long before pruning an idle key.
+_TRACKING_SWEEP_INTERVAL = 60.0
+_TRACKING_GC_INTERVAL = 300.0
+_TRACKING_IDLE_TTL = 3605.0
+_LAST_TRACKING_SWEEP = time.monotonic()
+_LAST_TRACKING_GC = _LAST_TRACKING_SWEEP
+
+
+def _bounded_tracking_queue(mapping, key, maxlen: int):
+    """Get a bounded deque while retaining its newest existing observations."""
+    queue = mapping.get(key)
+    maxlen = max(1, int(maxlen))
+    if queue is None:
+        queue = deque(maxlen=maxlen)
+        mapping[key] = queue
+    elif queue.maxlen != maxlen:
+        queue = deque(queue, maxlen=maxlen)
+        mapping[key] = queue
+    return queue
+
+
+def _maybe_cleanup_tracking_state(now: float | None = None, *, force: bool = False) -> int:
+    """Prune expired per-user/group tracking keys and periodically collect garbage."""
+    global _LAST_TRACKING_SWEEP, _LAST_TRACKING_GC
+    now = time.monotonic() if now is None else now
+    if not force and now - _LAST_TRACKING_SWEEP < _TRACKING_SWEEP_INTERVAL:
+        return 0
+    _LAST_TRACKING_SWEEP = now
+
+    removed = 0
+    for mapping, idle_ttl, tuple_values in (
+        (_recent_texts, 60.0, True),
+        (_message_windows, _TRACKING_IDLE_TTL, False),
+        (_join_windows, _TRACKING_IDLE_TTL, False),
+        (_leave_windows, _TRACKING_IDLE_TTL, False),
+    ):
+        expired = []
+        for key, queue in mapping.items():
+            if not queue:
+                expired.append(key)
+                continue
+            latest = queue[-1][0] if tuple_values else queue[-1]
+            if now - latest > idle_ttl:
+                expired.append(key)
+        for key in expired:
+            mapping.pop(key, None)
+        removed += len(expired)
+
+    if force or now - _LAST_TRACKING_GC >= _TRACKING_GC_INTERVAL:
+        gc.collect()
+        _LAST_TRACKING_GC = now
+    return removed
 
 
 # Cache completed sticker decisions so the same sticker is not sent to the
@@ -357,13 +413,14 @@ async def check_message_violations(
         return []
 
     now = time.monotonic()
+    _maybe_cleanup_tracking_state(now)
     # Forwarded channel posts and anonymous senders may not have from_user.
     # Use a stable per-chat fallback so optional spam checks cannot crash the
     # whole security pipeline before link/forward/NSFW rules are evaluated.
     sender_id = getattr(getattr(message, "from_user", None), "id", None) or 0
     key = (message.chat.id, sender_id)
     if security.anti_spam and text.strip():
-        q = _recent_texts[key]
+        q = _bounded_tracking_queue(_recent_texts, key, 100)
         normalized = " ".join(text.lower().split())
         while q and now - q[0][0] > 30:
             q.popleft()
@@ -371,12 +428,13 @@ async def check_message_violations(
             violations.append("duplicate_spam")
         q.append((now, normalized))
     if security.anti_flood:
-        q = _message_windows[key]
         window = max(1, security.flood_window or 10)
+        flood_limit = max(1, security.flood_limit or 5)
+        q = _bounded_tracking_queue(_message_windows, key, flood_limit + 1)
         while q and now - q[0] > window:
             q.popleft()
         q.append(now)
-        if len(q) > max(1, security.flood_limit or 5):
+        if len(q) > flood_limit:
             violations.append("flood")
     # Keep these controls independent: Anti-Invite handles Telegram group invite
     # links, while Anti-Link handles other URLs/user links. A message containing
@@ -581,7 +639,8 @@ async def is_raid_detected(
         except Exception as exc:
             logger.warning("Redis raid counter failed; using local counter", error=str(exc))
     now = time.monotonic()
-    q = _join_windows[group_id]
+    _maybe_cleanup_tracking_state(now)
+    q = _bounded_tracking_queue(_join_windows, group_id, max(1, threshold))
     while q and now - q[0] > max(1, window):
         q.popleft()
     q.append(now)
@@ -590,7 +649,8 @@ async def is_raid_detected(
 
 def record_member_leave(group_id: int, threshold: int = 10, window: int = 60) -> bool:
     now = time.monotonic()
-    q = _leave_windows[group_id]
+    _maybe_cleanup_tracking_state(now)
+    q = _bounded_tracking_queue(_leave_windows, group_id, max(1, threshold))
     while q and now - q[0] > max(1, window):
         q.popleft()
     q.append(now)

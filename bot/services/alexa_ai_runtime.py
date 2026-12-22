@@ -150,7 +150,7 @@ def _configure_environment() -> None:
         ollama_base += "/v1"
     os.environ["OLLAMA_BASE_URL"] = ollama_base
 
-    # Preserve Alexa's current chat persona, 20-message memory, and provider priority.
+    # Preserve Alexa's current chat persona, six-message memory, and provider priority.
     os.environ.update({
         "BOT_NAME": "Alexa",
         "TZ_NAME": "Asia/Kolkata",
@@ -323,7 +323,7 @@ def _configure_environment() -> None:
         "ROMANCE": "off",
         "REACTIONS": "off",
         "CHIME": "on",
-        "HISTORY_LIMIT": "20",
+        "HISTORY_LIMIT": "6",
         "MAX_TOKENS": "320",
         "TEMPERATURE": "0.78",
         "USER_COOLDOWN": "0",
