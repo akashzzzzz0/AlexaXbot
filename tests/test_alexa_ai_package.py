@@ -116,7 +116,7 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "do not append another" in source
     assert "1-2 short sentences" not in source
     assert '"HISTORY_LIMIT": "6"' in source
-    assert '"MAX_TOKENS": "320"' in source
+    assert '"MAX_TOKENS": "180"' in source
     adapter = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert '_NORMAL_PROVIDER_ORDER = ("gemini", "openai", "cloudflare")' in adapter
     assert '_VIP_PROVIDER_ORDER = ("groq", "cloudflare")' in adapter
