@@ -73,12 +73,33 @@ async def empire_contribute_command(message: Message, db_session: AsyncSession =
     if result["status"] == "already_contributed":
         await message.reply("✨ You have already contributed to this Empire today. Come back after the UTC reset."); return
     await message.reply(f"🌌 Empire contribution saved!\n+10 Empire XP · +5 Elite XP\n"
-        f"🏰 Empire Level: {result['level']} · Progress: {result['xp']}/{result['level'] * 100} XP\nUse /vip to check your Elite status.")
+        f"🏰 Empire Level: {result['level']} · Progress: {result['xp']}/{result['level'] * 100} XP\nUse /pro to check your Elite status.")
 
-@router.message(Command("vip", "pro"))
+VIP_SALES_TEXT = (
+    "💎 𝐀𝐋𝐄𝐗𝐀 𝐏𝐑𝐈𝐕𝐀𝐓𝐄 𝐕𝐈𝐏 𝐌𝐎𝐃𝐄 ✨\n\n"
+    "Unlock Alexa’s exclusive private chat experience with zero limits and priority AI speed.\n\n"
+    "🔥 𝐖𝐡𝐚𝐭 𝐘𝐨𝐮 𝐆𝐞𝐭 𝐢𝐧 𝐕𝐈𝐏:\n"
+    "• 💬 𝐔𝐧𝐥𝐢𝐦𝐢𝐭𝐞𝐝 𝐏𝐫𝐢𝐯𝐚𝐭𝐞 𝐂𝐡𝐚𝐭 — Talk freely anytime with no daily caps\n"
+    "• ⚡ 𝐈𝐧𝐬𝐭𝐚𝐧𝐭 𝐏𝐫𝐢𝐨𝐫𝐢𝐭𝐲 𝐑𝐞𝐩𝐥𝐢𝐞𝐬 — Dedicated fast AI routing\n"
+    "• 🎭 𝐂𝐮𝐬𝐭𝐨𝐦 𝐂𝐨𝐦𝐩𝐚𝐧𝐢𝐨𝐧 𝐏𝐞𝐫𝐬𝐨𝐧𝐚𝐥𝐢𝐭𝐲 — Engaging, expressive & fun conversations\n"
+    "• 🔒 𝟏𝟎𝟎% 𝐏𝐫𝐢𝐯𝐚𝐭𝐞 𝐃𝐌 𝐀𝐜𝐜𝐞𝐬𝐬 — Exclusive VIP-only mode\n\n"
+    "Choose your VIP plan below to unlock now 👇"
+)
+
+
+@router.message(Command("vip"))
+async def vip_sales_panel(message: Message):
+    if message.chat.type != "private":
+        await message.reply("Please open ALEXA in a private chat to view VIP plans.")
+        return
+    from bot.handlers.vip import vip_plans_keyboard
+    await message.answer(VIP_SALES_TEXT, parse_mode=None, reply_markup=vip_plans_keyboard())
+
+
+@router.message(Command("pro"))
 async def vip_profile(message: Message, db_session: AsyncSession = None, db_user=None, **kwargs):
     if not db_user or db_session is None:
-        await message.reply("Open Alexa in private chat and press /start first, then use /vip."); return
+        await message.reply("Open Alexa in private chat and press /start first, then use /pro."); return
     try:
         profile = await get_elite_profile(db_session, db_user.id)
         badges = await list_badges(db_session, db_user.id)
@@ -93,14 +114,6 @@ async def vip_profile(message: Message, db_session: AsyncSession = None, db_user
         f"🏅 Collectible badges: <b>{len(badges)}</b>\n🎖 {escape(badge_text)}\n📈 {progress}\n\n"
         "Earn Elite XP from daily Empire contributions and opening your /vault. Elite status is earned through activity; no payment is required.",
         parse_mode="HTML")
-    # Keep the existing Elite Club profile intact and expose the separate paid Companion plans.
-    from bot.handlers.vip import vip_plans_keyboard
-    await message.answer(
-        "💎 <b>VIP COMPANION</b>\nChoose a plan to activate VIP Companion:",
-        parse_mode="HTML",
-        reply_markup=vip_plans_keyboard(),
-    )
-
 @router.message(Command("vault"))
 async def vault_command(message: Message, db_session: AsyncSession = None, db_user=None, **kwargs):
     if not db_user or db_session is None:

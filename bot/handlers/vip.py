@@ -26,9 +26,9 @@ def vip_plans_keyboard():
     from aiogram.utils.keyboard import InlineKeyboardBuilder
 
     builder = InlineKeyboardBuilder()
-    builder.button(text="⚡ 3 Days (30 Stars)", callback_data="vip:buy:3")
-    builder.button(text="🔥 7 Days (60 Stars)", callback_data="vip:buy:7")
-    builder.button(text="👑 30 Days (150 Stars)", callback_data="vip:buy:30")
+    builder.button(text="⚡ 3 Days — 30 Stars", callback_data="vip:buy:3")
+    builder.button(text="🔥 7 Days — 60 Stars", callback_data="vip:buy:7")
+    builder.button(text="👑 30 Days — 150 Stars", callback_data="vip:buy:30")
     builder.adjust(1)
     return builder.as_markup()
 
