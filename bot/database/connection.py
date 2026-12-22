@@ -69,9 +69,6 @@ def _init_engine():
         "connect_args": connect_args,
         **_pool_options(clean_url),
     }
-    if clean_url.startswith("sqlite+"):
-        # SQLite's busy timeout is in seconds for the driver. WAL and the small
-        # async pool allow concurrent readers while keeping writes serialized.
     _engine = create_async_engine(clean_url, **engine_options)
     if clean_url.startswith("sqlite+"):
         # Keep SQLite responsive under concurrent Telegram updates. WAL improves
