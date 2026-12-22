@@ -152,7 +152,7 @@ async def paid_ads_submit_sponsor(message: Message, state: FSMContext, db_sessio
         await message.answer("Please use a title up to 64 characters and a valid https://t.me/ link.")
         return
     data = await state.get_data()
-    submission = PaidAdSubmission(user_id=message.from_user.id, title=title, url=url, status="pending")
+    charge_id = data.get("payment_charge_id")\n    if charge_id:\n        existing = await db_session.scalar(select(PaidAdSubmission).where(PaidAdSubmission.payment_charge_id == charge_id))\n        if existing:\n            await state.clear()\n            await message.answer("This Stars payment has already been submitted.")\n            return\n    submission = PaidAdSubmission(user_id=message.from_user.id, title=title, url=url, status="pending", payment_charge_id=charge_id)
     db_session.add(submission)
     await db_session.flush()
     await db_session.commit()
