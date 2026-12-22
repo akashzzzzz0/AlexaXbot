@@ -323,7 +323,7 @@ def _configure_environment() -> None:
         "ROMANCE": "off",
         "REACTIONS": "off",
         "CHIME": "on",
-        "HISTORY_LIMIT": "20",
+        "HISTORY_LIMIT": "6",
         "MAX_TOKENS": "320",
         "TEMPERATURE": "0.78",
         "USER_COOLDOWN": "0",
