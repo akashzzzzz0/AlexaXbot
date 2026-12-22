@@ -295,7 +295,7 @@ async def _paid_broadcast_owner_action(callback: CallbackQuery, db_session, appr
             from bot.services.group_broadcast import enqueue_group_broadcast
             group_job_id, group_count = await enqueue_group_broadcast(
                 db_session, campaign.id, campaign.owner_id,
-                campaign.source_chat_id, campaign.source_message_id,
+                campaign.source_chat_id, campaign.source_message_id, commit=False,
             )
             campaign.group_job_id = group_job_id
         else:
@@ -304,7 +304,7 @@ async def _paid_broadcast_owner_action(callback: CallbackQuery, db_session, appr
             from bot.services.dm_broadcast import enqueue_dm_broadcast
             dm_job_id, dm_count = await enqueue_dm_broadcast(
                 db_session, campaign.owner_id,
-                campaign.source_chat_id, campaign.source_message_id,
+                campaign.source_chat_id, campaign.source_message_id, commit=False,
             )
             campaign.dm_job_id = dm_job_id
         else:
