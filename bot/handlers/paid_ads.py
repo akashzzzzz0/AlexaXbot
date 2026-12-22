@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup, InlineKe
 from sqlalchemy import select, func
 
 from bot.config import settings
-from bot.database.models import User, Group, SponsorButton, PaidAdSubmission
+from bot.database.models import (User, Group, SponsorButton, PaidAdSubmission, PaidBroadcastCampaign, DMBroadcastJob, GroupBroadcastJob)
 
 router = Router()
 _URL_RE = re.compile(r"^https://t\.me/[A-Za-z0-9_+/=-]+/?$")
@@ -24,6 +24,7 @@ def is_paid_ads_owner(user_id: int) -> bool:
 class PaidAdStates(StatesGroup):
     waiting_sponsor_submission = State()
     waiting_owner_sponsor_add = State()
+    waiting_broadcast_content = State()
 
 
 def calculate_prices(total_users: int, total_groups: int) -> dict:
@@ -50,9 +51,9 @@ async def live_ad_stats(session):
 def _pricing_markup(total_users: int, total_groups: int):
     prices = calculate_prices(total_users, total_groups)
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"👥 Groups Broadcast ({total_groups}+ Groups) — {prices['groups_price']} Stars", callback_data="paid_ads_soon")],
-        [InlineKeyboardButton(text=f"📨 DM Broadcast ({total_users}+ Users) — {prices['dm_price']} Stars", callback_data="paid_ads_soon")],
-        [InlineKeyboardButton(text=f"🚀 Full Combo (DMs + Groups) — {prices['combo_price']} Stars", callback_data="paid_ads_soon")],
+        [InlineKeyboardButton(text=f"👥 Groups Broadcast ({total_groups}+ Groups) — {prices['groups_price']} Stars", callback_data="paid_ads_groups")],
+        [InlineKeyboardButton(text=f"📨 DM Broadcast ({total_users}+ Users) — {prices['dm_price']} Stars", callback_data="paid_ads_dm")],
+        [InlineKeyboardButton(text=f"🚀 Full Combo (DMs + Groups) — {prices['combo_price']} Stars", callback_data="paid_ads_combo")],
         [InlineKeyboardButton(text=f"📌 7 Days Start Menu Button — {prices['pinned_price']} Stars", callback_data="paid_ads_pinned")],
     ])
 
@@ -70,9 +71,60 @@ async def paid_ads_info(callback: CallbackQuery, db_session, **kwargs):
     await callback.answer()
 
 
-@router.callback_query(F.data == "paid_ads_soon")
-async def paid_ads_coming_soon(callback: CallbackQuery):
-    await callback.answer("Coming soon — launching shortly", show_alert=True)
+async def _ask_broadcast_content(message: Message, state: FSMContext, package: str, *, owner_free: bool, payment_charge_id=None):
+    await state.set_state(PaidAdStates.waiting_broadcast_content)
+    await state.update_data(
+        broadcast_package=package,
+        owner_free=owner_free,
+        broadcast_payment_charge_id=payment_charge_id,
+    )
+    await message.answer(
+        "📢 Send the ad message now (text, photo, video, document, or a message with a link).\\n"
+        "ALEXA will show the exact preview to the owner for approval before anything is sent.\\n"
+        "Send /cancel to stop.",
+    )
+
+
+async def _begin_broadcast_checkout(callback: CallbackQuery, package: str, state: FSMContext, db_session):
+    if is_paid_ads_owner(callback.from_user.id):
+        await _ask_broadcast_content(callback.message, state, package, owner_free=True)
+        await callback.answer("Owner bypass: no payment required.")
+        return
+    users, groups = await live_ad_stats(db_session)
+    prices = calculate_prices(users, groups)
+    price = {"groups": prices["groups_price"], "dm": prices["dm_price"], "combo": prices["combo_price"]}[package]
+    payload = f"ad_{package}_{callback.from_user.id}_{price}_{secrets.token_hex(5)}"
+    titles = {"groups": "Paid Groups Broadcast", "dm": "Paid DM Broadcast", "combo": "Paid Full Combo Broadcast"}
+    descriptions = {
+        "groups": "Owner-reviewed ad delivery to groups that opted into promotional posts.",
+        "dm": "Owner-reviewed ad delivery to users who have started the bot and have not been banned.",
+        "combo": "Owner-reviewed ad delivery to eligible DMs and opted-in groups.",
+    }
+    await callback.bot.send_invoice(
+        chat_id=callback.from_user.id,
+        title=titles[package],
+        description=descriptions[package],
+        payload=payload,
+        currency="XTR",
+        prices=[LabeledPrice(label=titles[package], amount=price)],
+        provider_token="",
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "paid_ads_groups")
+async def paid_ads_groups(callback: CallbackQuery, state: FSMContext, db_session, **kwargs):
+    await _begin_broadcast_checkout(callback, "groups", state, db_session)
+
+
+@router.callback_query(F.data == "paid_ads_dm")
+async def paid_ads_dm(callback: CallbackQuery, state: FSMContext, db_session, **kwargs):
+    await _begin_broadcast_checkout(callback, "dm", state, db_session)
+
+
+@router.callback_query(F.data == "paid_ads_combo")
+async def paid_ads_combo(callback: CallbackQuery, state: FSMContext, db_session, **kwargs):
+    await _begin_broadcast_checkout(callback, "combo", state, db_session)
 
 
 async def _ask_sponsor_submission(message: Message, state: FSMContext, *, owner_free: bool):
@@ -111,12 +163,13 @@ async def paid_ads_pinned(callback: CallbackQuery, state: FSMContext, db_session
 async def paid_ads_pre_checkout(query: PreCheckoutQuery):
     parts = (query.invoice_payload or "").split("_")
     valid = (
-        len(parts) == 5 and parts[0] == "ad" and parts[1] == "pinned"
+        len(parts) == 5 and parts[0] == "ad"
+        and parts[1] in {"pinned", "groups", "dm", "combo"}
         and parts[2].isdigit() and int(parts[2]) == query.from_user.id
         and parts[3].isdigit() and query.currency == "XTR"
         and query.total_amount == int(parts[3])
     )
-    await query.answer(ok=valid, error_message=None if valid else "This sponsor invoice is invalid or no longer matches its price.")
+    await query.answer(ok=valid, error_message=None if valid else "This Stars invoice is invalid or no longer matches its price.")
 
 
 @router.message(F.successful_payment)
@@ -124,15 +177,164 @@ async def paid_ads_payment_success(message: Message, state: FSMContext, **kwargs
     payment = message.successful_payment
     parts = (payment.invoice_payload or "").split("_")
     if not (
-        len(parts) == 5 and parts[0] == "ad" and parts[1] == "pinned"
+        len(parts) == 5 and parts[0] == "ad"
+        and parts[1] in {"pinned", "groups", "dm", "combo"}
         and parts[2].isdigit() and int(parts[2]) == message.from_user.id
         and parts[3].isdigit() and payment.currency == "XTR"
         and payment.total_amount == int(parts[3])
     ):
         await message.answer("Payment details could not be verified. Please contact the owner.")
         return
-    await state.update_data(payment_charge_id=payment.telegram_payment_charge_id)
-    await _ask_sponsor_submission(message, state, owner_free=False)
+    if parts[1] == "pinned":
+        await state.update_data(payment_charge_id=payment.telegram_payment_charge_id)
+        await _ask_sponsor_submission(message, state, owner_free=False)
+    else:
+        await _ask_broadcast_content(
+            message, state, parts[1], owner_free=False,
+            payment_charge_id=payment.telegram_payment_charge_id,
+        )
+
+
+@router.message(PaidAdStates.waiting_broadcast_content)
+async def paid_ads_submit_broadcast(message: Message, state: FSMContext, db_session, **kwargs):
+    if message.chat.type != "private" or not message.from_user:
+        return
+    if (message.text or "").strip().lower() == "/cancel":
+        await state.clear()
+        await message.answer("Broadcast submission cancelled.")
+        return
+    if not any(getattr(message, field, None) for field in ("text", "caption", "photo", "video", "document", "animation", "audio", "voice")):
+        await message.answer("Please send an ad message with text or media, optionally including a link.")
+        return
+    data = await state.get_data()
+    charge_id = data.get("broadcast_payment_charge_id")
+    if charge_id:
+        duplicate = await db_session.scalar(
+            select(PaidBroadcastCampaign).where(PaidBroadcastCampaign.payment_charge_id == charge_id)
+        )
+        if duplicate:
+            await state.clear()
+            await message.answer("This Stars payment has already been submitted.")
+            return
+    campaign = PaidBroadcastCampaign(
+        advertiser_id=message.from_user.id,
+        owner_id=settings.effective_owner_id,
+        package=data["broadcast_package"],
+        source_chat_id=message.chat.id,
+        source_message_id=message.message_id,
+        payment_charge_id=charge_id,
+        status="pending",
+    )
+    db_session.add(campaign)
+    await db_session.commit()
+    preview = await message.bot.copy_message(
+        chat_id=settings.effective_owner_id,
+        from_chat_id=message.chat.id,
+        message_id=message.message_id,
+    )
+    markup = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Approve & Run", callback_data=f"paid_broadcast_approve:{campaign.id}"),
+        InlineKeyboardButton(text="❌ Reject", callback_data=f"paid_broadcast_reject:{campaign.id}"),
+    ]])
+    await message.bot.send_message(
+        settings.effective_owner_id,
+        f"📢 <b>Paid broadcast awaiting approval</b>\\n"
+        f"Campaign: <code>#{campaign.id}</code> · Package: <b>{campaign.package.upper()}</b>\\n"
+        f"Advertiser: <code>{message.from_user.id}</code>\\n"
+        f"Payment: {'Owner free bypass' if data.get('owner_free') else 'Telegram Stars verified'}\\n"
+        f"Preview message ID: <code>{preview.message_id}</code>",
+        parse_mode="HTML",
+        reply_markup=markup,
+    )
+    await state.clear()
+    await message.answer("✅ Ad received. The owner will review the preview before any broadcast starts.")
+
+
+async def _paid_broadcast_owner_action(callback: CallbackQuery, db_session, approve: bool):
+    if not is_paid_ads_owner(callback.from_user.id):
+        await callback.answer("Not available.", show_alert=True)
+        return
+    try:
+        campaign_id = int(callback.data.rsplit(":", 1)[1])
+    except (ValueError, IndexError):
+        await callback.answer("Invalid campaign.", show_alert=True)
+        return
+    campaign = await db_session.get(PaidBroadcastCampaign, campaign_id)
+    if campaign is None or campaign.status != "pending":
+        await callback.answer("This campaign was already processed.", show_alert=True)
+        return
+    if not approve:
+        campaign.status = "rejected"
+        await db_session.commit()
+        try:
+            await callback.bot.send_message(campaign.advertiser_id, "❌ Your paid broadcast was rejected by the owner. No broadcast was started.")
+        except Exception:
+            pass
+        await callback.message.edit_reply_markup(reply_markup=None)
+        await callback.answer("Campaign rejected.")
+        return
+
+    # Preflight both queues before creating either job, so a Full Combo never
+    # starts only one side because another campaign is already active.
+    active_dm = await db_session.scalar(select(DMBroadcastJob.id).where(
+        DMBroadcastJob.status.in_(("queued", "running", "paused"))
+    ).limit(1))
+    active_group = await db_session.scalar(select(GroupBroadcastJob.id).where(
+        GroupBroadcastJob.status.in_(("queued", "running", "paused"))
+    ).limit(1))
+    wants_dm = campaign.package in {"dm", "combo"}
+    wants_groups = campaign.package in {"groups", "combo"}
+    if (wants_dm and active_dm is not None) or (wants_groups and active_group is not None):
+        await callback.answer("A broadcast queue is busy. Please approve again after the active campaign finishes.", show_alert=True)
+        return
+
+    campaign.status = "running"
+    campaign.approved_at = datetime.now(timezone.utc)
+    try:
+        if wants_groups:
+            from bot.services.group_broadcast import enqueue_group_broadcast
+            group_job_id, group_count = await enqueue_group_broadcast(
+                db_session, campaign.id, campaign.owner_id,
+                campaign.source_chat_id, campaign.source_message_id,
+            )
+            campaign.group_job_id = group_job_id
+        else:
+            group_count = 0
+        if wants_dm:
+            from bot.services.dm_broadcast import enqueue_dm_broadcast
+            dm_job_id, dm_count = await enqueue_dm_broadcast(
+                db_session, campaign.owner_id,
+                campaign.source_chat_id, campaign.source_message_id,
+            )
+            campaign.dm_job_id = dm_job_id
+        else:
+            dm_count = 0
+        await db_session.commit()
+    except Exception as exc:
+        campaign.status = "pending"
+        await db_session.commit()
+        await callback.answer(f"Queue could not start: {str(exc)[:120]}", show_alert=True)
+        return
+
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.answer("Approved. Durable broadcast queues started.")
+    try:
+        await callback.bot.send_message(
+            campaign.advertiser_id,
+            f"✅ Your ad was approved and queued. Eligible groups: {group_count}; eligible DMs: {dm_count}. You'll receive a completion report when all selected queues finish.",
+        )
+    except Exception:
+        pass
+
+
+@router.callback_query(F.data.startswith("paid_broadcast_approve:"))
+async def paid_broadcast_approve(callback: CallbackQuery, db_session, **kwargs):
+    await _paid_broadcast_owner_action(callback, db_session, True)
+
+
+@router.callback_query(F.data.startswith("paid_broadcast_reject:"))
+async def paid_broadcast_reject(callback: CallbackQuery, db_session, **kwargs):
+    await _paid_broadcast_owner_action(callback, db_session, False)
 
 
 @router.message(PaidAdStates.waiting_sponsor_submission)
