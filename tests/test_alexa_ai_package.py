@@ -117,7 +117,9 @@ def test_chat_runtime_contains_natural_concise_persona_and_preserves_provider_pr
     assert "1-2 short sentences" not in source
     assert '"HISTORY_LIMIT": "20"' in source
     assert '"MAX_TOKENS": "320"' in source
-    assert '"PROVIDER_ORDER": "groq,cloudflare,gemini,openai,ollama,openrouter"' in source
+    adapter = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    assert '_NORMAL_PROVIDER_ORDER = ("gemini", "openai", "cloudflare")' in adapter
+    assert '_VIP_PROVIDER_ORDER = ("groq", "cloudflare")' in adapter
     assert all(name not in source for name in (
         "ZAI_API_KEY", "SAMBANOVA_API_KEY", "HF_TOKEN", "HUGGINGFACE_TOKEN",
         "TOGETHER_API_KEY", "TOGETHER_MODEL",
