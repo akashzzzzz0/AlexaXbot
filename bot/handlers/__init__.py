@@ -99,6 +99,8 @@ def get_main_router() -> Router:
     # Owner AI callback must precede owner's broad owner:* callback fallback.
     router.include_router(owner_ai_control.router)
     router.include_router(owner_admin.router)
+    # Welcome sponsor callbacks must precede owner's broad owner:* fallback.
+    router.include_router(welcome_sponsor.router)
     router.include_router(owner.router)
     router.include_router(alexa_games.router)
     router.include_router(group_tools.router)
@@ -112,7 +114,6 @@ def get_main_router() -> Router:
     router.include_router(ai_chat.router)
     # Join-request DM handler is separate from the actual-member welcome flow.
     router.include_router(join_requests.router)
-    router.include_router(welcome_sponsor.router)
     # Keep welcome/join-leave/captcha processing, but after feature handlers.
     # The welcome handler fires only on Telegram's JOIN_TRANSITION (actual join).
     router.include_router(welcome.router)
