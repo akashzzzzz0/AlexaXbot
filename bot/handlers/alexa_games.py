@@ -241,7 +241,7 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
         f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> {status}',
         f'<b>Robs:</b> {game_profile.successful_robs or 0}',
     ])
-    await message.reply("\\n".join(balance_lines), parse_mode="HTML")
+    await message.reply("\n".join(balance_lines), parse_mode="HTML")
 
 @router.message(Command("profile"))
 async def animated_game_profile(message: Message, db_session: AsyncSession, db_user=None, **kwargs):
