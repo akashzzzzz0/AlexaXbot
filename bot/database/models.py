@@ -154,6 +154,16 @@ class User(Base):
     referrals_made = relationship("Referral", foreign_keys="Referral.referrer_id", back_populates="referrer")
 
 
+class DailyAIUsage(Base):
+    """Rolling 24-hour free private AI message allowance, independent of legacy trial fields."""
+    __tablename__ = "daily_ai_usage"
+
+    user_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    used_count = Column(Integer, nullable=False, default=0)
+    window_started_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
 class Group(Base):
     __tablename__ = "groups"
 
