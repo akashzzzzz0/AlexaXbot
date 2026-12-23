@@ -230,6 +230,7 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
     wallet = await get_or_create_wallet(db_session, account.id)
     economy = await get_or_create_economy(db_session, account.id)
     game_profile = await profile(db_session, account.id)
+    is_dead = await _refresh_life(game_profile)
     higher_kill_scores = await db_session.scalar(
         select(func.count()).select_from(GameProfile).where(
             GameProfile.kills > (game_profile.kills or 0)
@@ -278,8 +279,12 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
     )
     await message.answer_animation(
         BufferedInputFile(gif_bytes, filename="alexa-profile.gif"),
-        caption=f"👑 <b>{escape(account.first_name or 'Player')} — {tier} Tier</b>\n"
-                f"Use /bal for the detailed text stats.",
+        caption=(
+            f"👑 <b>{escape(account.first_name or 'Player')} — {tier} Tier</b>\n"
+            f"{'💀 Dead' if is_dead else '💚 Alive'} · 🛡 Shield: {_remaining_text(game_profile.protection_until)}\n"
+            f"⚔️ Kills: {game_profile.kills or 0} · 💰 Robs: {game_profile.successful_robs or 0}\n"
+            f"Wallet: {format_money(wallet.balance or 0)} · Bank: {format_money(wallet.bank_balance or 0)}"
+        ),
         parse_mode="HTML",
     )
 
@@ -569,7 +574,13 @@ async def rank(message: Message, db_session: AsyncSession, db_user, **kwargs):
 
 @router.message(Command("leaders"))
 async def leaders(message: Message, db_session: AsyncSession, **kwargs):
-    rows = (await db_session.execute(select(User, Wallet).join(Wallet, Wallet.user_id == User.id).order_by(desc(Wallet.balance)).limit(10))).all()
+    total_wealth = func.coalesce(Wallet.balance, 0) + func.coalesce(Wallet.bank_balance, 0)
+    rows = (await db_session.execute(
+        select(User, Wallet)
+        .join(Wallet, Wallet.user_id == User.id)
+        .order_by(desc(total_wealth), User.id.asc())
+        .limit(10)
+    )).all()
 
     medal_ids = {
         1: "6265004494719816749",
@@ -581,7 +592,7 @@ async def leaders(message: Message, db_session: AsyncSession, **kwargs):
 
     for i, (u, w) in enumerate(rows, 1):
         name = escape(u.first_name or "Player")
-        amount = format_money(w.balance or 0)
+        amount = format_money((w.balance or 0) + (w.bank_balance or 0))
 
         if i in medal_ids:
             fallback = {1: "🥇", 2: "🥈", 3: "🥉"}[i]
@@ -603,14 +614,26 @@ async def toprich(message: Message, db_session: AsyncSession, **kwargs):
 
 @router.message(Command("topkill"))
 async def topkill(message: Message, db_session: AsyncSession, **kwargs):
-    rows = (await db_session.execute(select(User, GameProfile).join(GameProfile, GameProfile.user_id == User.id).order_by(desc(GameProfile.kills)).limit(10))).all()
-    text = "⚔️ <b>Top Virtual Kill Scores</b>\n\n" + ("\n".join(f"{i}. {escape(u.first_name)} — {g.kills or 0}" for i,(u,g) in enumerate(rows,1)) if rows else "No scores yet.")
+    rows = (await db_session.execute(
+        select(User, GameProfile)
+        .join(GameProfile, GameProfile.user_id == User.id)
+        .where(GameProfile.kills > 0)
+        .order_by(desc(GameProfile.kills), User.id.asc())
+        .limit(10)
+    )).all()
+    text = "⚔️ <b>Top Virtual Kill Scores</b>\n\n" + ("\n".join(f"{i}. {escape(u.first_name or 'Player')} — {g.kills or 0}" for i,(u,g) in enumerate(rows,1)) if rows else "No scores yet.")
     await message.reply(text, parse_mode="HTML")
 
 @router.message(Command("toprob"))
 async def toprob(message: Message, db_session: AsyncSession, **kwargs):
-    rows = (await db_session.execute(select(User, GameProfile).join(GameProfile, GameProfile.user_id == User.id).order_by(desc(GameProfile.successful_robs)).limit(10))).all()
-    text = "💰 <b>Top Successful Robs</b>\n\n" + ("\n".join(f"{i}. {escape(u.first_name)} — {g.successful_robs or 0}" for i,(u,g) in enumerate(rows,1)) if rows else "No scores yet.")
+    rows = (await db_session.execute(
+        select(User, GameProfile)
+        .join(GameProfile, GameProfile.user_id == User.id)
+        .where(GameProfile.successful_robs > 0)
+        .order_by(desc(GameProfile.successful_robs), User.id.asc())
+        .limit(10)
+    )).all()
+    text = "💰 <b>Top Successful Robs</b>\n\n" + ("\n".join(f"{i}. {escape(u.first_name or 'Player')} — {g.successful_robs or 0}" for i,(u,g) in enumerate(rows,1)) if rows else "No scores yet.")
     await message.reply(text, parse_mode="HTML")
 
 @router.message(Command("task"))
