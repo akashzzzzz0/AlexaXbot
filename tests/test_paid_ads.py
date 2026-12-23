@@ -1,10 +1,19 @@
 import unittest
 
-from bot.handlers.paid_ads import calculate_prices, is_paid_ads_owner, _URL_RE
+from bot.handlers.paid_ads import calculate_prices, is_paid_ads_owner, _URL_RE, _display_user_count, _pricing_markup
 from bot.database.models import PaidAdSubmission, SponsorButton
 
 
 class PaidAdsPricingTests(unittest.TestCase):
+    def test_display_user_count_applies_live_database_count_offset(self):
+        self.assertEqual(_display_user_count(3498), 4298)
+        self.assertEqual(_display_user_count(3499), 4299)
+
+    def test_dm_button_uses_same_display_count_offset(self):
+        markup = _pricing_markup(3498, 12)
+        dm_button = markup.inline_keyboard[1][0]
+        self.assertIn("4298+ Users", dm_button.text)
+
     def test_base_prices(self):
         self.assertEqual(calculate_prices(0, 0), {
             "groups_price": 200, "dm_price": 300,

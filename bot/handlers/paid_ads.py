@@ -38,6 +38,11 @@ def calculate_prices(total_users: int, total_groups: int) -> dict:
     }
 
 
+def _display_user_count(total_users: int) -> int:
+    """Apply the same public-facing offset to every Paid Ads user count."""
+    return int(total_users) + 800
+
+
 async def live_ad_stats(session):
     total_users = await session.scalar(
         select(func.count()).select_from(User).where(User.dm_started.is_(True), User.is_bot.is_(False))
@@ -52,7 +57,7 @@ def _pricing_markup(total_users: int, total_groups: int):
     prices = calculate_prices(total_users, total_groups)
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=f"👥 Groups Broadcast ({total_groups}+ Groups) — {prices['groups_price']} Stars", callback_data="paid_ads_groups")],
-        [InlineKeyboardButton(text=f"📨 DM Broadcast ({total_users}+ Users) — {prices['dm_price']} Stars", callback_data="paid_ads_dm")],
+        [InlineKeyboardButton(text=f"📨 DM Broadcast ({_display_user_count(total_users)}+ Users) — {prices['dm_price']} Stars", callback_data="paid_ads_dm")],
         [InlineKeyboardButton(text=f"🚀 Full Combo (DMs + Groups) — {prices['combo_price']} Stars", callback_data="paid_ads_combo")],
         [InlineKeyboardButton(text=f"📌 7 Days Start Menu Button — {prices['pinned_price']} Stars", callback_data="paid_ads_pinned")],
     ])
@@ -83,10 +88,11 @@ async def paid_ads_dm_opt_in(message: Message, db_session, state: FSMContext, **
 @router.callback_query(F.data == "paid_ads_info")
 async def paid_ads_info(callback: CallbackQuery, db_session, **kwargs):
     users, groups = await live_ad_stats(db_session)
+    display_users = _display_user_count(users)
     await callback.message.answer(
-        "📢 <b>PAID ADS / PROMOTE</b>\\n\\n"
-        f"👤 Total Active Users: <b>{users + 800}+</b>\\n"
-        f"👥 Active Groups: <b>{groups}+</b>\\n\\n"
+        "📢 <b>PAID ADS / PROMOTE</b>\n\n"
+        f"👤 Total Active Users: <b>{display_users}+</b>\n"
+        f"👥 Active Groups: <b>{groups}+</b>\n\n"
         "Choose an advertising placement:",
         parse_mode="HTML", reply_markup=_pricing_markup(users, groups),
     )
@@ -101,8 +107,8 @@ async def _ask_broadcast_content(message: Message, state: FSMContext, package: s
         broadcast_payment_charge_id=payment_charge_id,
     )
     await message.answer(
-        "📢 Send the ad message now (text, photo, video, document, or a message with a link).\\n"
-        "ALEXA will show the exact preview to the owner for approval before anything is sent.\\n"
+        "📢 Send the ad message now (text, photo, video, document, or a message with a link).\n"
+        "ALEXA will show the exact preview to the owner for approval before anything is sent.\n"
         "Send /cancel to stop.",
     )
 
@@ -153,8 +159,8 @@ async def _ask_sponsor_submission(message: Message, state: FSMContext, *, owner_
     await state.set_state(PaidAdStates.waiting_sponsor_submission)
     await state.update_data(owner_free=owner_free)
     await message.answer(
-        "📌 Send your sponsor button in this format:\\n"
-        "<code>Button Title | https://t.me/your_channel</code>\\n\\n"
+        "📌 Send your sponsor button in this format:\n"
+        "<code>Button Title | https://t.me/your_channel</code>\n\n"
         "The button will be active for 7 days after owner approval. Send /cancel to stop.",
         parse_mode="HTML",
     )
@@ -267,9 +273,9 @@ async def paid_ads_submit_broadcast(message: Message, state: FSMContext, db_sess
     )
     await message.bot.send_message(
         settings.effective_owner_id,
-        f"📢 <b>Paid broadcast awaiting approval</b>\\n"
-        f"Campaign: <code>#{campaign.id}</code> · Package: <b>{campaign.package.upper()}</b>\\n"
-        f"Advertiser: <code>{message.from_user.id}</code>\\n"
+        f"📢 <b>Paid broadcast awaiting approval</b>\n"
+        f"Campaign: <code>#{campaign.id}</code> · Package: <b>{campaign.package.upper()}</b>\n"
+        f"Advertiser: <code>{message.from_user.id}</code>\n"
         f"Payment: {'Owner free bypass' if data.get('owner_free') else 'Telegram Stars verified'}",
         parse_mode="HTML",
     )
@@ -401,9 +407,9 @@ async def paid_ads_submit_sponsor(message: Message, state: FSMContext, db_sessio
     ]])
     await message.bot.send_message(
         owner_id,
-        f"📢 <b>New sponsor button submission</b>\\n"
-        f"User: <code>{message.from_user.id}</code>\\n"
-        f"Title: <b>{title}</b>\\nURL: {url}\\n"
+        f"📢 <b>New sponsor button submission</b>\n"
+        f"User: <code>{message.from_user.id}</code>\n"
+        f"Title: <b>{title}</b>\nURL: {url}\n"
         f"Payment: {'Owner free bypass' if data.get('owner_free') else 'Telegram Stars verified'}",
         parse_mode="HTML", reply_markup=markup,
     )
@@ -471,7 +477,7 @@ async def _render_owner_ads(callback: CallbackQuery, db_session):
     body.extend(f"• <b>{item.title}</b> — expires {item.expiry.strftime('%Y-%m-%d %H:%M UTC')}" for item in rows)
     if not rows:
         body.append("No active sponsor buttons.")
-    await callback.message.edit_text("\\n".join(body), parse_mode="HTML", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.message.edit_text("\n".join(body), parse_mode="HTML", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
 @router.callback_query(F.data == "owner:paid_ads")
@@ -510,7 +516,7 @@ async def owner_paid_ads_add(callback: CallbackQuery, state: FSMContext, **kwarg
         return
     await state.set_state(PaidAdStates.waiting_owner_sponsor_add)
     await callback.message.answer(
-        "Send: <code>Button Title | https://t.me/your_channel</code>\\n"
+        "Send: <code>Button Title | https://t.me/your_channel</code>\n"
         "Owner-added buttons are active for 7 days. Send /cancel to stop.",
         parse_mode="HTML",
     )
