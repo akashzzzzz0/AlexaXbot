@@ -194,13 +194,12 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
     level_progress = max(0, total_xp - level_start_xp)
     level_required = max(1, next_level_xp - level_start_xp)
     game_profile = await profile(db_session, account.id)
+    is_dead = await _refresh_life(game_profile)
     higher_kill_scores = await db_session.scalar(
-        select(func.count()).select_from(GameProfile).where(
-            GameProfile.kills > (game_profile.kills or 0)
-        )
+        select(func.count()).select_from(GameProfile).where(GameProfile.kills > (game_profile.kills or 0))
     )
     rank_position = int(higher_kill_scores or 0) + 1
-    status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if (game_profile.deaths or 0) > 0 else 'Alive 💚')
+    status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else 'Alive 💚')
     name = escape(account.first_name or "User")
     await message.reply(
         f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Name:</b> {name}\n'
@@ -208,7 +207,11 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
         f'<tg-emoji emoji-id="5280769763398671636">🏆</tg-emoji> <b>Rank:</b> {rank_position}\n'
         f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>Level {level}:</b> {format_number(level_progress)}/{format_number(level_required)} XP\n'
         f'<tg-emoji emoji-id="5260636713356660994">⚔️</tg-emoji> <b>Kills:</b> {game_profile.kills or 0}\n'
-        f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> {status}',
+        f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> {status}\n'
+        f'<b>Robs:</b> {game_profile.successful_robs or 0}\n'
+        f'<b>Wallet:</b> {format_money(wallet.balance or 0)}  ·  <b>Bank:</b> {format_money(wallet.bank_balance or 0)}\n'
+        f'<b>Shield:</b> {_remaining_text(game_profile.protection_until)}\n'
+        f'<b>Death timer:</b> {_remaining_text(game_profile.dead_until) if is_dead else "—"}',
         parse_mode="HTML",
     )
 
@@ -283,96 +286,108 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
 
 @router.message(Command("protect"))
 async def protect(message: Message, _: callable, db_session: AsyncSession, db_user, **kwargs):
-    # Coin-game protection is fixed to 24 hours. Never charge a player who
-    # already has an active protection period.
     parts = (message.text or "").split()
     if len(parts) > 2 or (len(parts) == 2 and parts[1].lower() not in {"1d", "24h", "24hours"}):
-        await message.reply("Usage: /protect or /protect 1d")
+        await message.reply("Virtual-coin protection is limited to 1 day. Usage: /protect or /protect 1d")
         return
-
     row = await profile(db_session, db_user.id)
     now = datetime.now(timezone.utc)
-    current_until = row.protection_until
-    if current_until is not None:
-        if current_until.tzinfo is None:
-            current_until = current_until.replace(tzinfo=timezone.utc)
-        if current_until > now:
-            remaining = max(1, int((current_until - now).total_seconds() + 0.999))
+    current_until = _active_until(row.protection_until, now)
+    if current_until:
+        await message.reply(
+            f"🛡 <b>Your shield is already active.</b> Remaining: {_remaining_text(current_until, now)}",
+            parse_mode="HTML", reply_markup=_protect_keyboard(),
+        )
+        return
+    expires_at = now + timedelta(days=1)
+    vip_free = _vip_active(db_user, now)
+    cost = 0 if vip_free else PROTECT_COIN_COST
+    if cost:
+        ok, balance = await deduct_coins(db_session, db_user.id, cost, "protection", "Protection for 24 hours")
+        if not ok:
             await message.reply(
-                "🛡 <b>You are already protected!</b>\n"
-                f"Remaining protection: <b>{remaining // 3600} hours {(remaining % 3600) // 60} minutes {remaining % 60} seconds</b>.\n"
-                f"You can protect yourself again after this time.",
-                parse_mode="HTML",
+                f"Not enough coins. Need {format_money(cost)}; wallet balance: {format_money(balance)}.\n"
+                "You can also choose a Telegram Stars shield below.",
+                reply_markup=_protect_keyboard(),
             )
             return
-
-    duration_seconds = 24 * 60 * 60
-    expires_at = now + timedelta(seconds=duration_seconds)
-    cost = settings.PROTECT_COST_PER_DAY
-    previous_until = row.protection_until
-
-    # Conditional UPDATE is the single-winner guard: two simultaneous /protect
-    # requests cannot both purchase/activate protection.
-    claim = await db_session.execute(
-        update(GameProfile)
-        .where(
-            GameProfile.user_id == db_user.id,
-            or_(
-                GameProfile.protection_until.is_(None),
-                GameProfile.protection_until <= now,
-            ),
-        )
-        .values(protection_until=expires_at)
-        .execution_options(synchronize_session=False)
-    )
-    if claim.rowcount != 1:
-        latest = await db_session.scalar(
-            select(GameProfile).where(GameProfile.user_id == db_user.id)
-        )
-        latest_until = latest.protection_until if latest else None
-        if latest_until is not None and latest_until.tzinfo is None:
-            latest_until = latest_until.replace(tzinfo=timezone.utc)
-        remaining = max(1, int((latest_until - now).total_seconds() + 0.999)) if latest_until and latest_until > now else 0
-        if remaining:
-            await message.reply(
-                "🛡 <b>You are already protected!</b>\n"
-                f"Remaining protection: <b>{remaining // 3600} hours {(remaining % 3600) // 60} minutes {remaining % 60} seconds</b>.\n"
-                "You can protect yourself again after this time.",
-                parse_mode="HTML",
-            )
-        else:
-            await message.reply("Protection could not be activated. Please try again.")
-        return
-
     row.protection_until = expires_at
-    ok, balance = await deduct_coins(
-        db_session, db_user.id, cost, "protection", "Protection for 24 hours"
-    )
-    if not ok:
-        # Restore the previous expired/empty value if the wallet check fails.
-        await db_session.execute(
-            update(GameProfile)
-            .where(GameProfile.user_id == db_user.id, GameProfile.protection_until == expires_at)
-            .values(protection_until=previous_until)
-            .execution_options(synchronize_session=False)
-        )
-        row.protection_until = previous_until
-        await message.reply(
-            f"Not enough £. Need {format_money(cost)}; your balance is {format_money(balance)}."
-        )
-        return
-
-    for minutes_before in (360, 120, 30):
-        db_session.add(ProtectionReminder(
-            user_id=db_user.id,
-            protection_until=expires_at,
-            minutes_before=minutes_before,
-            remind_at=expires_at - timedelta(minutes=minutes_before),
-        ))
-
     await message.reply(
-        f'<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> '
-        f'Protection enabled for 24 hours. Cost: {format_money(cost)}.',
+        '<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> '
+        + ("Active VIP perk: your 24-hour shield is free!" if vip_free else f"Protection enabled for 24 hours. Cost: {format_money(cost)}.")
+        + "\n\nUpgrade your shield with Telegram Stars:",
+        parse_mode="HTML", reply_markup=_protect_keyboard(),
+    )
+
+
+@router.callback_query(F.data.in_({"game_protect:7", "game_protect:30"}))
+async def buy_stars_protection(callback: CallbackQuery):
+    try:
+        days = int(callback.data.rsplit(":", 1)[1])
+        price = PROTECT_STARS_PRICES[days]
+        payload = f"game_protect_{callback.from_user.id}_{days}_{price}_{secrets.token_hex(5)}"
+        await callback.bot.send_invoice(
+            chat_id=callback.from_user.id,
+            title=f"{days}-Day Protection Shield",
+            description=f"Protect your virtual game profile for {days} days.",
+            payload=payload,
+            currency="XTR",
+            prices=[LabeledPrice(label=f"{days}-Day Shield", amount=price)],
+            provider_token="",
+        )
+        await callback.answer("Stars checkout sent in your private chat.")
+    except Exception:
+        await callback.answer("Open a private chat with Alexa and press /start before buying a Stars shield.", show_alert=True)
+
+
+@router.pre_checkout_query(F.invoice_payload.startswith("game_protect_"))
+async def protection_pre_checkout(query: PreCheckoutQuery):
+    parts = (query.invoice_payload or "").split("_")
+    valid = (
+        len(parts) == 6 and parts[0] == "game" and parts[1] == "protect"
+        and parts[2].isdigit() and int(parts[2]) == query.from_user.id
+        and parts[3].isdigit() and int(parts[3]) in PROTECT_STARS_PRICES
+        and parts[4].isdigit() and int(parts[4]) == PROTECT_STARS_PRICES[int(parts[3])]
+        and query.currency == "XTR" and query.total_amount == int(parts[4])
+    )
+    await query.answer(ok=valid, error_message=None if valid else "This shield invoice is invalid or has expired.")
+
+
+@router.message(F.successful_payment.invoice_payload.startswith("game_protect_"))
+async def protection_payment_success(message: Message, db_session: AsyncSession, **kwargs):
+    payment = message.successful_payment
+    parts = (payment.invoice_payload or "").split("_")
+    valid = (
+        len(parts) == 6 and parts[0] == "game" and parts[1] == "protect"
+        and parts[2].isdigit() and int(parts[2]) == message.from_user.id
+        and parts[3].isdigit() and int(parts[3]) in PROTECT_STARS_PRICES
+        and parts[4].isdigit() and int(parts[4]) == PROTECT_STARS_PRICES[int(parts[3])]
+        and payment.currency == "XTR" and payment.total_amount == int(parts[4])
+    )
+    if not valid:
+        await message.answer("Shield payment could not be verified. Contact the bot owner.")
+        return
+    wallet = await get_or_create_wallet(db_session, message.from_user.id)
+    duplicate = await db_session.scalar(select(Transaction.id).where(
+        Transaction.wallet_id == wallet.id,
+        Transaction.reference_id == payment.telegram_payment_charge_id,
+    ).limit(1))
+    if duplicate:
+        await message.answer("This shield payment was already applied.")
+        return
+    row = await profile(db_session, message.from_user.id)
+    now = datetime.now(timezone.utc)
+    current_until = _active_until(row.protection_until, now) or now
+    days = int(parts[3])
+    row.protection_until = current_until + timedelta(days=days)
+    db_session.add(Transaction(
+        wallet_id=wallet.id, amount=0, type="protection_stars",
+        description=f"{days}-day protection purchased for {payment.total_amount} Stars",
+        reference_id=payment.telegram_payment_charge_id,
+    ))
+    await message.answer(
+        f"🛡 <b>Shield activated for {days} days!</b>\n"
+        f"Protection is now active for {_remaining_text(row.protection_until, now)}.",
         parse_mode="HTML",
     )
 
@@ -384,136 +399,166 @@ async def unprotect(message: Message, db_session: AsyncSession, db_user, **kwarg
 
 @router.message(Command("kill"))
 async def kill(message: Message, db_session: AsyncSession, db_user, **kwargs):
+    killer = await profile(db_session, db_user.id)
+    if await _refresh_life(killer):
+        await message.reply("💀 You're down! Use /revive before trying to challenge anyone.")
+        return
     target = await target_from_reply(message, db_session)
     if not target:
-        await message.reply("Reply to a user's message with /kill. This is a virtual £ game action only.")
+        await message.reply("Reply to a user's message with /kill. This is a virtual game action only.")
         return
     if target.id == db_user.id or target.is_bot:
         await message.reply("Choose another human player.")
         return
     victim = await profile(db_session, target.id)
-    # A defeated player cannot be killed again until they revive themselves.
-    if (victim.deaths or 0) > 0:
-        await message.reply("This user is already killed. They must use /revive first.")
+    if await _refresh_life(victim):
+        await message.reply("💀 That player is already down and must be revived first.")
         return
     now = datetime.now(timezone.utc)
-    protected = victim.protection_until and (victim.protection_until.replace(tzinfo=timezone.utc) > now)
-    if protected:
-        await message.reply('<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> That player is protected.', parse_mode="HTML")
+    if _active_until(victim.protection_until, now):
+        await message.reply(
+            '<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> '
+            "<b>SHIELD BLOCKED!</b> Their protection stopped your attack.",
+            parse_mode="HTML",
+        )
         return
-    killer = await profile(db_session, db_user.id)
-    # A valid /kill action should register consistently; the previous 50% random
-    # failure was confusing users and left the kill/death scores unchanged.
+    victim.deaths = 1
+    victim.dead_until = now + DEATH_DURATION
     killer.kills = (killer.kills or 0) + 1
-    victim.deaths = (victim.deaths or 0) + 1
     killer.last_kill_at = now
-
-    # Reward only a valid, successful kill; protected/invalid attempts never pay.
-    await add_coins(
-        db_session, db_user.id, 125, "kill_reward",
-        f"Virtual kill reward for defeating user {target.id}",
-    )
+    await add_coins(db_session, db_user.id, 125, "kill_reward", f"Virtual kill reward for defeating user {target.id}")
     await add_xp(db_session, db_user.id, 7)
-
     killer_name = escape(db_user.first_name or "Player")
     victim_name = escape(target.first_name or "Player")
+    scene = random.choice(_KILL_SCENES).format(killer=killer_name, victim=victim_name)
     await message.reply(
-        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> '
-        f'<b>{killer_name}</b> killed <b>{victim_name}</b> 🤭!\n'
-        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> '
-        f'<b>Earned:</b> {format_money(125)}, '
-        f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>+7 XP</b>',
+        f"{scene}\n\n"
+        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Reward:</b> {format_money(125)} '
+        f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>+7 XP</b>\n'
+        "💀 Target is down for 2 hours. Use /revive to bring them back.",
         parse_mode="HTML",
     )
 
 @router.message(Command("rob"))
 async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
+    robber = await profile(db_session, db_user.id)
+    if await _refresh_life(robber):
+        await message.reply("💀 You're down! Revive yourself before attempting a robbery.")
+        return
     target = await target_from_reply(message, db_session)
     if not target:
-        await message.reply("Reply to a user's message with /rob. This only affects virtual £.")
+        await message.reply("Reply to a user's message with /rob. Only virtual wallet coins are involved.")
         return
     if target.id == db_user.id or target.is_bot:
         await message.reply("Choose another human player.")
         return
-
     victim_profile = await profile(db_session, target.id)
+    if await _refresh_life(victim_profile):
+        await message.reply("💀 That player is down. You cannot rob a dead player.")
+        return
     now = datetime.now(timezone.utc)
-    protected_until = victim_profile.protection_until
-    if protected_until:
-        if protected_until.tzinfo is None:
-            protected_until = protected_until.replace(tzinfo=timezone.utc)
-        if protected_until > now:
-            await message.reply('<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> That player is protected.', parse_mode="HTML")
-            return
-
-    robber = await profile(db_session, db_user.id)
-
-    # Cooldown is per robber-target pair, not global: the same robber can
-    # immediately target another member, but must wait before robbing this one again.
-    victim_wallet = await get_or_create_wallet(db_session, target.id)
-    last_pair_rob = await db_session.scalar(
-        select(Transaction.created_at)
-        .where(
-            Transaction.wallet_id == victim_wallet.id,
-            Transaction.type == "robbed",
-            Transaction.description.like(f"Robbed by {db_user.id};%"),
+    if _active_until(victim_profile.protection_until, now):
+        await message.reply(
+            '<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> '
+            "<b>SHIELD BLOCKED!</b> Their protection blocked the robbery.",
+            parse_mode="HTML",
         )
-        .order_by(desc(Transaction.created_at))
-        .limit(1)
-    )
-    if last_pair_rob:
-        if last_pair_rob.tzinfo is None:
-            last_pair_rob = last_pair_rob.replace(tzinfo=timezone.utc)
-        remaining = 3600 - int((now - last_pair_rob).total_seconds())
-        if remaining > 0:
-            await message.reply(f"⏳ You already robbed this member. Try again in {format_duration(remaining)}.")
-            return
-
-    target_balance = max(0, victim_wallet.balance or 0)
-    if target_balance <= 50:
-        await message.reply(f"That player needs to keep at least {format_money(50)}, so there is nothing to rob.")
         return
 
-    # Leave exactly 50 pence in the victim's wallet, regardless of their balance.
-    amount = target_balance - 50
+    robber_wallet = await get_or_create_wallet(db_session, db_user.id)
+    last_attempt = _as_utc(robber.last_rob_at)
+    if last_attempt:
+        remaining = ROB_COOLDOWN_SECONDS - int((now - last_attempt).total_seconds())
+        if remaining > 0:
+            await message.reply(f"⏳ Robbery cooldown: try again in {format_duration(remaining)}.")
+            return
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    daily_attempts = await db_session.scalar(select(func.count()).select_from(Transaction).where(
+        Transaction.wallet_id == robber_wallet.id,
+        Transaction.type == "rob_attempt",
+        Transaction.created_at >= day_start,
+    )) or 0
+    if int(daily_attempts) >= ROB_DAILY_LIMIT:
+        await message.reply(f"🛑 Daily robbery limit reached ({ROB_DAILY_LIMIT}/{ROB_DAILY_LIMIT}). Try again tomorrow.")
+        return
+
+    robber.last_rob_at = now
+    db_session.add(Transaction(
+        wallet_id=robber_wallet.id, amount=0, type="rob_attempt",
+        description=f"Robbery attempt against {target.id}",
+    ))
+    victim_wallet = await get_or_create_wallet(db_session, target.id)
+    target_balance = max(0, int(victim_wallet.balance or 0))
+    robber_name = escape(db_user.first_name or "Player")
+    victim_name = escape(target.first_name or "Player")
+
+    if target_balance <= 0 or random.random() >= 0.65:
+        fine = min(ROB_FINE, max(0, int(robber_wallet.balance or 0)))
+        if fine:
+            await deduct_coins(db_session, db_user.id, fine, "rob_fine", "Failed robbery fine")
+        scene = random.choice(_ROB_FAIL_SCENES).format(robber=robber_name, victim=victim_name)
+        await message.reply(
+            f"{scene}\n💸 <b>Fine:</b> {format_money(fine)}\n"
+            "Your target's bank remains untouched and safe.",
+            parse_mode="HTML",
+        )
+        return
+
+    percent = random.randint(10, 30)
+    amount = _robbery_amount(target_balance, percent)
     if amount <= 0:
-        await message.reply("Robbing is currently disabled by the game settings.")
+        await message.reply("Their wallet is too empty for a successful robbery.")
         return
     ok, _ = await deduct_coins(
         db_session, target.id, amount, "robbed",
-        f"Robbed by {db_user.id}; 10% game fee",
+        f"Robbed by {db_user.id}; {percent}% wallet-only robbery",
     )
     if not ok:
-        await message.reply("Rob failed; target balance changed. Try again.")
+        await message.reply("The target's wallet changed during the attempt. The robbery failed; try later.")
         return
-
-    tax = amount // 10
-    gained = amount - tax
     await add_coins(
-        db_session, db_user.id, gained, "rob_success",
-        f"Robbed user {target.id}; {format_money(tax)} game fee",
+        db_session, db_user.id, amount, "rob_success",
+        f"Wallet-only robbery from user {target.id}; {percent}%",
     )
-    robber.last_rob_at = now
     robber.successful_robs = (robber.successful_robs or 0) + 1
+    scene = random.choice(_ROB_SUCCESS_SCENES).format(robber=robber_name, victim=victim_name)
     await message.reply(
-        f"👤 <b>{escape(db_user.first_name or 'Player')} robbed {format_money(amount)} from {escape(target.first_name or 'Player')}.</b>\n"
-        f"💰 Gained {format_money(gained)} after the 10% game fee.",
+        f"{scene}\n💰 <b>Loot:</b> {format_money(amount)} ({percent}% of wallet)\n"
+        "🏦 The target's bank balance was not touched.",
         parse_mode="HTML",
     )
 
 @router.message(Command("revive"))
 async def revive(message: Message, db_session: AsyncSession, db_user, **kwargs):
-    row = await profile(db_session, db_user.id)
-    if (row.deaths or 0) <= 0:
-        await message.reply("You have no game losses to revive from.")
+    target = await target_from_reply(message, db_session) if message.reply_to_message else None
+    if message.reply_to_message and target is None:
+        await message.reply("I couldn't identify that player. Reply to a dead player's message with /revive.")
         return
-    ok, balance = await deduct_coins(db_session, db_user.id, settings.REVIVE_COST, "revive", "Revive game profile")
+    player = target or db_user
+    row = await profile(db_session, player.id)
+    if not await _refresh_life(row):
+        await message.reply("✨ That player is already alive. No revival needed!")
+        return
+    ok, balance = await deduct_coins(
+        db_session, db_user.id, settings.REVIVE_COST, "revive",
+        f"Revived game profile {player.id}",
+    )
     if not ok:
-        await message.reply(f"Revive costs {format_money(settings.REVIVE_COST)}. Balance: {format_money(balance)}.")
+        await message.reply(
+            f"Revival costs {format_money(settings.REVIVE_COST)}. Your wallet balance: {format_money(balance)}."
+        )
         return
     row.deaths = 0
+    row.dead_until = None
     row.revives = (row.revives or 0) + 1
-    await message.reply(f"✨ You revived yourself successfully for {format_money(settings.REVIVE_COST)}. You are alive again!")
+    if player.id == db_user.id:
+        scene = "✨ <b>THE COMEBACK!</b> The revival lights flash… you're back in the game!"
+    else:
+        scene = f"🌟 <b>REVIVAL SUCCESS!</b> {escape(player.first_name or 'Player')} has returned to the arena!"
+    await message.reply(
+        f"{scene}\n💰 Revival fee: {format_money(settings.REVIVE_COST)}",
+        parse_mode="HTML",
+    )
 
 @router.message(Command("rank"))
 async def rank(message: Message, db_session: AsyncSession, db_user, **kwargs):
