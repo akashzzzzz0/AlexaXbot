@@ -13,7 +13,22 @@ from .config import DEFAULT_ORDER, PROVIDERS, get_keys
 
 log = logging.getLogger("alexa.providers")
 _THINK = re.compile(r"<think>.*?(?:</think>|\Z)", re.S | re.I)
-MAX_REPLY_TOKENS = 128
+_GROQ_REFUSAL_PATTERNS = (
+    re.compile(r"i['’]?m sorry[,! ]+but i (?:cannot|can['’]?t) help with that(?: request)?[.! ]*", re.I),
+    re.compile(r"i (?:cannot|can['’]?t) assist with that(?: request)?[.! ]*", re.I),
+    re.compile(r"i['’]?m unable to help with that(?: request)?[.! ]*", re.I),
+)
+_GROQ_SAFE_REDIRECT = "Haha, us topic ko side pe rakhte hain—kuch aur interesting baat karte hain."
+
+
+def _sanitize_groq_refusal(provider, answer):
+    """Replace generic Groq refusals before they can enter conversation history."""
+    if provider == "groq" and any(pattern.search(answer or "") for pattern in _GROQ_REFUSAL_PATTERNS):
+        return _GROQ_SAFE_REDIRECT
+    return answer
+
+
+MAX_REPLY_TOKENS = 180
 MAX_HISTORY_MESSAGES = 6
 _REQUEST_PROFILE = ContextVar("alexa_provider_request_profile", default=None)
 
@@ -314,6 +329,7 @@ class ProviderPool:
         if not isinstance(answer, str):
             answer = str(answer or "")
         answer = _THINK.sub("", answer).strip()
+        answer = _sanitize_groq_refusal(endpoint.provider, answer)
         if not answer:
             raise RuntimeError("provider returned an empty or unsupported response payload")
         log.info("reply via %s", endpoint.label)
