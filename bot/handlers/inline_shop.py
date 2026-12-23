@@ -89,7 +89,7 @@ async def _show_shop(message: Message, session: AsyncSession, user_id: int):
     )
 
 
-@router.message(Command("shop", "items"))
+@router.message(Command("items"))
 async def open_inline_shop(message: Message, db_session: AsyncSession, db_user=None, **kwargs):
     if db_user is None:
         await message.reply("Open Alexa with /start before using the shop.")
