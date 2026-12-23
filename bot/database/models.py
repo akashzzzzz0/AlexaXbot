@@ -866,6 +866,28 @@ class GameProfile(Base):
     user = relationship("User")
 
 
+class Couple(Base):
+    """One reciprocal row per member in an active couple relationship."""
+    __tablename__ = "couples"
+
+    user_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    partner_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class CoupleProposal(Base):
+    """A lightweight, database-backed proposal awaiting its target's response."""
+    __tablename__ = "couple_proposals"
+    __table_args__ = (Index("ix_couple_proposals_target_status", "target_id", "status"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    proposer_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    target_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    status = Column(String(16), default="pending", nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    responded_at = Column(DateTime(timezone=True), nullable=True)
+
+
 class CaptchaChallenge(Base):
     __tablename__ = "captcha_challenges"
     __table_args__ = (

@@ -253,7 +253,7 @@
   "reward_cooldown": "⏳ {type} reward: available in {time}",
   "insufficient_funds": "❌ Insufficient funds (balance: £{balance})",
   "invalid_amount": "❌ Invalid amount. Please enter a positive number.",
-  "games_menu": "🎮 <b>Entertainment</b>\nChoose a game to play",
+  "games_menu": "🎮 <b>Entertainment</b>\nChoose a game to play\n\n🪙 <b>Player Commands</b>\n/propose /marry — send a couple proposal\n/divorce — end your couple relationship\n/profile — view your text profile\n/rob &lt;amount&gt; — exact wallet request (reply to a player)",
   "dice_menu": "🎲 <b>Dice Game</b>\nSelect mode:",
   "game_bet_prompt": "💰 Enter your bet (min: £{min}, max: £{max}):",
   "game_won": "🏆 You won <b>£{amount}</b>!",
