@@ -1,0 +1,43 @@
+name: Baka-style economy game regression
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "bot/handlers/alexa_games.py"
+      - "bot/handlers/economy.py"
+      - "bot/database/models.py"
+      - "bot/database/connection.py"
+      - "tests/test_baka_game_logic.py"
+      - ".github/workflows/baka-game-regression.yml"
+  push:
+    branches: [feature/baka-style-economy-game-upgrade]
+    paths:
+      - "bot/handlers/alexa_games.py"
+      - "bot/handlers/economy.py"
+      - "bot/database/models.py"
+      - "bot/database/connection.py"
+      - "tests/test_baka_game_logic.py"
+      - ".github/workflows/baka-game-regression.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+      - name: Compile changed implementation and tests
+        run: python -m compileall -q bot scripts tests/test_baka_game_logic.py
+      - name: Run repository smoke checks
+        run: python scripts/smoke_check.py
+      - name: Run game regression tests
+        run: PYTHONPATH=. python -m pytest -q tests/test_baka_game_logic.py

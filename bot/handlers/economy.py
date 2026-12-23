@@ -159,7 +159,17 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
             return
         target = await db_session.scalar(select(User).where((User.telegram_id == replied.from_user.id) | (User.id == replied.from_user.id)))
         if target is None:
-            return
+            candidate = User(
+                id=replied.from_user.id,
+                telegram_id=replied.from_user.id,
+                username=replied.from_user.username,
+                first_name=replied.from_user.first_name or "User",
+                last_name=replied.from_user.last_name,
+                is_bot=False,
+            )
+            target, _created = await _insert_or_get(
+                db_session, candidate, User, User.id == replied.from_user.id,
+            )
         success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target.id, amount)
         if success:
             await message.reply(

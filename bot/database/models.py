@@ -860,6 +860,7 @@ class GameProfile(Base):
     deaths = Column(Integer, default=0, nullable=False)
     revives = Column(Integer, default=0, nullable=False)
     protection_until = Column(DateTime(timezone=True), nullable=True)
+    dead_until = Column(DateTime(timezone=True), nullable=True)
     last_kill_at = Column(DateTime(timezone=True), nullable=True)
     last_rob_at = Column(DateTime(timezone=True), nullable=True)
     user = relationship("User")
