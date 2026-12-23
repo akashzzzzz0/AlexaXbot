@@ -57,9 +57,11 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
 
     def test_teaser_copy_is_exact(self):
         self.assertEqual(
-            _PRIVATE_COMPANION_GATE,
-            "💔 Aaj ke aapke 10 free messages khatam ho gaye hain!\\n\\n"
-            "Unlimited private chat aur full conversation memory jari rakhne ke liye VIP unlock karein 👑",
+            _PRIVATE_COMPANION_GATE.splitlines(),
+            [
+                "💔 Aaj ke aapke 10 free messages khatam ho gaye hain!",
+                "Unlimited private chat aur full conversation memory jari rakhne ke liye VIP unlock karein 👑",
+            ],
         )
 
     def test_vip_sales_panel_and_three_stars_plans_are_present(self):
