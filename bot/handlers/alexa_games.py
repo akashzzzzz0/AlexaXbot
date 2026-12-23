@@ -400,11 +400,6 @@ async def check_shield_time(callback: CallbackQuery, db_session: AsyncSession, d
     except (ValueError, IndexError):
         await callback.answer("Invalid shield request.", show_alert=True)
         return
-    target_profile = await profile(db_session, target_user_id)
-    shield_until = _active_until(target_profile.protection_until)
-    if not shield_until:
-        await callback.answer("Shield is no longer active.", show_alert=True)
-        return
     if not _game_premium_active(db_user):
         prompt = (
             "🔒 Game Premium Required!\n"
@@ -417,9 +412,14 @@ async def check_shield_time(callback: CallbackQuery, db_session: AsyncSession, d
             await callback.answer("Game Premium purchase options were sent to your private chat.", show_alert=True)
         except Exception:
             await callback.answer(
-                prompt + "\n\nOpen a private chat with Alexa and press /start to receive purchase buttons.",
+                prompt + "\n\nOpen Alexa in DM and send /start to get purchase buttons.",
                 show_alert=True,
             )
+        return
+    target_profile = await profile(db_session, target_user_id)
+    shield_until = _active_until(target_profile.protection_until)
+    if not shield_until:
+        await callback.answer("Shield is no longer active.", show_alert=True)
         return
     seconds = max(0, int((shield_until - datetime.now(timezone.utc)).total_seconds()))
     total_minutes = seconds // 60
@@ -579,8 +579,6 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
         parse_mode="HTML",
     )
 
-
-@router.message(Command("revive"))
 
 @router.message(Command("revive"))
 async def revive(message: Message, db_session: AsyncSession, db_user, **kwargs):
