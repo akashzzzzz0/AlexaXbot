@@ -273,8 +273,7 @@ async def protect(message: Message, _: callable, db_session: AsyncSession, db_us
         )
         return
     expires_at = now + timedelta(days=1)
-    vip_free = _vip_active(db_user, now)
-    cost = 0 if vip_free else PROTECT_COIN_COST
+    cost = PROTECT_COIN_COST
     if cost:
         ok, balance = await deduct_coins(db_session, db_user.id, cost, "protection", "Protection for 24 hours")
         if not ok:
@@ -287,7 +286,7 @@ async def protect(message: Message, _: callable, db_session: AsyncSession, db_us
     row.protection_until = expires_at
     await message.reply(
         '<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> '
-        + ("Active VIP perk: your 24-hour shield is free!" if vip_free else f"Protection enabled for 24 hours. Cost: {format_money(cost)}.")
+        + f"Protection enabled for 24 hours. Cost: {format_money(cost)}."
         + "\n\nUpgrade your shield with Telegram Stars:",
         parse_mode="HTML", reply_markup=_protect_keyboard(),
     )
