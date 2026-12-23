@@ -834,6 +834,11 @@ async def alexa_ai_chat(
         # Explicitly produce no items for non-addressed group messages.
         items = []
         return
+    if is_group and _is_flirty_message(text):
+        await message.reply(
+            "Yahan sab ke samne nahi 😄 private baatein karni hain to mere DM mein aao.",
+        )
+        return
 
     placeholder = None
     typing_task = None
