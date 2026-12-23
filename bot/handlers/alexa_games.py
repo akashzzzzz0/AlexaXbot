@@ -234,12 +234,12 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
     name = escape(account.first_name or "Player")
     status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else 'Alive 💚')
     await message.reply(
-        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Profile:</b> {name}\\n'
-        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Wallet:</b> {format_money(wallet.balance or 0)}\\n'
-        f'<b>Bank:</b> {format_money(wallet.bank_balance or 0)}\\n'
-        f'<b>Status:</b> {status}\\n'
-        f'<b>Shield:</b> {_remaining_text(game_profile.protection_until)}\\n'
-        f'<b>Kills:</b> {game_profile.kills or 0}\\n'
+        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Profile:</b> {name}\n'
+        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Wallet:</b> {format_money(wallet.balance or 0)}\n'
+        f'<b>Bank:</b> {format_money(wallet.bank_balance or 0)}\n'
+        f'<b>Status:</b> {status}\n'
+        f'<b>Shield:</b> {_remaining_text(game_profile.protection_until)}\n'
+        f'<b>Kills:</b> {game_profile.kills or 0}\n'
         f'<b>Robs:</b> {game_profile.successful_robs or 0}',
         parse_mode="HTML",
     )
@@ -479,7 +479,7 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
         scene = random.choice(_ROB_FAIL_SCENES).format(robber=robber_name, victim=victim_name)
         reason = "The requested amount exceeds their wallet balance. " if requested_amount is not None and requested_amount > target_balance else ""
         await message.reply(
-            f"{scene}\\n{reason}💸 <b>Fine:</b> {format_money(fine)}\\n"
+            f"{scene}\n{reason}💸 <b>Fine:</b> {format_money(fine)}\n"
             "Your target's bank remains untouched and safe.",
             parse_mode="HTML",
         )
@@ -509,7 +509,7 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
     robber.successful_robs = (robber.successful_robs or 0) + 1
     scene = random.choice(_ROB_SUCCESS_SCENES).format(robber=robber_name, victim=victim_name)
     await message.reply(
-        f"{scene}\\n💰 <b>Loot:</b> {format_money(amount)} {loot_label}\\n"
+        f"{scene}\n💰 <b>Loot:</b> {format_money(amount)} {loot_label}\n"
         "🏦 The target's bank balance was not touched.",
         parse_mode="HTML",
     )
