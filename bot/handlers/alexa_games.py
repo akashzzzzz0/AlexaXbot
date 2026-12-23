@@ -1,10 +1,11 @@
 """ALEXA legacy £-game commands; all actions affect virtual bot £ only."""
 import random
+import secrets
 from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from html import escape
-from aiogram import Router
-from aiogram.types import BufferedInputFile, Message
+from aiogram import Router, F
+from aiogram.types import BufferedInputFile, Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, LabeledPrice, PreCheckoutQuery
 from aiogram.filters import Command
 from sqlalchemy import select, desc, func, update, or_
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +17,125 @@ from bot.services.economy_service import add_coins, deduct_coins
 from bot.utils.helpers import parse_duration, format_number, format_money, format_duration, calculate_level, xp_for_level
 
 router = Router()
+
+PROTECT_COIN_COST = 1000
+PROTECT_STARS_PRICES = {7: 50, 30: 150}
+ROB_COOLDOWN_SECONDS = 30 * 60
+ROB_DAILY_LIMIT = 5
+ROB_FINE = 50
+DEATH_DURATION = timedelta(hours=2)
+
+_KILL_SCENES = (
+    "🎭 {killer} challenged {victim} to a dramatic duel… and won by pure plot armour!",
+    "🥷 {killer} pulled off a legendary sneak attack on {victim}. The audience gasped!",
+    "🧙 {killer} cast the silly Bonk spell. {victim} has been defeated!",
+    "🍌 {victim} slipped on a banana peel placed by {killer}. What a tragic comedy!",
+    "🐉 {killer} summoned a tiny dragon. One dramatic puff later, {victim} was down!",
+    "🎬 {killer} yelled CUT and sent {victim} into a two-hour intermission!",
+    "🧊 {killer} used Freeze Frame. {victim} is taking a timeout!",
+    "🎤 {killer} won the rap battle so hard that {victim} fainted from the bars!",
+    "🪄 {killer} turned {victim}'s confidence into confetti. Critical plot twist!",
+    "🏰 {killer} won the pillow-fort siege. {victim}'s kingdom has fallen!",
+    "🦆 A suspicious duck joined {killer}'s team. {victim} never saw the quack attack coming!",
+    "⚡ {killer} unleashed the ultimate dad joke. {victim} couldn't recover from the punchline!",
+    "🎮 {killer} landed a perfect combo in the imaginary arena. {victim} is KO for now!",
+    "🧀 {killer} distracted {victim} with premium cheese and claimed victory!",
+    "🚀 {killer} launched {victim} into a cartoon timeout orbit. Back in two hours!",
+    "🧸 {killer}'s teddy-bear army overwhelmed {victim}. The fluff was unstoppable!",
+    "🎩 {killer} performed a magic trick: now you see {victim}, now they're on cooldown!",
+    "🌪️ {killer} summoned a harmless cartoon tornado. {victim} was swept into a nap!",
+)
+_ROB_SUCCESS_SCENES = (
+    "🥷 {robber} pulled off a stealthy wallet swipe and escaped through the vents!",
+    "🎩 {robber} distracted {victim} with a magic trick. The wallet changed hands!",
+    "🦝 A raccoon accomplice helped {robber} make a clean getaway!",
+    "🎭 {robber} used a fake award ceremony to sneak away with the wallet coins!",
+    "🛼 {robber} rolled past {victim} before anyone noticed the missing coins!",
+    "🧀 {robber} offered premium cheese as a distraction. It worked!",
+    "🕵️ {robber} solved the mystery of the unlocked wallet. Case closed!",
+    "🎈 {robber} released a cloud of confetti and vanished with the loot!",
+    "🐸 {robber} deployed a highly trained frog squad. Ribbit… robbery complete!",
+    "🎮 {robber} speed-ran the wallet heist with a flawless combo!",
+    "🪄 {robber} performed a coin-swapping illusion. The crowd applauded!",
+    "🚲 {robber} made a cartoon getaway while {victim} checked the scoreboard!",
+    "🍩 {robber} offered a donut decoy and slipped away with the coins!",
+    "📦 {robber} hid inside a suspicious delivery box. The heist worked!",
+    "🦆 The duck distraction worked perfectly for {robber}. Quack… success!",
+    "🎬 The security cameras were watching a comedy rerun while {robber} escaped!",
+)
+_ROB_FAIL_SCENES = (
+    "🚨 {robber} tripped over their own shoelaces. The heist failed!",
+    "🦆 The guard duck recognised {robber}. Quack means NO!",
+    "🎈 {robber}'s getaway balloon popped before the plan even began!",
+    "🕵️ {victim} spotted the suspicious moustache disguise immediately!",
+    "🍌 {robber} slipped on the classic banana peel. Amateur hour!",
+    "🎭 {robber} forgot the secret password and got caught in the act!",
+    "🐈 The target's cat sounded the alarm. Mission cancelled!",
+    "🎮 {robber} pressed the wrong button and triggered the fail animation!",
+    "🧀 {robber} got distracted eating the decoy cheese. The wallet stayed safe!",
+    "🚲 The getaway bike had a flat tyre. Bad luck!",
+    "🧙 {victim} activated the anti-sneak spell. The attempt fizzled!",
+    "📸 {robber} waved at the security camera by mistake. Evidence secured!",
+    "🎤 {robber} announced the plan out loud. Stealth level: zero!",
+    "🛎️ {victim} heard the suspicious tiptoe soundtrack and caught {robber}!",
+    "🧸 A teddy-bear security squad blocked the escape route!",
+    "🎬 The director yelled retake, but the guards had already arrived!",
+)
+
+
+def _as_utc(value):
+    if value is None:
+        return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def _active_until(value, now=None):
+    now = now or datetime.now(timezone.utc)
+    value = _as_utc(value)
+    return value if value and value > now else None
+
+
+def _vip_active(user, now=None):
+    now = now or datetime.now(timezone.utc)
+    if not user or not getattr(user, "is_vip", False):
+        return False
+    expiry = _as_utc(getattr(user, "vip_expiry", None))
+    return expiry is None or expiry > now
+
+
+async def _refresh_life(game_profile, now=None):
+    """Apply the two-hour auto-revive lazily without a background cache/task."""
+    now = now or datetime.now(timezone.utc)
+    dead_until = _as_utc(getattr(game_profile, "dead_until", None))
+    if (game_profile.deaths or 0) > 0 and dead_until is not None and dead_until <= now:
+        game_profile.deaths = 0
+        game_profile.dead_until = None
+        return False
+    return (game_profile.deaths or 0) > 0
+
+
+def _remaining_text(until, now=None):
+    now = now or datetime.now(timezone.utc)
+    until = _active_until(until, now)
+    if not until:
+        return "None"
+    seconds = max(0, int((until - now).total_seconds()))
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = rem // 60
+    return f"{days}d {hours}h" if days else (f"{hours}h {minutes}m" if hours else f"{minutes}m")
+
+
+def _robbery_amount(wallet_balance, percent):
+    balance = max(0, int(wallet_balance or 0))
+    return min(balance, balance * int(percent) // 100)
+
+
+def _protect_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🛡 7 Days — 50 ⭐", callback_data="game_protect:7")],
+        [InlineKeyboardButton(text="🛡 30 Days — 150 ⭐", callback_data="game_protect:30")],
+    ])
 
 async def _insert_or_get(session: AsyncSession, candidate, model, *conditions):
     try:
