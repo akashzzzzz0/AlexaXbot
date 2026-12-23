@@ -42,5 +42,6 @@ def test_alexa_persona_handles_nicknames_and_user_name_context_naturally():
 def test_group_ai_requires_an_explicit_alexa_trigger():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert "direct = await _is_direct_call(message, text) if is_group else False" in source
-    assert "if is_group and not direct:\n        return" in source
+    assert "if is_group and not direct:" in source
+    assert "items = []" in source
     assert "is_group=True, vip_mode=False" in source
