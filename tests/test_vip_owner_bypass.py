@@ -95,7 +95,7 @@ class VipOwnerBypassTests(unittest.IsolatedAsyncioTestCase):
         callback.bot.send_invoice.assert_awaited_once()
         invoice = callback.bot.send_invoice.await_args.kwargs
         self.assertEqual(invoice["currency"], "XTR")
-        self.assertEqual(invoice["prices"][0].amount, 150)
+        self.assertEqual(invoice["prices"][0].amount, 300)
         callback.message.answer.assert_not_awaited()
 
     def test_owner_has_private_chat_access_without_database_vip(self):

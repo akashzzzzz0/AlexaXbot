@@ -9,6 +9,7 @@ from bot.handlers.ai_chat import _consume_free_companion_message, _PRIVATE_COMPA
 from bot.handlers.ultra_vip import VIP_SALES_TEXT
 from bot.handlers.vip import vip_plans_keyboard
 
+
 class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -56,9 +57,12 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
 
     def test_teaser_copy_is_exact(self):
         self.assertEqual(
-            _PRIVATE_COMPANION_GATE,
-            "💔 Aaj ke aapke 10 free messages khatam ho gaye hain!\n\n"
-            "Unlimited private chat aur full conversation memory jari rakhne ke liye VIP unlock karein 👑",
+            _PRIVATE_COMPANION_GATE.splitlines(),
+            [
+                "💔 Aaj ke aapke 10 free messages khatam ho gaye hain!",
+                "",
+                "Unlimited private chat aur full conversation memory jari rakhne ke liye VIP unlock karein 👑",
+            ],
         )
 
     def test_vip_sales_panel_and_three_stars_plans_are_present(self):
@@ -66,10 +70,11 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Choose your VIP plan below to unlock now 👇", VIP_SALES_TEXT)
         labels = [button.text for row in vip_plans_keyboard().inline_keyboard for button in row]
         self.assertEqual(labels, [
-            "⚡ 3 Days — 30 Stars",
-            "🔥 7 Days — 60 Stars",
-            "👑 30 Days — 150 Stars",
+            "✨ 3 Days Trial — 50 Stars",
+            "🔥 7 Days (Best Value) — 100 Stars",
+            "👑 1 Month VIP — 300 Stars",
         ])
+
 
 if __name__ == "__main__":
     unittest.main()
