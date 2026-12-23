@@ -8,17 +8,17 @@ import logging
 import random
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.enums import ChatType
 from aiogram.types import Message, MessageEntity, ReplyParameters
-from sqlalchemy import update
+from sqlalchemy import case, or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.config import settings
-from bot.database.models import GlobalSetting, User
+from bot.database.models import DailyAIUsage, GlobalSetting, User
 from bot.handlers.vip import vip_plans_keyboard
 from bot.services.alexa_chat_switch import is_chat_enabled
 from bot.services.alexa_ai_runtime import get_brain
@@ -52,8 +52,8 @@ _GROUP_GREETING_RE = re.compile(
 )
 _GROUP_CHAT_REPLY_CHANCE = 0.60
 _PRIVATE_COMPANION_GATE = (
-    "✨ You’ve used your 3 free private chat messages!\n\n"
-    "Upgrade to Alexa VIP Mode to unlock unlimited private conversations, instant priority AI replies, and exclusive VIP access. 👇"
+    "💔 Aaj ke aapke 10 free messages khatam ho gaye hain!\n\n"
+    "Unlimited private chat aur full conversation memory jari rakhne ke liye VIP unlock karein 👑"
 )
 _NORMAL_PROVIDER_ORDER = ("gemini", "openai", "cloudflare")
 _VIP_PROVIDER_ORDER = ("groq", "cloudflare")
@@ -100,19 +100,40 @@ def _is_flirty_message(text: str) -> bool:
 
 
 async def _consume_free_companion_message(db_session, db_user) -> int | None:
-    """Consume a free message; return None when the three-message trial is exhausted."""
+    """Atomically consume one of ten free DM messages in a rolling 24-hour window."""
     if db_session is None or db_user is None:
         return None
-    result = await db_session.execute(
-        update(User)
-        .where(User.id == db_user.id, User.free_companion_used < 3)
-        .values(free_companion_used=User.free_companion_used + 1)
-        .returning(User.free_companion_used)
+    now = datetime.now(timezone.utc)
+    reset_before = now - timedelta(hours=24)
+    dialect = db_session.get_bind().dialect.name
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as dialect_insert
+    elif dialect == "sqlite":
+        from sqlalchemy.dialects.sqlite import insert as dialect_insert
+    else:
+        # The supported production/test databases are PostgreSQL and SQLite.
+        raise RuntimeError(f"Unsupported daily AI usage database dialect: {dialect}")
+
+    expired = DailyAIUsage.window_started_at <= reset_before
+    statement = dialect_insert(DailyAIUsage).values(
+        user_id=db_user.id, used_count=1, window_started_at=now
     )
+    statement = statement.on_conflict_do_update(
+        index_elements=[DailyAIUsage.user_id],
+        set_={
+            "used_count": case(
+                (expired, 1), else_=DailyAIUsage.used_count + 1
+            ),
+            "window_started_at": case(
+                (expired, now), else_=DailyAIUsage.window_started_at
+            ),
+        },
+        where=or_(expired, DailyAIUsage.used_count < 10),
+    ).returning(DailyAIUsage.used_count)
+    result = await db_session.execute(statement)
     used = result.scalar_one_or_none()
     if used is None:
         return None
-    db_user.free_companion_used = used
     return int(used)
 
 
@@ -773,7 +794,7 @@ async def companion_command(message: Message, db_user: User = None) -> None:
         await message.answer("💎 VIP Companion active hai. Baat shuru karo.")
         return
     await message.answer(
-        "✨ You have 3 free private chat messages available. Send a message to begin."
+        "✨ You have 10 free private chat messages every 24 hours. Send a message to begin."
     )
 
 
@@ -801,52 +822,41 @@ async def alexa_ai_chat(
     if not _should_process_chat_message(text, chat_enabled):
         return
 
-    if not is_group and not vip_mode and _is_flirty_message(text):
+    if not is_group and not vip_mode:
         free_used = await _consume_free_companion_message(db_session, db_user)
         if free_used is None:
             await message.answer(_PRIVATE_COMPANION_GATE, reply_markup=vip_plans_keyboard())
             return
 
+    # Group AI is opt-in per message: only explicit Alexa calls/replies are processed.
+    direct = await _is_direct_call(message, text) if is_group else False
+    if is_group and not direct:
+        # Explicitly produce no items for non-addressed group messages.
+        items = []
+        return
+    if is_group and _is_flirty_message(text):
+        await message.reply(
+            "Yahan sab ke samne nahi 😄 private baatein karni hain to mere DM mein aao.",
+        )
+        return
+
     placeholder = None
     typing_task = None
     try:
-        direct = await _is_direct_call(message, text) if is_group else False
-        # Greetings inside another member's reply/mention conversation are not
-        # Alexa-directed and stay silent. Non-directed group greetings follow the
-        # same 60/40 participation ratio as other group messages.
+        # Every group message reaching this point explicitly addressed Alexa.
         # VIP private messages always use the VIP Groq/Cloudflare route, including greetings.
         local_greeting = None if vip_mode else _local_greeting_reply(text)
-        addressed_to_other = (
-            is_group
-            and not direct
-            and _message_is_addressed_to_another_member(message, text)
-        )
-        if addressed_to_other or (
-            is_group
-            and not direct
-            and _is_single_word_group_message(text)
-            and not local_greeting
-        ):
-            # Ignore one-word group posts (notably word-game entries). Explicit
-            # Alexa calls/replies and recognized greetings remain eligible.
-            items = []
-        elif local_greeting and (not is_group or direct or random.random() < _GROUP_CHAT_REPLY_CHANCE):
+        if local_greeting:
             items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
-        elif local_greeting:
-            items = []
         else:
-            if is_group and not direct:
-                # Ordinary group messages use the requested 70/30 speak/silence selector.
-                if _should_reply_to_group_message(message.chat.id, user.id, text):
-                    typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
-                    brain = get_brain()
-                    items = await _reply_with_provider_profile(
-                        brain, message.chat.id, user.id,
-                        user.full_name or user.username or "Member", text,
-                        is_group=True, vip_mode=False,
-                    )
-                else:
-                    items = []
+            if is_group:
+                typing_task = asyncio.create_task(_keep_typing(message.bot, message.chat.id))
+                brain = get_brain()
+                items = await _reply_with_provider_profile(
+                    brain, message.chat.id, user.id,
+                    user.full_name or user.username or "Member", text,
+                    is_group=True, vip_mode=False,
+                )
             else:
                 clean = _clean_direct_text(text, _bot_username or "")
                 if message.reply_to_message and not clean and message.reply_to_message.text:

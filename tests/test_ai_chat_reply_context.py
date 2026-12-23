@@ -37,3 +37,17 @@ def test_alexa_persona_handles_nicknames_and_user_name_context_naturally():
     assert "use the supplied Telegram display name" in runtime
     assert "do not output a generic English refusal" in runtime
     assert "Mumbai-associated Alexa character" in runtime
+
+
+def test_group_ai_requires_an_explicit_alexa_trigger():
+    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    assert "direct = await _is_direct_call(message, text) if is_group else False" in source
+    assert "if is_group and not direct:" in source
+    assert "items = []" in source
+    assert "is_group=True, vip_mode=False" in source
+
+
+def test_group_flirty_messages_get_a_safe_dm_redirect():
+    source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
+    assert "if is_group and _is_flirty_message(text):" in source
+    assert "private baatein karni hain to mere DM mein aao." in source
