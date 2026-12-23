@@ -25,7 +25,7 @@ EMOJIS = {
 }
 TITLES={"gangster":("Gangster",2000),"mafia":("Mafia Boss",5000),"king":("King",15000),"queen":("Queen",15000),"don":("Don/Billionaire 💎",50000),
  "warlord":("Warlord",100000),"dragon_lord":("Dragon Lord",250000),"god_of_war":("God of War",500000),"immortal_emperor":("Immortal Emperor",1000000)}
-BADGES={"rich":("Rich Badge 💰",10000),"serial_killer":("Serial Killer 🩸",75000),"phantom_thief":("Phantom Thief 🦹",75000),"billionaire":("Billionaire 💎",500000)}
+BADGES={"fighter":("Fighter Badge ⚔️",3000),"rich":("Rich Badge 💰",10000),"legend":("Legend Badge 🔥",25000),"serial_killer":("Serial Killer 🩸",75000),"phantom_thief":("Phantom Thief 🦹",75000),"billionaire":("Billionaire 💎",500000)}
 ITEMS={"phoenix":("Phoenix Feather",35000,1,"phoenix_feathers"),"shadow_blade":("Shadow Blade",40000,5,"shadow_blade_charges"),
  "ghost_cloak":("Ghost Cloak",30000,3,"ghost_cloak_charges"),"aegis":("Aegis Mega-Shield",50000,1,"shield")}
 STAR_SHIELDS={7:50,30:150}
