@@ -523,10 +523,12 @@ async def rewards_missions(callback: CallbackQuery, _: callable, **kwargs):
 
 
 @router.callback_query(F.data == "rewards:shop")
-async def rewards_shop(callback: CallbackQuery, _: callable, **kwargs):
-    from bot.keyboards.economy import shop_categories_kb
-    text = _('btn_shop')
-    await callback.message.edit_text(text, parse_mode='HTML', reply_markup=shop_categories_kb(_))
+async def rewards_shop(callback: CallbackQuery, db_session: AsyncSession, db_user=None, **kwargs):
+    if db_user is None:
+        await callback.answer("Open Alexa with /start before using the shop.", show_alert=True)
+        return
+    from bot.handlers.inline_shop import _show_shop
+    await _show_shop(callback.message, db_session, db_user.id)
     await callback.answer()
 
 
