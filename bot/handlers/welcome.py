@@ -4,7 +4,7 @@ import re
 import unicodedata
 from aiogram import Router, F
 from aiogram.dispatcher.event.bases import SkipHandler
-from aiogram.types import Message, ChatMemberUpdated, ChatPermissions, CallbackQuery, ReplyParameters
+from aiogram.types import Message, ChatMemberUpdated, ChatPermissions, CallbackQuery, ReplyParameters, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.methods.base import TelegramMethod
 from aiogram.filters import ChatMemberUpdatedFilter, JOIN_TRANSITION, LEAVE_TRANSITION, Command, Command
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -666,14 +666,26 @@ async def _send_welcome_message(bot, db_session, chat, user):
     for key, val in replacements.items():
         welcome_text = welcome_text.replace(key, val)
     try:
+        # Attach sponsor + permanent add-group links to the existing welcome only.
+        # The sponsor lookup selects two columns and keeps no process-wide cache.
+        from bot.handlers.welcome_sponsor import build_welcome_markup
+        welcome_markup = await build_welcome_markup(bot, db_session)
         media_type = getattr(ws, "media_type", None) if ws else None
         media_file_id = getattr(ws, "media_file_id", None) if ws else None
         if media_file_id and media_type == "photo":
-            sent_welcome = await bot.send_photo(chat.id, media_file_id, caption=welcome_text, parse_mode="HTML")
+            sent_welcome = await bot.send_photo(
+                chat.id, media_file_id, caption=welcome_text, parse_mode="HTML",
+                reply_markup=welcome_markup,
+            )
         elif media_file_id and media_type == "video":
-            sent_welcome = await bot.send_video(chat.id, media_file_id, caption=welcome_text, parse_mode="HTML")
+            sent_welcome = await bot.send_video(
+                chat.id, media_file_id, caption=welcome_text, parse_mode="HTML",
+                reply_markup=welcome_markup,
+            )
         else:
-            sent_welcome = await bot.send_message(chat.id, welcome_text, parse_mode="HTML")
+            sent_welcome = await bot.send_message(
+                chat.id, welcome_text, parse_mode="HTML", reply_markup=welcome_markup,
+            )
 
         # A small, occasional animated reaction keeps welcomes lively without
         # changing custom welcome templates or adding an emoji to every join.

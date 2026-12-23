@@ -114,6 +114,22 @@ class SponsorButton(Base):
     expiry = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
+class WelcomeSponsorAd(Base):
+    """Owner-managed welcome-message sponsor placement with durable expiry alerts."""
+    __tablename__ = "welcome_sponsor_ads"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    title = Column(String(64), nullable=False)
+    url = Column(String(512), nullable=False)
+    client_username = Column(String(64), nullable=True)
+    advertiser_user_id = Column(BigInteger, nullable=True, index=True)
+    status = Column(String(16), default="pending", nullable=False, index=True)
+    expiry = Column(DateTime(timezone=True), nullable=True, index=True)
+    expiry_notified = Column(Boolean, default=False, nullable=False)
+    payment_charge_id = Column(String(128), nullable=True, unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class GlobalSetting(Base):
     """Small persistent key/value settings shared across all bot chats."""
     __tablename__ = "global_settings"

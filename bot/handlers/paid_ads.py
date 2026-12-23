@@ -28,13 +28,13 @@ class PaidAdStates(StatesGroup):
 
 
 def calculate_prices(total_users: int, total_groups: int) -> dict:
-    users_extra = max(0, total_users - 4000) // 1000
-    groups_extra = max(0, total_groups - 200) // 100
+    """Published fixed package prices; live audience counts remain database-backed."""
     return {
-        "groups_price": 200 + groups_extra * 50,
-        "dm_price": 300 + users_extra * 50,
-        "combo_price": 450 + users_extra * 50 + groups_extra * 50,
-        "pinned_price": 600 + max(0, total_users - 4000) // 1000 * 100,
+        "groups_price": 300,
+        "dm_price": 400,
+        "combo_price": 600,
+        "pinned_price": 400,
+        "welcome_price": 750,
     }
 
 
@@ -56,10 +56,11 @@ async def live_ad_stats(session):
 def _pricing_markup(total_users: int, total_groups: int):
     prices = calculate_prices(total_users, total_groups)
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"👥 Groups Broadcast ({total_groups}+ Groups) — {prices['groups_price']} Stars", callback_data="paid_ads_groups")],
-        [InlineKeyboardButton(text=f"📨 DM Broadcast ({_display_user_count(total_users)}+ Users) — {prices['dm_price']} Stars", callback_data="paid_ads_dm")],
-        [InlineKeyboardButton(text=f"🚀 Full Combo (DMs + Groups) — {prices['combo_price']} Stars", callback_data="paid_ads_combo")],
-        [InlineKeyboardButton(text=f"📌 7 Days Start Menu Button — {prices['pinned_price']} Stars", callback_data="paid_ads_pinned")],
+        [InlineKeyboardButton(text=f"👥 300+ Groups Broadcast — $6 USDT | {prices['groups_price']} ⭐", callback_data="paid_ads_groups")],
+        [InlineKeyboardButton(text=f"📨 DM Broadcast ({_display_user_count(total_users):,}+ Active Users) — $8 USDT | {prices['dm_price']} ⭐", callback_data="paid_ads_dm")],
+        [InlineKeyboardButton(text=f"📌 Start Bot Sponsor Button (7 Days) — $8 USDT | {prices['pinned_price']} ⭐", callback_data="paid_ads_pinned")],
+        [InlineKeyboardButton(text=f"🚀 Combo Promo (DM + 300+ Groups) — $12 USDT | {prices['combo_price']} ⭐", callback_data="paid_ads_combo")],
+        [InlineKeyboardButton(text=f"🎉 300+ Groups Welcome Ad Button (7 Days) — $15 USDT | {prices['welcome_price']} ⭐", callback_data="paid_ads_welcome")],
     ])
 
 
@@ -91,9 +92,9 @@ async def paid_ads_info(callback: CallbackQuery, db_session, **kwargs):
     display_users = _display_user_count(users)
     await callback.message.answer(
         "📢 <b>PAID ADS / PROMOTE</b>\n\n"
-        f"👤 Total Active Users: <b>{display_users}+</b>\n"
-        f"👥 Active Groups: <b>{groups}+</b>\n\n"
-        "Choose an advertising placement:",
+        "👥 <b>300+ Active Groups</b>\n"
+        f"👤 <b>{display_users:,}+ Active Users</b>\n\n"
+        "Choose an advertising placement. All campaigns are reviewed before activation:",
         parse_mode="HTML", reply_markup=_pricing_markup(users, groups),
     )
     await callback.answer()
@@ -177,11 +178,37 @@ async def paid_ads_pinned(callback: CallbackQuery, state: FSMContext, db_session
     payload = f"ad_pinned_{callback.from_user.id}_{price}_{secrets.token_hex(5)}"
     await callback.bot.send_invoice(
         chat_id=callback.from_user.id,
-        title="7-Day Start Menu Sponsor Button",
-        description="Your approved sponsor link will appear in ALEXA's /start menu for 7 days.",
+        title="7-Day Start Bot Sponsor Button",
+        description="Your approved sponsor link will appear in ALEXA's start menu for 7 days.",
         payload=payload,
         currency="XTR",
         prices=[LabeledPrice(label="7-Day Sponsor Button", amount=price)],
+        provider_token="",
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "paid_ads_welcome")
+async def paid_ads_welcome(callback: CallbackQuery, state: FSMContext, db_session, **kwargs):
+    if is_paid_ads_owner(callback.from_user.id):
+        from bot.handlers.welcome_sponsor import WelcomeSponsorStates
+        await state.set_state(WelcomeSponsorStates.waiting_owner_set)
+        await callback.message.answer(
+            "Send: <code>Button Title | https://example.com/link | 7 | @ClientUsername</code>",
+            parse_mode="HTML",
+        )
+        await callback.answer("Owner setup started.")
+        return
+    users, groups = await live_ad_stats(db_session)
+    price = calculate_prices(users, groups)["welcome_price"]
+    payload = f"ad_welcome_{callback.from_user.id}_{price}_{secrets.token_hex(5)}"
+    await callback.bot.send_invoice(
+        chat_id=callback.from_user.id,
+        title="7-Day Welcome Sponsor Ad",
+        description="Your clickable sponsor button appears under new-member welcome messages across 300+ active groups.",
+        payload=payload,
+        currency="XTR",
+        prices=[LabeledPrice(label="7-Day Welcome Sponsor Ad", amount=price)],
         provider_token="",
     )
     await callback.answer()
@@ -192,7 +219,7 @@ async def paid_ads_pre_checkout(query: PreCheckoutQuery):
     parts = (query.invoice_payload or "").split("_")
     valid = (
         len(parts) == 5 and parts[0] == "ad"
-        and parts[1] in {"pinned", "groups", "dm", "combo"}
+        and parts[1] in {"pinned", "groups", "dm", "combo", "welcome"}
         and parts[2].isdigit() and int(parts[2]) == query.from_user.id
         and parts[3].isdigit() and query.currency == "XTR"
         and query.total_amount == int(parts[3])
@@ -213,7 +240,16 @@ async def paid_ads_payment_success(message: Message, state: FSMContext, **kwargs
     ):
         await message.answer("Payment details could not be verified. Please contact the owner.")
         return
-    if parts[1] == "pinned":
+    if parts[1] == "welcome":
+        from bot.handlers.welcome_sponsor import WelcomeSponsorStates
+        await state.set_state(WelcomeSponsorStates.waiting_paid_submission)
+        await state.update_data(welcome_ad_charge_id=payment.telegram_payment_charge_id)
+        await message.answer(
+            "Payment confirmed. Send: <code>Button Title | https://example.com/link | 7 | @ClientUsername</code>\n"
+            "Your 7-day Welcome Sponsor Ad will go live after owner approval. Send /cancel to stop.",
+            parse_mode="HTML",
+        )
+    elif parts[1] == "pinned":
         await state.update_data(payment_charge_id=payment.telegram_payment_charge_id)
         await _ask_sponsor_submission(message, state, owner_free=False)
     else:
