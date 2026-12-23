@@ -46,7 +46,10 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await _consume_free_companion_message(session, user), 1)
             usage = await session.get(DailyAIUsage, 9001)
             self.assertEqual(usage.used_count, 1)
-            self.assertGreater(usage.window_started_at, datetime.now(timezone.utc) - timedelta(minutes=1))
+            reset_at = usage.window_started_at
+            if reset_at.tzinfo is None:
+                reset_at = reset_at.replace(tzinfo=timezone.utc)
+            self.assertGreater(reset_at, datetime.now(timezone.utc) - timedelta(minutes=1))
 
     async def test_missing_trial_state_fails_closed(self):
         self.assertIsNone(await _consume_free_companion_message(None, None))
