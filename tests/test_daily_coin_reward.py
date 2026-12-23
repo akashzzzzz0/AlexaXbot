@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from bot.database.models import Base, Economy, User, Wallet
+from bot.config import settings
 from bot.services.economy_service import claim_daily_reward
 
 
@@ -30,7 +31,7 @@ class DailyCoinRewardTests(unittest.IsolatedAsyncioTestCase):
                 economy = await session.scalar(select(Economy).where(Economy.user_id == 920001))
                 wallet = await session.scalar(select(Wallet).where(Wallet.user_id == 920001))
                 self.assertEqual(economy.streak_days, 1)
-                self.assertEqual(wallet.balance, 100 + 700)
+                self.assertEqual(wallet.balance, settings.STARTING_BALANCE + 700)
 
                 yesterday = datetime.now(timezone.utc) - timedelta(days=1)
                 wallet.last_daily = yesterday - timedelta(hours=1)
