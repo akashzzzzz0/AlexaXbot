@@ -627,7 +627,7 @@ async def toprob(message: Message, db_session: AsyncSession, **kwargs):
 
 @router.message(Command("task"))
 async def task(message: Message, _: callable, **kwargs):
-    await message.reply("🎯 <b>Tasks</b>\n/daily — claim daily Coins\n/weekly — claim weekly £\n/monthly — claim monthly £\n/games — open games menu\n/mission buttons show configured missions.", parse_mode="HTML")
+    await message.reply("🎯 <b>Tasks</b>\n/daily — claim daily Coins\n/weekly — claim weekly Coins\n/monthly — claim monthly Coins\n/games — open games menu\n/mission buttons show configured missions.", parse_mode="HTML")
 
 @router.message(Command("items"))
 async def items(message: Message, db_session: AsyncSession, db_user, **kwargs):
