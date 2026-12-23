@@ -1,5 +1,5 @@
 from aiogram import Router, F
-from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -454,28 +454,23 @@ async def eco_rewards(callback: CallbackQuery, _: callable, **kwargs):
     await callback.answer()
 
 
-def _visual_shop_markup():
-    from bot.config import settings
-    rows = [[InlineKeyboardButton(text="✨ Open Visual Shop", web_app=WebAppInfo(url=settings.SHOP_WEBAPP_URL))]]
-    rows.append([InlineKeyboardButton(text="📋 Browse text categories", callback_data="shop:frames")])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
-
-
 @router.message(Command("shop"))
-async def open_shop_command(message: Message, _: callable, **kwargs):
-    """Open the visual Telegram Mini App in private chat; retain text shop in groups."""
-    if message.chat.type == "private":
-        await message.answer("🛍️ <b>ALEXA Cosmetic Shop</b>\\nChoose an item, preview it, and buy it with your Coins wallet.", parse_mode="HTML", reply_markup=_visual_shop_markup())
-    else:
-        await message.answer(_('btn_shop'), parse_mode='HTML', reply_markup=shop_categories_kb(_))
+async def open_shop_command(message: Message, db_session: AsyncSession, db_user=None, **kwargs):
+    """Open the lightweight in-chat inline shop; no WebApp launch button."""
+    if db_user is None:
+        await message.reply("Open Alexa with /start before using the shop.")
+        return
+    from bot.handlers.inline_shop import _show_shop
+    await _show_shop(message, db_session, db_user.id)
 
 
 @router.callback_query(F.data == "eco:shop")
-async def eco_shop(callback: CallbackQuery, _: callable, **kwargs):
-    if callback.message.chat.type == "private":
-        await callback.message.answer("🛍️ <b>ALEXA Cosmetic Shop</b>\\nChoose an item, preview it, and buy it with your Coins wallet.", parse_mode="HTML", reply_markup=_visual_shop_markup())
-    else:
-        await callback.message.edit_text(_('btn_shop'), parse_mode='HTML', reply_markup=shop_categories_kb(_))
+async def eco_shop(callback: CallbackQuery, db_session: AsyncSession, db_user=None, **kwargs):
+    if db_user is None:
+        await callback.answer("Open Alexa with /start before using the shop.", show_alert=True)
+        return
+    from bot.handlers.inline_shop import _show_shop
+    await _show_shop(callback.message, db_session, db_user.id)
     await callback.answer()
 
 
