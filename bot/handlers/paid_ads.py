@@ -189,14 +189,15 @@ async def paid_ads_pinned(callback: CallbackQuery, state: FSMContext, db_session
 
 
 @router.callback_query(F.data == "paid_ads_welcome")
-async def paid_ads_welcome(callback: CallbackQuery, db_session, **kwargs):
+async def paid_ads_welcome(callback: CallbackQuery, state: FSMContext, db_session, **kwargs):
     if is_paid_ads_owner(callback.from_user.id):
         from bot.handlers.welcome_sponsor import WelcomeSponsorStates
+        await state.set_state(WelcomeSponsorStates.waiting_owner_set)
         await callback.message.answer(
             "Send: <code>Button Title | https://example.com/link | 7 | @ClientUsername</code>",
             parse_mode="HTML",
         )
-        await callback.answer("Owner can configure a welcome ad from the Owner Panel.")
+        await callback.answer("Owner setup started.")
         return
     users, groups = await live_ad_stats(db_session)
     price = calculate_prices(users, groups)["welcome_price"]
