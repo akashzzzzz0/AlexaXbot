@@ -39,3 +39,10 @@ def test_shop_commands_use_chat_keyboard_and_no_webapp_launcher():
     assert "router.include_router(inline_shop.router)" in router_init
     assert 'app.router.add_get("/shop", shop_app_handler)' not in admin_api
     assert router_init.index("router.include_router(inline_shop.router)") < router_init.index("router.include_router(alexa_games.router)")
+
+
+
+def test_shop_is_rebranded_to_alexa():
+    source = Path("bot/handlers/inline_shop.py").read_text(encoding="utf-8")
+    assert "ALEXA SHOP" in source
+    assert "BAKA COIN SHOP" not in source

@@ -95,14 +95,14 @@ class Settings(BaseSettings):
     MAX_CONNECTIONS: int = 10
     POOL_SIZE: int = 5
 
-    # All economy amounts are stored as whole Coins; existing wallet integers are preserved.
+    # All economy amounts are stored as integer pence (100 pence = £1.00).
     STARTING_BALANCE: int = 100
-    DAILY_REWARD: int = 500
+    DAILY_REWARD: int = 100
     WEEKLY_REWARD: int = 700
     MONTHLY_REWARD: int = 2000
     REFERRAL_REWARD: int = 150
     PROTECT_COST_PER_DAY: int = 500
-    REVIVE_COST: int = 250
+    REVIVE_COST: int = 1000
     MAX_ROB_AMOUNT: int = 500
     ACTIVITY_XP_PER_MSG: int = 2
     MAX_WARN_COUNT: int = 3

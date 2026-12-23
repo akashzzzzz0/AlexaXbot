@@ -2,7 +2,6 @@
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
 from datetime import datetime, timezone
 
 from sqlalchemy import select, update
@@ -38,7 +37,7 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
         await self.engine.dispose()
         os.unlink(self.path)
 
-    async def test_new_wallet_starts_with_virtual_coins(self):
+    async def test_new_wallet_starts_with_virtual_pounds(self):
         async with self.sessions() as session:
             wallet = await get_or_create_wallet(session, 987650001)
             self.assertEqual(wallet.balance, settings.STARTING_BALANCE)
@@ -99,7 +98,7 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(referral.reward_given)
             self.assertEqual(len(txs), 1)
 
-    async def test_daily_reward_range_is_single_use_and_handles_null_balances(self):
+    async def test_daily_reward_is_single_use_and_handles_null_balances(self):
         async with self.sessions() as session:
             session.add(Wallet(
                 user_id=987650001, balance=None, bank_balance=0,
@@ -107,9 +106,8 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
             ))
             await session.commit()
         async with self.sessions() as session:
-            with patch("random.randint", return_value=500):
-                first = await claim_daily_reward(session, 987650001)
-                second = await claim_daily_reward(session, 987650001)
+            first = await claim_daily_reward(session, 987650001)
+            second = await claim_daily_reward(session, 987650001)
             self.assertTrue(first[0])
             self.assertFalse(second[0])
             await session.commit()
@@ -117,8 +115,8 @@ class AtomicWalletAndClaimTests(unittest.IsolatedAsyncioTestCase):
             wallet = await session.scalar(
                 select(Wallet).where(Wallet.user_id == 987650001)
             )
-            self.assertEqual(wallet.balance, 500)
-            self.assertEqual(wallet.total_earned, 500)
+            self.assertEqual(wallet.balance, settings.DAILY_REWARD)
+            self.assertEqual(wallet.total_earned, settings.DAILY_REWARD)
 
     async def test_daily_free_wheel_spin_is_single_use_and_resets_next_day(self):
         user_id = 987650001

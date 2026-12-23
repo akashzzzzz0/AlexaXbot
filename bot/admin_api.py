@@ -2591,7 +2591,7 @@ async def shop_purchase_handler(request):
         except ValueError as exc:
             if str(exc) == "INSUFFICIENT_FUNDS":
                 await session.rollback()
-                return web.json_response({"error": "Not enough Coins in your wallet."}, status=402)
+                return web.json_response({"error": "Not enough £ in your wallet."}, status=402)
             raise
         except IntegrityError:
             await session.rollback()
@@ -2654,6 +2654,7 @@ async def shop_unequip_handler(request):
 
 def setup_admin_routes(app):
     # Cosmetic Shop Mini App is independent of the retired Owner Mini App.
+    app.router.add_get("/shop", shop_app_handler)
     app.router.add_get("/shop/api/catalog", shop_catalog_handler)
     app.router.add_post("/shop/api/purchase", shop_purchase_handler)
     app.router.add_post("/shop/api/equip", shop_equip_handler)
