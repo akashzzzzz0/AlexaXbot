@@ -1,31 +1,84 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 from bot.database.models import GameProfile
-from bot.handlers.inline_shop import BADGES, STAR_SHIELDS, TITLES, _category_keyboard
+from bot.handlers.inline_shop import BADGES, EMOJIS, ITEMS, TITLES, _category_keyboard, _category_text, _main_keyboard
 
 
 def test_inline_shop_catalog_prices_and_equipped_columns():
     assert TITLES == {
         "gangster": ("Gangster", 2000),
         "mafia": ("Mafia Boss", 5000),
-        "king": ("King/Queen 👑", 15000),
+        "king": ("King", 15000),
+        "queen": ("Queen", 15000),
         "don": ("Don/Billionaire 💎", 50000),
+        "warlord": ("Warlord", 100000),
+        "dragon_lord": ("Dragon Lord", 250000),
+        "god_of_war": ("God of War", 500000),
+        "immortal_emperor": ("Immortal Emperor", 1000000),
     }
     assert BADGES == {
         "fighter": ("Fighter Badge ⚔️", 3000),
         "rich": ("Rich Badge 💰", 10000),
         "legend": ("Legend Badge 🔥", 25000),
+        "serial_killer": ("Serial Killer 🩸", 75000),
+        "phantom_thief": ("Phantom Thief 🦹", 75000),
+        "billionaire": ("Billionaire 💎", 500000),
     }
-    assert STAR_SHIELDS == {7: 50, 30: 150}
-    assert {"equipped_title", "equipped_badge"} <= set(GameProfile.__table__.c.keys())
+    expected_emojis = {
+        "royal_crown": ("6215389350344005342", 250000),
+        "mystery_gift": ("6229015181335204499", 350000),
+        "golden_box": ("6226691857431139282", 500000),
+        "vip_letters": ("6221996616363022467", 750000),
+        "shadow_fox": ("6238033375706224561", 1000000),
+        "sweet_lollipop": ("6237870772539364990", 1500000),
+        "seductive_lips": ("5348397171685227530", 2000000),
+        "target_pin": ("5348238494118477015", 2500000),
+    }
+    assert {key: (value[1], value[3]) for key, value in EMOJIS.items()} == expected_emojis
+    assert {key: value[1] for key, value in ITEMS.items()} == {
+        "phoenix": 35000,
+        "shadow_blade": 40000,
+        "ghost_cloak": 30000,
+        "aegis": 50000,
+    }
+    columns = set(GameProfile.__table__.c.keys())
+    assert {
+        "equipped_title", "equipped_badge", "equipped_emoji_id",
+        "owned_emojis", "owned_titles", "owned_badges",
+        "phoenix_feathers", "shadow_blade_charges", "ghost_cloak_charges",
+    } <= columns
 
 
-def test_shop_shield_keyboard_preserves_coin_and_stars_options():
-    keyboard = _category_keyboard("shield", 123)
+def test_shop_main_and_category_keyboards_match_categorized_shop():
+    main = _main_keyboard(123)
+    main_callbacks = [button.callback_data for row in main.inline_keyboard for button in row]
+    assert main_callbacks == [
+        "shop_cat:emojis:123",
+        "shop_cat:titles:123",
+        "shop_cat:badges:123",
+        "shop_cat:items:123",
+    ]
+
+    profile = SimpleNamespace(owned_emojis=[], owned_titles=[], owned_badges=[])
+    keyboard = _category_keyboard("items", 123, profile)
     callbacks = [button.callback_data for row in keyboard.inline_keyboard for button in row]
-    assert "is:buy:shield24:24h:123" in callbacks
-    assert "is:stars:7:123" in callbacks
-    assert "is:stars:30:123" in callbacks
+    assert callbacks == [
+        "shop_buy:item:phoenix:123",
+        "shop_buy:item:shadow_blade:123",
+        "shop_buy:item:ghost_cloak:123",
+        "shop_buy:item:aegis:123",
+        "shop_home:123",
+    ]
+
+
+def test_emoji_category_renders_all_eight_telegram_custom_emojis():
+    profile = SimpleNamespace(owned_emojis=[], owned_titles=[], owned_badges=[])
+    wallet = SimpleNamespace(balance=987654)
+    text = _category_text("emojis", wallet, profile)
+    assert text.count("<tg-emoji emoji-id=") == 8
+    assert "Wallet: <b>987,654</b>" in text
+    assert "Owned emojis can be equipped for free." in text
 
 
 def test_shop_commands_use_chat_keyboard_and_no_webapp_launcher():
@@ -35,11 +88,10 @@ def test_shop_commands_use_chat_keyboard_and_no_webapp_launcher():
     admin_api = Path("bot/admin_api.py").read_text(encoding="utf-8")
     assert "WebAppInfo" not in economy
     assert "_visual_shop_markup" not in economy
-    assert 'Command("items")' in inline_shop
+    assert 'Command("shop","items")' in inline_shop
     assert "router.include_router(inline_shop.router)" in router_init
     assert 'app.router.add_get("/shop", shop_app_handler)' not in admin_api
     assert router_init.index("router.include_router(inline_shop.router)") < router_init.index("router.include_router(alexa_games.router)")
-
 
 
 def test_shop_is_rebranded_to_alexa():
