@@ -16,9 +16,9 @@ from bot.database.models import User
 router = Router(name="vip_companion")
 
 PLANS = {
-    3: {"stars": 30, "label": "3 Days"},
-    7: {"stars": 60, "label": "7 Days"},
-    30: {"stars": 150, "label": "30 Days"},
+    3: {"stars": 50, "label": "3 Days Trial"},
+    7: {"stars": 100, "label": "7 Days (Best Value)"},
+    30: {"stars": 300, "label": "1 Month VIP"},
 }
 
 
@@ -26,27 +26,26 @@ def vip_plans_keyboard():
     from aiogram.utils.keyboard import InlineKeyboardBuilder
 
     builder = InlineKeyboardBuilder()
-    builder.button(text="⚡ 3 Days — 30 Stars", callback_data="vip:buy:3")
-    builder.button(text="🔥 7 Days — 60 Stars", callback_data="vip:buy:7")
-    builder.button(text="👑 30 Days — 150 Stars", callback_data="vip:buy:30")
+    builder.button(text="✨ 3 Days Trial — 50 Stars", callback_data="vip:buy:3")
+    builder.button(text="🔥 7 Days (Best Value) — 100 Stars", callback_data="vip:buy:7")
+    builder.button(text="👑 1 Month VIP — 300 Stars", callback_data="vip:buy:30")
     builder.adjust(1)
     return builder.as_markup()
 
 
 def _plans_text() -> str:
     return (
-        "💎 <b>VIP COMPANION</b>\n\n"
-        "Choose your VIP duration:\n"
-        "⚡ 3 Days — 30 Telegram Stars\n"
-        "🔥 7 Days — 60 Telegram Stars\n"
-        "👑 30 Days — 150 Telegram Stars"
+        "Hey there! Welcome to my private VIP space. 💖✨\n"
+        "Standard chat has a daily message limit—inside Private VIP Chat, you get unlimited conversations, priority replies, and a dedicated AI companion experience whenever you want to talk. 🌙💬\n"
+        "🌍 I can chat with you in English, Hindi, Urdu, Chinese, Spanish, Arabic, and most other languages—just message me in yours!\n"
+        "Pick a plan below to unlock unlimited access right away! 👇"
     )
 
 
 @router.message(Command("vipcompanion"))
 async def vip_companion_command(message: Message):
     if message.chat.type != "private":
-        await message.answer("Please open ALEXA in a private chat to purchase VIP Companion.")
+        await message.answer("Please open ALEXA in a private chat to purchase Private VIP Chat.")
         return
     await message.answer(_plans_text(), parse_mode="HTML", reply_markup=vip_plans_keyboard())
 
@@ -54,7 +53,7 @@ async def vip_companion_command(message: Message):
 @router.callback_query(F.data == "vip:open")
 async def vip_companion_menu(callback: CallbackQuery):
     if not callback.message or callback.message.chat.type != "private":
-        await callback.answer("Open ALEXA in a private chat to view VIP Companion.", show_alert=True)
+        await callback.answer("Open ALEXA in a private chat to view Private VIP Chat.", show_alert=True)
         return
     try:
         await callback.message.edit_text(
@@ -103,7 +102,7 @@ async def vip_buy_plan(
     **kwargs,
 ):
     if not callback.message or callback.message.chat.type != "private":
-        await callback.answer("VIP Companion can only be purchased in a private chat.", show_alert=True)
+        await callback.answer("Private VIP Chat can only be purchased in a private chat.", show_alert=True)
         return
     try:
         days = int((callback.data or "").rsplit(":", 1)[1])
@@ -141,8 +140,8 @@ async def vip_buy_plan(
 
     await callback.bot.send_invoice(
         chat_id=callback.message.chat.id,
-        title=f"VIP Companion — {plan['label']}",
-        description=f"Activate ALEXA VIP Companion for {plan['label'].lower()}.",
+        title=f"Private VIP Chat — {plan['label']}",
+        description=f"Activate ALEXA Private VIP Chat for {plan['label'].lower()}.",
         payload=f"vip_companion:{days}:{user_id}",
         provider_token="",
         currency="XTR",
@@ -215,10 +214,8 @@ async def vip_payment_success(
 
         expiry_text = user.vip_expiry.strftime("%Y-%m-%d %H:%M UTC")
         await message.answer(
-            "🎉 <b>VIP COMPANION ACTIVATED!</b>\n\n"
-            f"💎 Plan: <b>{plan['label']}</b>\n"
-            f"📅 Active until: <b>{expiry_text}</b>\n\n"
-            "Your VIP time has been added to any remaining active VIP period.",
+            "Awesome! Your Private VIP Chat is now unlocked. 💖🎉\n"
+            "You now have unlimited messages with me in any language you like. How is your day going, and what would you like to talk about? 💬✨",
             parse_mode="HTML",
         )
     except Exception:
