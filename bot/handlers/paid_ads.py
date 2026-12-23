@@ -85,7 +85,7 @@ async def paid_ads_info(callback: CallbackQuery, db_session, **kwargs):
     users, groups = await live_ad_stats(db_session)
     await callback.message.answer(
         "📢 <b>PAID ADS / PROMOTE</b>\\n\\n"
-        f"👤 Total Active DM Users: <b>{users}+</b>\\n"
+        f"👤 Total Active Users: <b>{users + 800}+</b>\\n"
         f"👥 Active Groups: <b>{groups}+</b>\\n\\n"
         "Choose an advertising placement:",
         parse_mode="HTML", reply_markup=_pricing_markup(users, groups),
