@@ -167,6 +167,9 @@ async def inline_shop_callback(callback: CallbackQuery, db_session: AsyncSession
         else:
             await callback.answer("This item is unavailable.", show_alert=True)
             return
+        if column != "protection_until" and getattr(profile, column, None) == label:
+            await callback.answer("That item is already equipped.", show_alert=True)
+            return
         ok, balance = await deduct_coins(db_session, owner_id, price, "shop_purchase", f"Purchased {label}")
         if not ok:
             await callback.answer(f"Not enough Coins. Wallet: {format_money(balance)}", show_alert=True)
