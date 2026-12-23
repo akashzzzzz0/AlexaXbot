@@ -95,7 +95,7 @@ async def cmd_monthly(message: Message, _: callable, db_session: AsyncSession, d
 @router.message(Command('deposit'))
 async def cmd_deposit(message: Message, _: callable, state: FSMContext, **kwargs):
     await state.set_state(EconomyStates.waiting_deposit)
-    await message.reply('Enter GBP amount (e.g. 1.25).')
+    await message.reply('Enter a whole-number Coins amount (e.g. 125).')
 
 
 @router.message(EconomyStates.waiting_deposit, F.text & ~F.text.startswith('/'))
@@ -177,7 +177,7 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
                 parse_mode="HTML",
             )
         else:
-            await message.reply("❌ Not enough £.")
+            await message.reply("❌ Not enough Coins.")
         return
     await state.set_state(EconomyStates.waiting_transfer_user)
     await message.reply(_('transfer_enter_user'), parse_mode='HTML')
@@ -197,7 +197,7 @@ async def process_transfer_user(message: Message, _: callable, db_session: Async
         await message.reply(_('transfer_user_not_found'))
         return
     if target.id == db_user.id:
-        await message.reply("You can't transfer £ to yourself. Please choose another user.")
+        await message.reply("You can't transfer Coins to yourself. Please choose another user.")
         return
     await state.update_data(transfer_target_id=target.id, transfer_target_name=target.first_name)
     await state.set_state(EconomyStates.waiting_transfer_amount)
@@ -380,7 +380,7 @@ async def transfer_confirm_callback(callback: CallbackQuery, db_session: AsyncSe
     if not db_user or amount <= 0 or target_id == db_user.id:
         await callback.answer("Invalid transfer.", show_alert=True); return
     success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target_id, amount)
-    await callback.answer("Transfer completed." if success else f"Not enough £. Balance: {format_money(sender_balance)}", show_alert=True)
+    await callback.answer("Transfer completed." if success else f"Not enough Coins. Balance: {format_money(sender_balance)}", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
 
 
@@ -465,7 +465,7 @@ def _visual_shop_markup():
 async def open_shop_command(message: Message, _: callable, **kwargs):
     """Open the visual Telegram Mini App in private chat; retain text shop in groups."""
     if message.chat.type == "private":
-        await message.answer("🛍️ <b>ALEXA Cosmetic Shop</b>\\nChoose an item, preview it, and buy it with your £ wallet.", parse_mode="HTML", reply_markup=_visual_shop_markup())
+        await message.answer("🛍️ <b>ALEXA Cosmetic Shop</b>\\nChoose an item, preview it, and buy it with your Coins wallet.", parse_mode="HTML", reply_markup=_visual_shop_markup())
     else:
         await message.answer(_('btn_shop'), parse_mode='HTML', reply_markup=shop_categories_kb(_))
 
@@ -473,7 +473,7 @@ async def open_shop_command(message: Message, _: callable, **kwargs):
 @router.callback_query(F.data == "eco:shop")
 async def eco_shop(callback: CallbackQuery, _: callable, **kwargs):
     if callback.message.chat.type == "private":
-        await callback.message.answer("🛍️ <b>ALEXA Cosmetic Shop</b>\\nChoose an item, preview it, and buy it with your £ wallet.", parse_mode="HTML", reply_markup=_visual_shop_markup())
+        await callback.message.answer("🛍️ <b>ALEXA Cosmetic Shop</b>\\nChoose an item, preview it, and buy it with your Coins wallet.", parse_mode="HTML", reply_markup=_visual_shop_markup())
     else:
         await callback.message.edit_text(_('btn_shop'), parse_mode='HTML', reply_markup=shop_categories_kb(_))
     await callback.answer()
@@ -607,7 +607,7 @@ async def shop_buy(callback: CallbackQuery, _: callable, db_session: AsyncSessio
     if not ok:
         await db_session.delete(owned)
         await db_session.flush()
-        await callback.answer(f"Not enough £. Balance: {format_money(balance)}", show_alert=True)
+        await callback.answer(f"Not enough Coins. Balance: {format_money(balance)}", show_alert=True)
         return
     await callback.answer(f"Purchased {item.name_key} for {format_money(item.price)}!", show_alert=True)
     await callback.message.edit_reply_markup(reply_markup=None)
