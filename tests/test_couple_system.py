@@ -35,16 +35,10 @@ def test_self_pairing_is_rejected_and_mentions_are_html_escaped():
     )
 
 
-def test_couple_commands_and_menus_are_registered():
+def test_couple_commands_are_registered_without_menu_changes():
     handler = Path("bot/handlers/couples.py").read_text(encoding="utf-8")
-    help_text = Path("bot/handlers/help.py").read_text(encoding="utf-8")
-    games_menu = Path("bot/locales/en.json").read_text(encoding="utf-8")
-    command_menu = Path("bot/main.py").read_text(encoding="utf-8")
+    router_init = Path("bot/handlers/__init__.py").read_text(encoding="utf-8")
     assert 'Command("propose", "marry")' in handler
     assert 'Command("divorce")' in handler
     assert 'F.data.startswith("couple:")' in handler
-    for command in ("/propose", "/marry", "/divorce", "/profile", "/rob &lt;amount&gt;"):
-        assert command in help_text
-        assert command in games_menu
-    for command in ('("propose",', '("marry",', '("divorce",', '("profile",'):
-        assert command in command_menu
+    assert "router.include_router(couples.router)" in router_init
