@@ -50,6 +50,20 @@ async def active_welcome_sponsor(session):
     return row
 
 
+async def build_welcome_markup(bot, session):
+    """Build just the inline keyboard for an existing welcome message."""
+    sponsor = await active_welcome_sponsor(session)
+    bot_identity = await bot.get_me()
+    rows = []
+    if sponsor and sponsor.title and sponsor.url:
+        rows.append([InlineKeyboardButton(text=sponsor.title[:64], url=sponsor.url)])
+    rows.append([InlineKeyboardButton(
+        text="➕ Add Alexa to Your Group",
+        url=f"https://t.me/{bot_identity.username}?startgroup=true",
+    )])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def _owner_menu():
     builder = InlineKeyboardBuilder()
     builder.button(text="➕ Set Welcome Sponsor Ad", callback_data="owner:welcome_sponsor:set")
@@ -169,6 +183,9 @@ async def welcome_sponsor_paid_input(message: Message, state: FSMContext, db_ses
         )
         return
     title, url, days, username = parsed
+    if days != 7:
+        await message.answer("The paid Welcome Sponsor package is fixed at 7 days.")
+        return
     data = await state.get_data()
     charge_id = data.get("welcome_ad_charge_id")
     if charge_id:
