@@ -285,6 +285,15 @@ async def on_startup(bot) -> None:
 
     if db_ok:
         try:
+            from bot.handlers.welcome_sponsor import start_welcome_sponsor_expiry_monitor
+            task = start_welcome_sponsor_expiry_monitor(bot)
+            object.__setattr__(bot, "_welcome_sponsor_expiry_task", task)
+            logger.info("Welcome sponsor expiry monitor started")
+        except Exception as exc:
+            logger.warning("Welcome sponsor expiry monitor could not start", error=str(exc))
+
+    if db_ok:
+        try:
             from bot.services.group_broadcast import start_group_broadcast_worker
             task = start_group_broadcast_worker(bot)
             object.__setattr__(bot, "_group_broadcast_worker_task", task)
@@ -326,6 +335,13 @@ async def on_shutdown(bot, runner) -> None:
         broadcast_task.cancel()
         try:
             await broadcast_task
+        except asyncio.CancelledError:
+            pass
+    welcome_sponsor_task = getattr(bot, "_welcome_sponsor_expiry_task", None)
+    if welcome_sponsor_task is not None and not welcome_sponsor_task.done():
+        welcome_sponsor_task.cancel()
+        try:
+            await welcome_sponsor_task
         except asyncio.CancelledError:
             pass
     group_broadcast_task = getattr(bot, "_group_broadcast_worker_task", None)
