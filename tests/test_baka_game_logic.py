@@ -24,11 +24,20 @@ def test_protection_star_prices_are_exact():
     assert game.PROTECT_STARS_PRICES == {7: 50, 30: 150}
 
 
-def test_virtual_protection_duration_and_rob_limits_are_bounded():
+def test_virtual_protection_and_revive_costs_are_bounded():
     assert game.PROTECT_COIN_COST == 500
     assert game.REVIVE_COIN_COST == 250
-    assert game.ROB_COOLDOWN_SECONDS == 30 * 60
-    assert game.ROB_DAILY_LIMIT == 5
+
+
+def test_kill_and_rob_have_no_cooldown_or_daily_limit():
+    source = Path("bot/handlers/alexa_games.py").read_text(encoding="utf-8")
+    rob_source = source.split('@router.message(Command("rob"))', 1)[1].split(
+        '@router.message(Command("revive"))', 1
+    )[0]
+    assert "ROB_COOLDOWN_SECONDS" not in source
+    assert "ROB_DAILY_LIMIT" not in source
+    assert "last_rob_at" not in rob_source
+    assert "rob_attempt" not in rob_source
 
 
 def test_expired_death_auto_revives_and_clears_deadline():
@@ -62,8 +71,8 @@ def test_existing_game_commands_remain_single_handlers_and_wallet_only_rob():
     )[0]
     assert "victim_wallet.balance" in rob_source
     assert "bank_balance" not in rob_source
-    assert "ROB_DAILY_LIMIT" in rob_source
-    assert "ROB_COOLDOWN_SECONDS" in rob_source
+    assert "ROB_DAILY_LIMIT" not in rob_source
+    assert "ROB_COOLDOWN_SECONDS" not in rob_source
 
 def test_exact_robbery_amount_validation_and_cap():
     assert game.ROB_AMOUNT_MAX == 1_000_000
@@ -75,3 +84,34 @@ def test_coin_values_are_not_scaled_for_display_or_input():
     assert format_money(360) == "360 Coins"
     assert parse_money("360") == 360
     assert parse_money("3.60") is None
+
+
+
+def test_game_premium_schema_and_prices():
+    from bot.database.models import User
+    assert "game_premium_until" in User.__table__.c
+    assert User.__table__.c.game_premium_until.nullable
+    assert game._game_premium_active(
+        SimpleNamespace(game_premium_until=datetime.now(timezone.utc) + timedelta(days=1))
+    )
+    assert not game._game_premium_active(SimpleNamespace(game_premium_until=None))
+
+
+def test_shield_check_and_purchase_callbacks_are_private_premium_gated():
+    source = Path("bot/handlers/alexa_games.py").read_text(encoding="utf-8")
+    assert 'F.data.startswith("check_shield:")' in source
+    assert 'F.data.in_({"buy_game_prem:3", "buy_game_prem:7"})' in source
+    assert "show_alert=True" in source
+    assert "12,000 Coins" in source
+    assert "25,000 Coins" in source
+
+
+def test_balance_hides_exact_shield_time_and_uses_check_button():
+    source = Path("bot/handlers/alexa_games.py").read_text(encoding="utf-8")
+    bal = source.split('@router.message(Command("bal"))', 1)[1].split(
+        '@router.message(Command("profile"))', 1
+    )[0]
+    assert 'shield_text = "Active" if shield_active else "None"' in bal
+    assert "_shield_keyboard(account.id) if shield_active else None" in bal
+    assert '<b>Total Net Worth:</b>' in bal
+    assert '<b>Balance:</b>' not in bal
