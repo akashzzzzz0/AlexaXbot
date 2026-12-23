@@ -64,7 +64,7 @@ def _category_keyboard(category: str, user_id: int) -> InlineKeyboardMarkup:
             rows.append([InlineKeyboardButton(text=f"{label} — {format_money(price)}", callback_data=f"is:buy:badge:{key}:{user_id}")])
     else:
         rows.extend([
-            [InlineKeyboardButton(text="24h Coin Shield — 500 Coins", callback_data=f"is:buy:shield24:{user_id}")],
+            [InlineKeyboardButton(text="24h Coin Shield — 500 Coins", callback_data=f"is:buy:shield24:24h:{user_id}")],
             [InlineKeyboardButton(text="7d Shield — 50 ⭐", callback_data=f"is:stars:7:{user_id}")],
             [InlineKeyboardButton(text="30d Shield — 150 ⭐", callback_data=f"is:stars:30:{user_id}")],
         ])
