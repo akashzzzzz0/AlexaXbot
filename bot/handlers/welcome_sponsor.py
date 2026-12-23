@@ -1,5 +1,7 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
+from html import escape
+import re
 from urllib.parse import urlparse
 
 from aiogram import Router, F
@@ -133,9 +135,7 @@ def _parse_ad_submission(raw):
         return None
     if not 1 <= days <= 365:
         return None
-    if username and not username.startswith("@"):
-        return None
-    if len(username) > 64:
+    if username and not re.fullmatch(r"@[A-Za-z0-9_]{5,32}", username):
         return None
     return title, url, days, username or None
 
@@ -163,7 +163,7 @@ async def welcome_sponsor_set_input(message: Message, state: FSMContext, db_sess
         advertiser_user_id=message.from_user.id,
     )
     await state.clear()
-    await message.answer(f"✅ Welcome sponsor button <b>{title}</b> is active for {days} day(s).", parse_mode="HTML")
+    await message.answer(f"✅ Welcome sponsor button <b>{escape(title)}</b> is active for {days} day(s).", parse_mode="HTML")
 
 
 @router.message(WelcomeSponsorStates.waiting_paid_submission)
@@ -242,12 +242,15 @@ async def welcome_sponsor_paid_review(callback: CallbackQuery, db_session):
         await callback.answer("This submission was already processed.", show_alert=True)
         return
     if action == "welcome_ad" and _kind == "approve":
-        await _activate_ad(
-            db_session, title=row.title, url=row.url, days=7,
-            username=row.client_username, advertiser_user_id=row.advertiser_user_id,
-            payment_charge_id=row.payment_charge_id,
+        now = datetime.now(timezone.utc)
+        await db_session.execute(
+            update(WelcomeSponsorAd)
+            .where(WelcomeSponsorAd.status == "active")
+            .values(status="replaced")
         )
-        row.status = "approved"
+        row.status = "active"
+        row.expiry = now + timedelta(days=7)
+        row.expiry_notified = False
         await db_session.commit()
         try:
             await callback.bot.send_message(row.advertiser_user_id, "✅ Your 7-day Welcome Sponsor Ad is approved and active.")
@@ -349,7 +352,7 @@ async def welcome_sponsor_expiry_loop(bot):
                         await bot.send_message(
                             owner_id,
                             f"⏰ Welcome Sponsor Ad expired.\nAd: <code>#{ad_id}</code>\n"
-                            f"Title: <b>{title}</b>\nClient: {username or 'Not supplied'}",
+                            f"Title: <b>{escape(title)}</b>\nClient: {escape(username or 'Not supplied')}",
                             parse_mode="HTML",
                         )
                     except Exception:
