@@ -25,7 +25,7 @@ def test_protection_star_prices_are_exact():
 
 
 def test_virtual_protection_duration_and_rob_limits_are_bounded():
-    assert game.PROTECT_COIN_COST == 1000
+    assert game.PROTECT_COIN_COST == 500
     assert game.ROB_COOLDOWN_SECONDS == 30 * 60
     assert game.ROB_DAILY_LIMIT == 5
 
@@ -67,3 +67,10 @@ def test_existing_game_commands_remain_single_handlers_and_wallet_only_rob():
 def test_exact_robbery_amount_validation_and_cap():
     assert game.ROB_AMOUNT_MAX == 1_000_000
     assert game._robbery_amount(10_000, 10) == 1_000
+
+
+def test_coin_values_are_not_scaled_for_display_or_input():
+    from bot.utils.helpers import format_money, parse_money
+    assert format_money(360) == "360 Coins"
+    assert parse_money("360") == 360
+    assert parse_money("3.60") is None
