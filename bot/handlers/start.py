@@ -73,7 +73,7 @@ async def _send_add_group_prompt(message: Message, db_user=None, user=None, db_s
             InlineKeyboardButton(text="📢 Updates Channel", url="https://t.me/+X5aelUHksVRlODQ8"),
         ],
         [
-            InlineKeyboardButton(text="💎 VIP Companion", callback_data="vip:open"),
+            InlineKeyboardButton(text="💖 Private VIP Chat", callback_data="vip:open"),
             InlineKeyboardButton(text="📢 Paid Ads / Promote", callback_data="paid_ads_info"),
         ],
     ]
