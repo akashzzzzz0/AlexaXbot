@@ -437,6 +437,7 @@ async def kill(message: Message, db_session: AsyncSession, db_user, **kwargs):
     victim_name = escape(target.first_name or "Player")
     scene = random.choice(_KILL_SCENES).format(killer=killer_name, victim=victim_name)
     await message.reply(
+        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> '
         f"{scene}\n\n"
         f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Reward:</b> {format_money(125)} '
         f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>+7 XP</b>\n'
