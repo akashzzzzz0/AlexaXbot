@@ -3,8 +3,8 @@ from typing import Optional, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, or_, func
 from sqlalchemy.exc import IntegrityError
-from bot.database.models import Wallet, Transaction, Referral
-from bot.services.user_service import get_or_create_wallet
+from bot.database.models import Wallet, Transaction, Referral, Economy
+from bot.services.user_service import get_or_create_wallet, get_or_create_economy
 from bot.config import settings
 import structlog
 
@@ -174,10 +174,43 @@ async def _claim_periodic_reward(
 
 
 async def claim_daily_reward(session: AsyncSession, user_id: int) -> Tuple[bool, int, Optional[datetime]]:
-    return await _claim_periodic_reward(
-        session, user_id, field="last_daily", cooldown=timedelta(hours=24),
-        amount=settings.DAILY_REWARD, tx_type="daily_reward", description="Daily reward",
+    """Award 500–1,000 Coins plus a small consecutive-day streak bonus."""
+    import random
+
+    wallet = await get_or_create_wallet(session, user_id)
+    economy = await get_or_create_economy(session, user_id)
+    now = datetime.now(timezone.utc)
+    last_streak = economy.last_streak_date
+    if last_streak is not None and last_streak.tzinfo is None:
+        last_streak = last_streak.replace(tzinfo=timezone.utc)
+    yesterday = (now - timedelta(days=1)).date()
+    streak = (economy.streak_days or 0) + 1 if last_streak and last_streak.date() == yesterday else 1
+    base_reward = random.randint(500, 1000)
+    streak_bonus = min(max(streak - 1, 0) * 10, 100)
+    amount = base_reward + streak_bonus
+    result = await session.execute(
+        update(Wallet)
+        .where(
+            Wallet.id == wallet.id,
+            or_(Wallet.last_daily.is_(None), Wallet.last_daily <= now - timedelta(hours=24)),
+        )
+        .values(
+            last_daily=now,
+            balance=func.coalesce(Wallet.balance, 0) + amount,
+            total_earned=func.coalesce(Wallet.total_earned, 0) + amount,
+        )
+        .execution_options(synchronize_session=False)
     )
+    await session.refresh(wallet)
+    if not result.rowcount:
+        last = wallet.last_daily
+        if last is not None and last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        return False, 0, (last + timedelta(hours=24)) if last else now + timedelta(hours=24)
+    economy.streak_days = streak
+    economy.last_streak_date = now
+    session.add(Transaction(wallet_id=wallet.id, amount=amount, type="daily_reward", description=f"Daily reward ({base_reward} + {streak_bonus} streak bonus)"))
+    return True, amount, None
 
 
 async def claim_weekly_reward(session: AsyncSession, user_id: int) -> Tuple[bool, int, Optional[datetime]]:

@@ -1,4 +1,4 @@
-"""ALEXA legacy £-game commands; all actions affect virtual bot £ only."""
+"""ALEXA virtual coin game commands."""
 import random
 import secrets
 from io import BytesIO
@@ -13,12 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot.config import settings
 from bot.database.models import User, Wallet, Transaction, Economy, GameProfile, UserShopItem, ShopItem, EliteProfile, ProtectionReminder
 from bot.services.user_service import get_or_create_wallet, get_or_create_economy, add_xp
+from bot.services.couple_service import get_couple_partner, format_user_mention
 from bot.services.economy_service import add_coins, deduct_coins
 from bot.utils.helpers import parse_duration, format_number, format_money, format_duration, calculate_level, xp_for_level
 
 router = Router()
 
-PROTECT_COIN_COST = 1000
+PROTECT_COIN_COST = 500
+REVIVE_COIN_COST = 250
 PROTECT_STARS_PRICES = {7: 50, 30: 150}
 ROB_COOLDOWN_SECONDS = 30 * 60
 ROB_DAILY_LIMIT = 5
@@ -202,8 +204,13 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
     rank_position = int(higher_kill_scores or 0) + 1
     status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else 'Alive 💚')
     name = escape(account.first_name or "User")
+    partner = await get_couple_partner(db_session, account.id)
+    partner_text = format_user_mention(partner) if partner else "None"
     await message.reply(
         f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Name:</b> {name}\n'
+        f'<b>Partner:</b> {partner_text}\n'
+        f'<b>Title:</b> {escape(game_profile.equipped_title or "None")}\n'
+        f'<b>Badge:</b> {escape(game_profile.equipped_badge or "None")}\n'
         f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Balance:</b> {format_money(wallet.balance or 0)}\n'
         f'<tg-emoji emoji-id="5280769763398671636">🏆</tg-emoji> <b>Rank:</b> {rank_position}\n'
         f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>Level {level}:</b> {format_number(level_progress)}/{format_number(level_required)} XP\n'
@@ -233,8 +240,13 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
     is_dead = await _refresh_life(game_profile)
     name = escape(account.first_name or "Player")
     status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else 'Alive 💚')
+    partner = await get_couple_partner(db_session, account.id)
+    partner_text = format_user_mention(partner) if partner else "None"
     await message.reply(
         f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Profile:</b> {name}\n'
+        f'<b>Partner:</b> {partner_text}\n'
+        f'<b>Title:</b> {escape(game_profile.equipped_title or "None")}\n'
+        f'<b>Badge:</b> {escape(game_profile.equipped_badge or "None")}\n'
         f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Wallet:</b> {format_money(wallet.balance or 0)}\n'
         f'<b>Bank:</b> {format_money(wallet.bank_balance or 0)}\n'
         f'<b>Status:</b> {status}\n'
@@ -261,8 +273,7 @@ async def protect(message: Message, _: callable, db_session: AsyncSession, db_us
         )
         return
     expires_at = now + timedelta(days=1)
-    vip_free = _vip_active(db_user, now)
-    cost = 0 if vip_free else PROTECT_COIN_COST
+    cost = PROTECT_COIN_COST
     if cost:
         ok, balance = await deduct_coins(db_session, db_user.id, cost, "protection", "Protection for 24 hours")
         if not ok:
@@ -275,7 +286,7 @@ async def protect(message: Message, _: callable, db_session: AsyncSession, db_us
     row.protection_until = expires_at
     await message.reply(
         '<tg-emoji emoji-id="6086672466132865380">🛡</tg-emoji> '
-        + ("Active VIP perk: your 24-hour shield is free!" if vip_free else f"Protection enabled for 24 hours. Cost: {format_money(cost)}.")
+        + f"Protection enabled for 24 hours. Cost: {format_money(cost)}."
         + "\n\nUpgrade your shield with Telegram Stars:",
         parse_mode="HTML", reply_markup=_protect_keyboard(),
     )
@@ -387,7 +398,8 @@ async def kill(message: Message, db_session: AsyncSession, db_user, **kwargs):
     victim.dead_until = now + DEATH_DURATION
     killer.kills = (killer.kills or 0) + 1
     killer.last_kill_at = now
-    await add_coins(db_session, db_user.id, 125, "kill_reward", f"Virtual kill reward for defeating user {target.id}")
+    reward = random.randint(100, 300)
+    await add_coins(db_session, db_user.id, reward, "kill_reward", f"Virtual game reward for defeating user {target.id}")
     await add_xp(db_session, db_user.id, 7)
     killer_name = escape(db_user.first_name or "Player")
     victim_name = escape(target.first_name or "Player")
@@ -395,7 +407,7 @@ async def kill(message: Message, db_session: AsyncSession, db_user, **kwargs):
     await message.reply(
         f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> '
         f"{scene}\n\n"
-        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Reward:</b> {format_money(125)} '
+        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Reward:</b> {format_money(reward)} '
         f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>+7 XP</b>\n'
         "💀 Target is down for 2 hours. Use /revive to bring them back.",
         parse_mode="HTML",
@@ -526,12 +538,12 @@ async def revive(message: Message, db_session: AsyncSession, db_user, **kwargs):
         await message.reply("✨ That player is already alive. No revival needed!")
         return
     ok, balance = await deduct_coins(
-        db_session, db_user.id, settings.REVIVE_COST, "revive",
+        db_session, db_user.id, REVIVE_COIN_COST, "revive",
         f"Revived game profile {player.id}",
     )
     if not ok:
         await message.reply(
-            f"Revival costs {format_money(settings.REVIVE_COST)}. Your wallet balance: {format_money(balance)}."
+            f"Revival costs {format_money(REVIVE_COIN_COST)}. Your wallet balance: {format_money(balance)}."
         )
         return
     row.deaths = 0
@@ -542,7 +554,7 @@ async def revive(message: Message, db_session: AsyncSession, db_user, **kwargs):
     else:
         scene = f"🌟 <b>REVIVAL SUCCESS!</b> {escape(player.first_name or 'Player')} has returned to the arena!"
     await message.reply(
-        f"{scene}\n💰 Revival fee: {format_money(settings.REVIVE_COST)}",
+        f"{scene}\n💰 Revival fee: {format_money(REVIVE_COIN_COST)}",
         parse_mode="HTML",
     )
 
@@ -619,7 +631,7 @@ async def toprob(message: Message, db_session: AsyncSession, **kwargs):
 
 @router.message(Command("task"))
 async def task(message: Message, _: callable, **kwargs):
-    await message.reply("🎯 <b>Tasks</b>\n/daily — claim daily £\n/weekly — claim weekly £\n/monthly — claim monthly £\n/games — open games menu\n/mission buttons show configured missions.", parse_mode="HTML")
+    await message.reply("🎯 <b>Tasks</b>\n/daily — claim daily Coins\n/weekly — claim weekly Coins\n/monthly — claim monthly Coins\n/games — open games menu\n/mission buttons show configured missions.", parse_mode="HTML")
 
 @router.message(Command("items"))
 async def items(message: Message, db_session: AsyncSession, db_user, **kwargs):

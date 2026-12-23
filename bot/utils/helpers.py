@@ -42,28 +42,26 @@ def format_number(n: int) -> str:
     return str(n)
 
 
-def format_money(amount_pence: int) -> str:
-    """Format stored minor units as GBP; 100 pence = £1.00."""
-    value = int(amount_pence or 0)
-    sign = "-" if value < 0 else ""
-    pounds, pence = divmod(abs(value), 100)
-    return f"{sign}£{pounds:,}.{pence:02d}"
+def format_money(amount_coins: int) -> str:
+    """Format the stored integer wallet value without scaling or conversion."""
+    value = int(amount_coins or 0)
+    return f"{value:,} Coins"
 
 
 def parse_money(value: str, *, allow_zero: bool = False) -> Optional[int]:
-    """Parse a GBP amount (e.g. '1.25') into integer pence."""
-    from decimal import Decimal, InvalidOperation
+    """Parse a whole-number Coins amount; balances remain unchanged integers."""
+    import re
 
-    try:
-        amount = Decimal(value.strip().replace(",", "").replace("£", ""))
-        if not amount.is_finite() or amount < 0 or (amount == 0 and not allow_zero) or amount.as_tuple().exponent < -2:
-            return None
-        pence = amount * 100
-        if pence != pence.to_integral_value():
-            return None
-        return int(pence)
-    except (InvalidOperation, ValueError, AttributeError):
+    raw = str(value or "").strip().replace(",", "").replace("_", "")
+    raw = re.sub(r"(?i)\s*coins?$", "", raw).strip()
+    if raw.startswith(("£", "€")):
+        raw = raw[1:].strip()
+    if not raw.isdigit():
         return None
+    amount = int(raw)
+    if amount < 0 or (amount == 0 and not allow_zero):
+        return None
+    return amount
 
 
 def xp_for_level(level: int) -> int:
