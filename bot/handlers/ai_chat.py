@@ -839,12 +839,7 @@ async def alexa_ai_chat(
         # Every group message reaching this point explicitly addressed Alexa.
         # VIP private messages always use the VIP Groq/Cloudflare route, including greetings.
         local_greeting = None if vip_mode else _local_greeting_reply(text)
-        addressed_to_other = (
-            is_group and _message_is_addressed_to_another_member(message, text)
-        )
-        if addressed_to_other:
-            items = []
-        elif local_greeting:
+        if local_greeting:
             items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
         else:
             if is_group:
