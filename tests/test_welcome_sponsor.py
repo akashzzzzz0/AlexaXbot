@@ -58,7 +58,10 @@ class WelcomeSponsorTests(unittest.IsolatedAsyncioTestCase):
             old = await session.scalar(select(WelcomeSponsorAd).where(WelcomeSponsorAd.title == "Old"))
             self.assertEqual(old.status, "replaced")
             self.assertEqual(new.status, "active")
-            self.assertGreater(new.expiry, datetime.now(timezone.utc))
+            expiry = new.expiry
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+            self.assertGreater(expiry, datetime.now(timezone.utc))
 
     async def test_welcome_markup_has_sponsor_above_permanent_add_button(self):
         class FakeBot:
