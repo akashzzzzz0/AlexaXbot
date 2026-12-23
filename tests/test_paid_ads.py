@@ -12,7 +12,7 @@ class PaidAdsPricingTests(unittest.TestCase):
     def test_dm_button_uses_same_display_count_offset(self):
         markup = _pricing_markup(3498, 12)
         dm_button = markup.inline_keyboard[1][0]
-        self.assertIn("4298+ Users", dm_button.text)
+        self.assertIn("4,298+ Active Users", dm_button.text)
 
     def test_published_package_prices_are_fixed(self):
         self.assertEqual(calculate_prices(0, 0), {
