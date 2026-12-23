@@ -1,4 +1,4 @@
-"""Low-overhead in-chat shop for Baka profile cosmetics and shields."""
+"""Low-overhead in-chat shop for Alexa profile cosmetics and shields."""
 import secrets
 from datetime import datetime, timedelta, timezone
 from html import escape
@@ -79,7 +79,7 @@ async def _show_shop(message: Message, session: AsyncSession, user_id: int):
     title = escape(profile.equipped_title or "None")
     badge = escape(profile.equipped_badge or "None")
     await message.reply(
-        "🛍️ <b>BAKA COIN SHOP</b>\n"
+        "🛍️ <b>ALEXA SHOP</b>\n"
         f"💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\n"
         f"👑 Equipped Title: <b>{title}</b>\n"
         f"🎖️ Equipped Badge: <b>{badge}</b>\n\n"
@@ -125,7 +125,7 @@ async def inline_shop_callback(callback: CallbackQuery, db_session: AsyncSession
     if action == "home":
         wallet = await get_or_create_wallet(db_session, owner_id)
         await callback.message.edit_text(
-            f"🛍️ <b>BAKA COIN SHOP</b>\n💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\n\nChoose a category:",
+            f"🛍️ <b>ALEXA SHOP</b>\n💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\n\nChoose a category:",
             parse_mode="HTML", reply_markup=_main_keyboard(owner_id),
         )
         await callback.answer()
