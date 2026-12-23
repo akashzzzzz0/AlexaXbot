@@ -20,6 +20,7 @@ from bot.utils.helpers import parse_duration, format_number, format_money, forma
 router = Router()
 
 PROTECT_COIN_COST = 500
+REVIVE_COIN_COST = 250
 PROTECT_STARS_PRICES = {7: 50, 30: 150}
 ROB_COOLDOWN_SECONDS = 30 * 60
 ROB_DAILY_LIMIT = 5
@@ -538,12 +539,12 @@ async def revive(message: Message, db_session: AsyncSession, db_user, **kwargs):
         await message.reply("✨ That player is already alive. No revival needed!")
         return
     ok, balance = await deduct_coins(
-        db_session, db_user.id, settings.REVIVE_COST, "revive",
+        db_session, db_user.id, REVIVE_COIN_COST, "revive",
         f"Revived game profile {player.id}",
     )
     if not ok:
         await message.reply(
-            f"Revival costs {format_money(settings.REVIVE_COST)}. Your wallet balance: {format_money(balance)}."
+            f"Revival costs {format_money(REVIVE_COIN_COST)}. Your wallet balance: {format_money(balance)}."
         )
         return
     row.deaths = 0
@@ -554,7 +555,7 @@ async def revive(message: Message, db_session: AsyncSession, db_user, **kwargs):
     else:
         scene = f"🌟 <b>REVIVAL SUCCESS!</b> {escape(player.first_name or 'Player')} has returned to the arena!"
     await message.reply(
-        f"{scene}\n💰 Revival fee: {format_money(settings.REVIVE_COST)}",
+        f"{scene}\n💰 Revival fee: {format_money(REVIVE_COIN_COST)}",
         parse_mode="HTML",
     )
 
