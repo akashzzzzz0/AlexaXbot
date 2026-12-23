@@ -725,7 +725,7 @@ async def _render_player_top(message, db_session, tab):
         else: amount = str(gp.successful_robs or 0)
         lines.append(f"{index}. {format_display_name(user, gp)}{format_active_title(gp)} — <b>{amount}</b>")
     if not rows: lines.append("No scores yet.")
-    await message.answer("\\n".join(lines), parse_mode="HTML", reply_markup=_top_keyboard(tab))
+    await message.answer("\n".join(lines), parse_mode="HTML", reply_markup=_top_keyboard(tab))
 
 @router.callback_query(F.data.startswith("top_tab:"))
 async def player_top_tab(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
@@ -748,7 +748,7 @@ async def player_top_tab(callback: CallbackQuery, db_session: AsyncSession, **kw
         amount = format_money((wallet.balance or 0) + (wallet.bank_balance or 0)) if tab == "rich" else str((gp.kills if tab == "killers" else gp.successful_robs) or 0)
         lines.append(f"{index}. {format_display_name(user, gp)}{format_active_title(gp)} — <b>{amount}</b>")
     if not rows: lines.append("No scores yet.")
-    await callback.message.edit_text("\\n".join(lines), parse_mode="HTML", reply_markup=_top_keyboard(tab))
+    await callback.message.edit_text("\n".join(lines), parse_mode="HTML", reply_markup=_top_keyboard(tab))
     await callback.answer()
 
 @router.message(Command("task"))
