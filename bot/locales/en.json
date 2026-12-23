@@ -161,7 +161,7 @@
   "wins_unit": "wins",
   "participants_unit": "participants",
   "no_data": "📭 No data available yet.",
-  "my_stats_text": "👤 <b>{name}</b>\n\n⭐ Level: <b>{level}</b>\n📊 XP: <b>{xp}</b> / <b>{xp_needed}</b>\n{bar}\n💫 Total XP: <b>{total_xp}</b>\n\n💰 Balance: <b>{balance}</b>\n🏦 Bank: <b>{bank}</b>\n\n⭐ Reputation: +{pos_rep} / -{neg_rep}\n⚔️ Duels: {wins}W/{losses}L ({winrate}% WR)",
+  "my_stats_text": "👤 <b>{name}</b>\n\n⭐ Level: <b>{level}</b>\n📊 XP: <b>{xp}</b> / <b>{xp_needed}</b>\n{bar}\n💫 Total XP: <b>{total_xp}</b>\n\n💰 Balance: <b>{balance} Coins</b>\n🏦 Bank: <b>{bank} Coins</b>\n\n⭐ Reputation: +{pos_rep} / -{neg_rep}\n⚔️ Duels: {wins}W/{losses}L ({winrate}% WR)",
   "active_members_title": "🔥 <b>Most Active Members</b>",
   "daily_stats_text": "📅 <b>Daily Statistics</b>\n\n👥 Total Users: <b>{total_users}</b>\n🆕 New Today: <b>{new_users}</b>\n⚡ Actions (24h): <b>{actions}</b>",
   "group_growth_text": "📈 <b>{title} — Growth</b>\n\n👥 Members: <b>{members}</b>\n💾 Tracked: <b>{db_members}</b>",
