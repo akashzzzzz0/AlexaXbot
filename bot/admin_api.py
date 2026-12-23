@@ -2654,7 +2654,6 @@ async def shop_unequip_handler(request):
 
 def setup_admin_routes(app):
     # Cosmetic Shop Mini App is independent of the retired Owner Mini App.
-    app.router.add_get("/shop", shop_app_handler)
     app.router.add_get("/shop/api/catalog", shop_catalog_handler)
     app.router.add_post("/shop/api/purchase", shop_purchase_handler)
     app.router.add_post("/shop/api/equip", shop_equip_handler)
