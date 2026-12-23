@@ -3,7 +3,7 @@ import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from aiogram import Router, F, Bot
-from aiogram.types import CallbackQuery, Message, BotCommand, BotCommandScopeDefault, BotCommandScopeChat, ReplyParameters
+from aiogram.types import CallbackQuery, Message, BotCommand, BotCommandScopeDefault, BotCommandScopeChat, ReplyParameters, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.exceptions import TelegramRetryAfter, TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -226,15 +226,15 @@ async def _verified_group_promotion_targets(bot: Bot, groups, session: AsyncSess
     deferred_ids = {int(group.telegram_chat_id or group.id) for group in unverified} - confirmed_ids
     return candidates, unavailable, len(deferred_ids)
 
-async def _copy_owner_promotion_message(message: Message, bot: Bot, chat_id: int):
-    """Copy an owner message; fall back to resending its payload when copyMessage is refused."""
+async def _copy_owner_promotion_message(message: Message, bot: Bot, chat_id: int, reply_markup=None):
+    """Copy an owner message with an optional broadcast button; preserve fallback delivery."""
     try:
-        return await message.copy_to(chat_id=chat_id)
+        return await message.copy_to(chat_id=chat_id, reply_markup=reply_markup)
     except TelegramBadRequest as exc:
         if "message can't be copied" not in str(exc).lower():
             raise
 
-        markup = getattr(message, "reply_markup", None)
+        markup = reply_markup if reply_markup is not None else getattr(message, "reply_markup", None)
         if message.text is not None:
             return await bot.send_message(
                 chat_id=chat_id,
@@ -298,6 +298,7 @@ async def _copy_owner_promotion_message(message: Message, bot: Bot, chat_id: int
 class OwnerStates(StatesGroup):
     waiting_broadcast = State()
     waiting_group_promotion = State()
+    waiting_group_promotion_button = State()
     waiting_unban_user_id = State()
     waiting_unmute_user_id = State()
     waiting_purge_range = State()
@@ -2292,17 +2293,43 @@ async def start_group_promotion(callback: CallbackQuery, _: callable, state: FSM
     if not is_owner(callback.from_user.id):
         await callback.answer("Not available.", show_alert=True)
         return
-    await state.set_state(OwnerStates.waiting_group_promotion)
+    await state.set_state(OwnerStates.waiting_group_promotion_button)
     await callback.message.answer(
-        "📣 <b>OWNER GROUP PROMOTION</b>\n\n"
-        "Send one message and ALEXA will copy it to every active group where Alexa is present. "
-        "This owner promotion is separate from DM verification requests and channel publishing.\n\n"
-        ""
-        "Text, photos, videos and supported Telegram media can be copied.\n"
-        "Send /cancel to stop.",
+        "📣 <b>OWNER GROUP BROADCAST</b>\n\n"
+        "Optional inline URL button bhejne ke liye is format mein send karein:\n"
+        "<code>Button Title | https://t.me/link</code>\n\n"
+        "Button nahi chahiye to <code>/skip</code> bhejein.\n"
+        "Uske baad broadcast message send karein. Cancel: <code>/cancel</code>",
         parse_mode="HTML",
     )
     await callback.answer()
+
+
+@router.message(OwnerStates.waiting_group_promotion_button)
+async def process_group_promotion_button(message: Message, state: FSMContext):
+    if not is_owner(message.from_user.id) or message.chat.type != "private":
+        await state.clear()
+        return
+    value = (message.text or "").strip()
+    if value.lower() == "/cancel":
+        await state.clear()
+        await message.answer("📣 Global group broadcast cancelled.")
+        return
+    if value.lower() == "/skip":
+        await state.update_data(group_promotion_button_title=None, group_promotion_button_url=None)
+    else:
+        if "|" not in value:
+            await message.answer('Format: <code>Button Title | https://t.me/link</code> ya <code>/skip</code>.', parse_mode="HTML")
+            return
+        title, url = (part.strip() for part in value.split("|", 1))
+        from urllib.parse import urlparse
+        parsed = urlparse(url)
+        if not title or len(title) > 64 or parsed.scheme not in ("http", "https") or not parsed.netloc:
+            await message.answer("Button title (1–64 characters) aur valid http/https URL bhejein, ya /skip karein.")
+            return
+        await state.update_data(group_promotion_button_title=title, group_promotion_button_url=url)
+    await state.set_state(OwnerStates.waiting_group_promotion)
+    await message.answer("Ab woh message bhejein jo har active group mein post karna hai. Cancel: /cancel")
 
 
 @router.message(OwnerStates.waiting_group_promotion)
@@ -2339,25 +2366,33 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
         migration_retried = False
         delivery_error_recorded = False
 
-        for attempt in range(5):
+        while True:
             try:
-                await _copy_owner_promotion_message(message, bot, target_id)
+                data = await state.get_data()
+                button_title = data.get("group_promotion_button_title")
+                button_url = data.get("group_promotion_button_url")
+                reply_markup = (
+                    InlineKeyboardMarkup(inline_keyboard=[
+                        [InlineKeyboardButton(text=button_title, url=button_url)]
+                    ])
+                    if button_title and button_url else None
+                )
+                await _copy_owner_promotion_message(message, bot, target_id, reply_markup=reply_markup)
                 delivered = True
                 sent += 1
                 break
             except TelegramRetryAfter as exc:
                 last_error = exc
-                wait_seconds = max(1, int(exc.retry_after)) + 1
+                wait_seconds = max(1.0, float(exc.retry_after))
                 logger.warning(
-                    "Owner group broadcast rate limited; retrying",
+                    "Owner group broadcast rate limited; waiting before retry",
                     group_id=group.id,
                     target_chat_id=target_id,
                     group_title=group_name,
                     retry_after=wait_seconds,
-                    attempt=attempt + 1,
                 )
-                if attempt < 4:
-                    await asyncio.sleep(wait_seconds)
+                await asyncio.sleep(wait_seconds)
+                continue
             except TelegramBadRequest as exc:
                 last_error = exc
                 migrated_id = _migrated_supergroup_id(exc)
@@ -2416,7 +2451,7 @@ async def process_group_promotion(message: Message, _: callable, db_session: Asy
         if not delivered and not delivery_error_recorded:
             failed.append((group_name, str(last_error)[:180] if last_error else "delivery failed"))
 
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(2.5)
 
     await state.clear()
 
