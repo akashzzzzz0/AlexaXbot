@@ -63,3 +63,7 @@ def test_existing_game_commands_remain_single_handlers_and_wallet_only_rob():
     assert "bank_balance" not in rob_source
     assert "ROB_DAILY_LIMIT" in rob_source
     assert "ROB_COOLDOWN_SECONDS" in rob_source
+
+def test_exact_robbery_amount_validation_and_cap():
+    assert game.ROB_AMOUNT_MAX == 1_000_000
+    assert game._robbery_amount(10_000, 10) == 1_000
