@@ -106,12 +106,30 @@ def test_shield_check_and_purchase_callbacks_are_private_premium_gated():
     assert "25,000 Coins" in source
 
 
-def test_balance_hides_exact_shield_time_and_uses_check_button():
+def test_balance_is_compact_and_has_no_inline_buttons():
     source = Path("bot/handlers/alexa_games.py").read_text(encoding="utf-8")
     bal = source.split('@router.message(Command("bal"))', 1)[1].split(
         '@router.message(Command("profile"))', 1
     )[0]
-    assert 'shield_text = "Active" if shield_active else "None"' in bal
-    assert "_shield_keyboard(account.id) if shield_active else None" in bal
+    assert "balance_lines = [" in bal
+    assert "if partner:" in bal
+    assert "if game_profile.equipped_title:" in bal
+    assert "if game_profile.equipped_badge:" in bal
     assert '<b>Total Net Worth:</b>' in bal
-    assert '<b>Balance:</b>' not in bal
+    assert '<b>Wallet:</b>' not in bal
+    assert '<b>Bank:</b>' not in bal
+    assert '<b>Shield:</b>' not in bal
+    assert '<b>Death timer:</b>' not in bal
+    assert "reply_markup=" not in bal
+
+
+def test_check_time_button_only_appears_when_kill_is_blocked_by_shield():
+    source = Path("bot/handlers/alexa_games.py").read_text(encoding="utf-8")
+    kill = source.split('@router.message(Command("kill"))', 1)[1].split(
+        '@router.message(Command("rob"))', 1
+    )[0]
+    rob = source.split('@router.message(Command("rob"))', 1)[1].split(
+        '@router.message(Command("revive"))', 1
+    )[0]
+    assert 'reply_markup=_shield_keyboard(target.id)' in kill
+    assert 'reply_markup=_shield_keyboard(target.id)' not in rob
