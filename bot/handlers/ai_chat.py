@@ -818,6 +818,8 @@ async def alexa_ai_chat(
     # Group AI is opt-in per message: only explicit Alexa calls/replies are processed.
     direct = await _is_direct_call(message, text) if is_group else False
     if is_group and not direct:
+        # Explicitly produce no items for non-addressed group messages.
+        items = []
         return
 
     # Resolve privileged access before any free-message accounting/paywall check.
