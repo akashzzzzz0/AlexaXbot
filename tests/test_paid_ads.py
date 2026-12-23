@@ -14,21 +14,27 @@ class PaidAdsPricingTests(unittest.TestCase):
         dm_button = markup.inline_keyboard[1][0]
         self.assertIn("4298+ Users", dm_button.text)
 
-    def test_base_prices(self):
+    def test_published_package_prices_are_fixed(self):
         self.assertEqual(calculate_prices(0, 0), {
-            "groups_price": 200, "dm_price": 300,
-            "combo_price": 450, "pinned_price": 600,
+            "groups_price": 300, "dm_price": 400,
+            "combo_price": 600, "pinned_price": 400,
+            "welcome_price": 750,
         })
+        self.assertEqual(calculate_prices(5000, 350), calculate_prices(0, 0))
 
-    def test_group_and_user_scaling(self):
-        self.assertEqual(calculate_prices(5000, 350), {
-            "groups_price": 250, "dm_price": 350,
-            "combo_price": 550, "pinned_price": 700,
-        })
-
-    def test_scaling_uses_complete_thousand_and_hundred_steps(self):
-        self.assertEqual(calculate_prices(4999, 299)["pinned_price"], 600)
-        self.assertEqual(calculate_prices(4999, 299)["groups_price"], 200)
+    def test_pricing_markup_shows_usdt_stars_and_live_db_plus_800_count(self):
+        markup = _pricing_markup(3500, 180)
+        labels = [button.text for row in markup.inline_keyboard for button in row]
+        self.assertIn("300+ Groups Broadcast", labels[0])
+        self.assertIn("$6 USDT | 300 ⭐", labels[0])
+        self.assertIn("4,300+ Active Users", labels[1])
+        self.assertIn("$8 USDT | 400 ⭐", labels[1])
+        self.assertIn("$12 USDT | 600 ⭐", labels[3])
+        self.assertIn("$15 USDT | 750 ⭐", labels[4])
+        self.assertEqual(
+            [button.callback_data for row in markup.inline_keyboard for button in row],
+            ["paid_ads_groups", "paid_ads_dm", "paid_ads_pinned", "paid_ads_combo", "paid_ads_welcome"],
+        )
 
     def test_sponsor_charge_id_is_unique_and_optional_for_owner_bypass(self):
         column = PaidAdSubmission.__table__.c.payment_charge_id
