@@ -174,7 +174,7 @@ async def cmd_transfer(message: Message, _: callable, db_session: AsyncSession, 
         success, sender_balance, _ = await transfer_coins(db_session, db_user.id, target.id, amount)
         if success:
             await message.reply(
-                f"✅ {format_money(amount)} sent to <a href='tg://user?id={replied.from_user.id}'>{replied.from_user.full_name}</a>.",
+                f"✅ {format_money(amount)} sent to {format_display_name(target, await db_session.get(GameProfile, target.id))}.",
                 parse_mode="HTML",
             )
         else:
