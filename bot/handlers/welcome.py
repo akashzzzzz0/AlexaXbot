@@ -668,17 +668,8 @@ async def _send_welcome_message(bot, db_session, chat, user):
     try:
         # Attach sponsor + permanent add-group links to the existing welcome only.
         # The sponsor lookup selects two columns and keeps no process-wide cache.
-        from bot.handlers.welcome_sponsor import active_welcome_sponsor
-        sponsor = await active_welcome_sponsor(db_session)
-        bot_identity = await bot.get_me()
-        button_rows = []
-        if sponsor and sponsor.title and sponsor.url:
-            button_rows.append([InlineKeyboardButton(text=sponsor.title[:64], url=sponsor.url)])
-        button_rows.append([InlineKeyboardButton(
-            text="➕ Add Alexa to Your Group",
-            url=f"https://t.me/{bot_identity.username}?startgroup=true",
-        )])
-        welcome_markup = InlineKeyboardMarkup(inline_keyboard=button_rows)
+        from bot.handlers.welcome_sponsor import build_welcome_markup
+        welcome_markup = await build_welcome_markup(bot, db_session)
         media_type = getattr(ws, "media_type", None) if ws else None
         media_file_id = getattr(ws, "media_file_id", None) if ws else None
         if media_file_id and media_type == "photo":
