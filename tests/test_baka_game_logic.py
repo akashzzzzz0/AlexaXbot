@@ -26,6 +26,7 @@ def test_protection_star_prices_are_exact():
 
 def test_virtual_protection_duration_and_rob_limits_are_bounded():
     assert game.PROTECT_COIN_COST == 500
+    assert game.REVIVE_COIN_COST == 250
     assert game.ROB_COOLDOWN_SECONDS == 30 * 60
     assert game.ROB_DAILY_LIMIT == 5
 
