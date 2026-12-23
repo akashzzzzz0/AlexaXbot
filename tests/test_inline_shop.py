@@ -35,7 +35,7 @@ def test_shop_commands_use_chat_keyboard_and_no_webapp_launcher():
     admin_api = Path("bot/admin_api.py").read_text(encoding="utf-8")
     assert "WebAppInfo" not in economy
     assert "_visual_shop_markup" not in economy
-    assert 'Command("shop", "items")' in inline_shop
+    assert 'Command("items")' in inline_shop
     assert "router.include_router(inline_shop.router)" in router_init
     assert 'app.router.add_get("/shop", shop_app_handler)' not in admin_api
     assert router_init.index("router.include_router(inline_shop.router)") < router_init.index("router.include_router(alexa_games.router)")
