@@ -208,6 +208,8 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
     await message.reply(
         f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Name:</b> {name}\n'
         f'<b>Partner:</b> {partner_text}\n'
+        f'<b>Title:</b> {escape(game_profile.equipped_title or "None")}\n'
+        f'<b>Badge:</b> {escape(game_profile.equipped_badge or "None")}\n'
         f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Balance:</b> {format_money(wallet.balance or 0)}\n'
         f'<tg-emoji emoji-id="5280769763398671636">🏆</tg-emoji> <b>Rank:</b> {rank_position}\n'
         f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>Level {level}:</b> {format_number(level_progress)}/{format_number(level_required)} XP\n'
@@ -242,6 +244,8 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
     await message.reply(
         f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Profile:</b> {name}\n'
         f'<b>Partner:</b> {partner_text}\n'
+        f'<b>Title:</b> {escape(game_profile.equipped_title or "None")}\n'
+        f'<b>Badge:</b> {escape(game_profile.equipped_badge or "None")}\n'
         f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Wallet:</b> {format_money(wallet.balance or 0)}\n'
         f'<b>Bank:</b> {format_money(wallet.bank_balance or 0)}\n'
         f'<b>Status:</b> {status}\n'
