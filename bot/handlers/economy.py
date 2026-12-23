@@ -11,10 +11,11 @@ from bot.services.economy_service import (
     deposit_to_bank, withdraw_from_bank, transfer_coins, get_transactions
 )
 from bot.services.user_service import get_or_create_wallet, add_xp
-from bot.database.models import User
+from bot.database.models import User, GameProfile
 from bot.keyboards.economy import economy_menu_kb, wallet_kb, rewards_menu_kb, shop_categories_kb, missions_kb
 from bot.keyboards.main_menu import back_button_kb, nav_kb
 from bot.utils.helpers import format_money, parse_money, get_time_until, calculate_coin_level
+from bot.utils.display import format_display_name
 import structlog
 
 logger = structlog.get_logger()
@@ -216,10 +217,13 @@ async def process_transfer_amount(message: Message, _: callable, db_session: Asy
     data = await state.get_data()
     target_id = data.get('transfer_target_id')
     target_name = data.get('transfer_target_name', 'User')
+    target_user = await db_session.get(User, target_id) if target_id else None
+    target_profile = await db_session.get(GameProfile, target_id) if target_id else None
+    display_target = format_display_name(target_user, target_profile) if target_user else target_name
     success, sender_bal, _ = await transfer_coins(db_session, db_user.id, target_id, amount)
     if success:
         await message.reply(
-            _('transfer_success').format(amount=format_money(amount), name=target_name, balance=format_money(sender_bal)),
+            _('transfer_success').format(amount=format_money(amount), name=display_target, balance=format_money(sender_bal)),
             parse_mode='HTML',
         )
     else:

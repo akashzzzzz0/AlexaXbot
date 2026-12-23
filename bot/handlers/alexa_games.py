@@ -559,8 +559,8 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
         fine = min(ROB_FINE, max(0, int(robber_wallet.balance or 0)))
         if fine:
             await deduct_coins(db_session, db_user.id, fine, "rob_fine", "Failed robbery fine")
-        robber_name = escape(db_user.first_name or "Player")
-        victim_name = escape(target.first_name or "Player")
+        robber_name = format_display_name(db_user, robber, link=False)
+        victim_name = format_display_name(target, victim_profile, link=False)
         scene = random.choice(_ROB_FAIL_SCENES).format(robber=robber_name, victim=victim_name)
         reason = "The requested amount exceeds their wallet balance. " if requested_amount is not None and requested_amount > target_balance else ""
         await message.reply(
@@ -588,7 +588,7 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
     await add_coins(db_session, db_user.id, gained, "rob_success", f"Robbed user {target.id}; {format_money(tax)} game fee")
     robber.successful_robs = (robber.successful_robs or 0) + 1
     await message.reply(
-        f"👤 <b>{escape(db_user.first_name or 'Player')} robbed {format_money(amount)} from {escape(target.first_name or 'Player')}.</b>\n"
+        f"👤 <b>{format_display_name(db_user, robber)} robbed {format_money(amount)} from {format_display_name(target, victim_profile)}.</b>\n"
         f"💰 Gained {format_money(gained)} after the 10% game fee.",
         parse_mode="HTML",
     )
@@ -620,7 +620,7 @@ async def revive(message: Message, db_session: AsyncSession, db_user, **kwargs):
     if player.id == db_user.id:
         scene = "✨ <b>THE COMEBACK!</b> The revival lights flash… you're back in the game!"
     else:
-        scene = f"🌟 <b>REVIVAL SUCCESS!</b> {escape(player.first_name or 'Player')} has returned to the arena!"
+        scene = f"🌟 <b>REVIVAL SUCCESS!</b> {format_display_name(player, row)} has returned to the arena!"
     await message.reply(
         f"{scene}\n💰 Revival fee: {format_money(REVIVE_COIN_COST)}",
         parse_mode="HTML",

@@ -6,8 +6,9 @@ from aiogram.exceptions import TelegramForbiddenError
 from sqlalchemy import select
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
-from bot.database.models import SponsorButton
+from bot.database.models import SponsorButton, GameProfile
 from bot.config import settings
+from bot.utils.display import format_display_name
 from bot.keyboards.main_menu import main_menu_kb, group_main_menu_kb, back_button_kb
 import structlog
 from html import escape, unescape
@@ -83,10 +84,12 @@ async def _send_add_group_prompt(message: Message, db_user=None, user=None, db_s
     kb = InlineKeyboardMarkup(inline_keyboard=kb_rows)
     user = user or message.from_user
     first_name = escape(user.first_name or "there") if user else "there"
+    game_profile = await db_session.get(GameProfile, user.id) if db_session and user else None
+    display_name = format_display_name(user, game_profile, link=False) if user else first_name
     username_line = f"👤 @{escape(user.username)}\n" if user and user.username else ""
     caption = (
         "💜 ALEXA — YOUR GROUP'S VIP COMPANION\n\n"
-        f"👋 Hey {first_name}!\n"
+        f"👋 Hey {display_name}!\n"
         "Welcome to ALEXA ✨\n\n"
         "🛡️ Smart Group Protection\n"
         "🎮 Fun Games & Rewards\n"
@@ -95,10 +98,7 @@ async def _send_add_group_prompt(message: Message, db_user=None, user=None, db_s
     )
     # Use ordinary Unicode emoji and plain text. This avoids invalid custom-emoji
     # entities and ensures /start does not depend on a profile-photo/document ID.
-    safe_caption = re.sub(r'<tg-emoji[^>]*>(.*?)</tg-emoji>', lambda match: match.group(1), caption)
-    safe_caption = re.sub(r'</?b>', '', safe_caption)
-    safe_caption = unescape(safe_caption)
-    safe_caption = re.sub(r'<[^>]+>', '', safe_caption)
+    safe_caption = caption
 
     try:
         # Reuse ALEXA's current Telegram profile photo when available.
@@ -108,7 +108,7 @@ async def _send_add_group_prompt(message: Message, db_user=None, user=None, db_s
             # Keep the interactive keyboard on a text message so all legacy
             # callback handlers continue to work with their existing behavior.
             await message.answer_photo(photo=profile_photo)
-        await message.answer(safe_caption, reply_markup=kb, parse_mode=None)
+        await message.answer(safe_caption, reply_markup=kb, parse_mode="HTML")
         return True
     except TelegramForbiddenError as exc:
         # Telegram forbids outbound DMs when the user has not opened the bot,
