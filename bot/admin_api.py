@@ -2591,7 +2591,7 @@ async def shop_purchase_handler(request):
         except ValueError as exc:
             if str(exc) == "INSUFFICIENT_FUNDS":
                 await session.rollback()
-                return web.json_response({"error": "Not enough £ in your wallet."}, status=402)
+                return web.json_response({"error": "Not enough Coins in your wallet."}, status=402)
             raise
         except IntegrityError:
             await session.rollback()
