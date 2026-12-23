@@ -50,7 +50,7 @@ _GROUP_GREETING_RE = re.compile(
     r")$",
     re.IGNORECASE,
 )
-_GROUP_CHAT_REPLY_CHANCE = 1.0
+_GROUP_CHAT_REPLY_CHANCE = 0.60
 _PRIVATE_COMPANION_GATE = (
     "💔 Aaj ke aapke 10 free messages khatam ho gaye hain!\n\n"
     "Unlimited private chat aur full conversation memory jari rakhne ke liye VIP unlock karein 👑"
