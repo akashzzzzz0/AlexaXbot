@@ -217,8 +217,8 @@ async def welcome_sponsor_paid_input(message: Message, state: FSMContext, db_ses
         await message.bot.send_message(
             owner_id,
             f"📣 <b>Welcome Sponsor Ad awaiting approval</b>\n"
-            f"Ad: <code>#{row.id}</code>\nClient: {username or 'Not supplied'}\n"
-            f"Title: <b>{title}</b>\nURL: {url}\nDuration: {days} days\n"
+            f"Ad: <code>#{row.id}</code>\nClient: {escape(username or 'Not supplied')}\n"
+            f"Title: <b>{escape(title)}</b>\nURL: {escape(url)}\nDuration: {days} days\n"
             f"Advertiser ID: <code>{message.from_user.id}</code>",
             parse_mode="HTML", reply_markup=markup,
         )
@@ -289,8 +289,8 @@ async def welcome_sponsor_status(callback: CallbackQuery, db_session):
         hours, seconds = divmod(rem, 3600)
         minutes = seconds // 60
         status = (
-            f"🟢 <b>ACTIVE</b>\nTitle: <b>{row.title}</b>\n"
-            f"Client: {row.client_username or 'Not supplied'}\n"
+            f"🟢 <b>ACTIVE</b>\nTitle: <b>{escape(row.title)}</b>\n"
+            f"Client: {escape(row.client_username or 'Not supplied')}\n"
             f"Remaining: <b>{days}d {hours}h {minutes}m</b>\n"
             f"Expires: <code>{expiry:%Y-%m-%d %H:%M UTC}</code>"
         )
