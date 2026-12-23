@@ -1,0 +1,25 @@
+"""Shared safe HTML formatting for player names and profile cosmetics."""
+from html import escape
+
+_EMOJI_FALLBACKS = {
+    "6215389350344005342": "👑", "6229015181335204499": "🎁",
+    "6226691857431139282": "🎁", "6221996616363022467": "🔠",
+    "6238033375706224561": "🦊", "6237870772539364990": "🍭",
+    "5348397171685227530": "🫦", "5348238494118477015": "📍",
+}
+
+def format_display_name(user, game_profile=None, *, emoji_id=None, fallback=None, link=True):
+    """Escape the name and append the equipped Telegram custom emoji."""
+    name = escape(getattr(user, "first_name", None) or "Player")
+    uid = getattr(user, "id", None)
+    if link and uid:
+        name = "<a href=\"tg://user?id=" + str(int(uid)) + "\">" + name + "</a>"
+    equipped = emoji_id or getattr(game_profile, "equipped_emoji_id", None)
+    if equipped:
+        fallback = fallback or _EMOJI_FALLBACKS.get(str(equipped), "✨")
+        name += " <tg-emoji emoji-id=\"" + escape(str(equipped), quote=True) + "\">" + fallback + "</tg-emoji>"
+    return name
+
+def format_active_title(game_profile):
+    title = getattr(game_profile, "equipped_title", None) if game_profile else None
+    return " <b>[" + escape(str(title)) + "]</b>" if title else ""

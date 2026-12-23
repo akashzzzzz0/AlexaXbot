@@ -16,6 +16,7 @@ from bot.services.user_service import get_or_create_wallet, get_or_create_econom
 from bot.services.couple_service import get_couple_partner, format_user_mention
 from bot.services.economy_service import add_coins, deduct_coins
 from bot.utils.helpers import parse_duration, format_number, format_money, format_duration, calculate_level, xp_for_level
+from bot.utils.display import format_display_name, format_active_title
 
 router = Router()
 
@@ -220,7 +221,7 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
     )
     rank_position = int(higher_kill_scores or 0) + 1
     status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else 'Alive 💚')
-    name = escape(account.first_name or "User")
+    name = format_display_name(account, game_profile, link=False)
     partner = await get_couple_partner(db_session, account.id)
     partner_text = format_user_mention(partner) if partner else "None"
     shield_active = _active_until(game_profile.protection_until) is not None
@@ -259,7 +260,7 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
     wallet = await get_or_create_wallet(db_session, account.id)
     game_profile = await profile(db_session, account.id)
     is_dead = await _refresh_life(game_profile)
-    name = escape(account.first_name or "Player")
+    name = format_display_name(account, game_profile, link=False)
     status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else 'Alive 💚')
     partner = await get_couple_partner(db_session, account.id)
     partner_text = format_user_mention(partner) if partner else "None"
@@ -484,16 +485,26 @@ async def kill(message: Message, db_session: AsyncSession, db_user, **kwargs):
             parse_mode="HTML", reply_markup=_shield_keyboard(target.id),
         )
         return
+    if int(getattr(victim, "phoenix_feathers", 0) or 0) > 0:
+        victim.phoenix_feathers -= 1
+        victim.deaths = 0
+        victim.dead_until = None
+        await message.reply(f"🔥 <b>Phoenix Feather activated!</b> {format_display_name(target, victim)} was saved and remains alive.", parse_mode="HTML")
+        return
     killer.kills = (killer.kills or 0) + 1
     victim.deaths = 1
     victim.dead_until = now + DEATH_DURATION
     await add_coins(db_session, db_user.id, 125, "kill_reward", f"Virtual kill reward for defeating user {target.id}")
     await add_xp(db_session, db_user.id, 7)
+    masked = int(getattr(killer, "ghost_cloak_charges", 0) or 0) > 0
+    if masked:
+        killer.ghost_cloak_charges -= 1
+        action_text = f"🎭 A masked shadow assassinated {format_display_name(target, victim)}!"
+    else:
+        action_text = f"{format_display_name(db_user, killer)} killed {format_display_name(target, victim)} 🤭!"
     await message.reply(
-        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> '
-        f'<b>{escape(db_user.first_name or "Player")}</b> killed <b>{escape(target.first_name or "Player")}</b> 🤭!\n'
-        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> '
-        f'<b>Earned:</b> {format_money(125)}, '
+        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>{action_text}</b>\n'
+        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Earned:</b> {format_money(125)}, '
         f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>+7 XP</b>',
         parse_mode="HTML",
     )
@@ -565,6 +576,9 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
     if amount <= 0:
         await message.reply("Their wallet is too empty for a successful robbery.")
         return
+    if int(getattr(robber, "shadow_blade_charges", 0) or 0) > 0:
+        amount = min(target_balance, amount * 2)
+        robber.shadow_blade_charges -= 1
     ok, _ = await deduct_coins(db_session, target.id, amount, "robbed", f"Robbed by {db_user.id}; wallet-only robbery")
     if not ok:
         await message.reply("The target's wallet changed during the attempt. The robbery failed; try later.")
@@ -682,6 +696,60 @@ async def toprob(message: Message, db_session: AsyncSession, **kwargs):
     )).all()
     text = "💰 <b>Top Successful Robs</b>\n\n" + ("\n".join(f"{i}. {escape(u.first_name or 'Player')} — {g.successful_robs or 0}" for i,(u,g) in enumerate(rows,1)) if rows else "No scores yet.")
     await message.reply(text, parse_mode="HTML")
+
+@router.message(Command("top", "leaderboard"))
+async def player_leaderboard(message: Message, db_session: AsyncSession, **kwargs):
+    await _render_player_top(message, db_session, "rich")
+
+def _top_keyboard(selected):
+    labels = [("rich", "💰 Top Rich"), ("killers", "⚔️ Top Killers"), ("robbers", "🦹 Top Robbers")]
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=("✓ " if key == selected else "") + label, callback_data=f"top_tab:{key}")
+        for key, label in labels
+    ]])
+
+async def _render_player_top(message, db_session, tab):
+    if tab == "rich":
+        metric = func.coalesce(Wallet.balance, 0) + func.coalesce(Wallet.bank_balance, 0)
+        rows = (await db_session.execute(select(User, Wallet, GameProfile).join(Wallet, Wallet.user_id == User.id).outerjoin(GameProfile, GameProfile.user_id == User.id).order_by(desc(metric), User.id.asc()).limit(10))).all()
+        heading = "💰 <b>Top Rich Players</b>"
+    else:
+        metric = GameProfile.kills if tab == "killers" else GameProfile.successful_robs
+        rows = (await db_session.execute(select(User, Wallet, GameProfile).join(GameProfile, GameProfile.user_id == User.id).outerjoin(Wallet, Wallet.user_id == User.id).where(metric > 0).order_by(desc(metric), User.id.asc()).limit(10))).all()
+        heading = "⚔️ <b>Top Killers</b>" if tab == "killers" else "🦹 <b>Top Robbers</b>"
+    lines = [heading, ""]
+    for index, (user, wallet, gp) in enumerate(rows, 1):
+        gp = gp or GameProfile(user_id=user.id)
+        if tab == "rich": amount = format_money((wallet.balance or 0) + (wallet.bank_balance or 0))
+        elif tab == "killers": amount = str(gp.kills or 0)
+        else: amount = str(gp.successful_robs or 0)
+        lines.append(f"{index}. {format_display_name(user, gp)}{format_active_title(gp)} — <b>{amount}</b>")
+    if not rows: lines.append("No scores yet.")
+    await message.answer("\\n".join(lines), parse_mode="HTML", reply_markup=_top_keyboard(tab))
+
+@router.callback_query(F.data.startswith("top_tab:"))
+async def player_top_tab(callback: CallbackQuery, db_session: AsyncSession, **kwargs):
+    tab = (callback.data or "").split(":", 1)[1]
+    if tab not in {"rich", "killers", "robbers"}:
+        await callback.answer("Unknown leaderboard tab.", show_alert=True); return
+    if not callback.message:
+        await callback.answer("Leaderboard message is unavailable.", show_alert=True); return
+    if tab == "rich":
+        metric = func.coalesce(Wallet.balance, 0) + func.coalesce(Wallet.bank_balance, 0)
+        rows = (await db_session.execute(select(User, Wallet, GameProfile).join(Wallet, Wallet.user_id == User.id).outerjoin(GameProfile, GameProfile.user_id == User.id).order_by(desc(metric), User.id.asc()).limit(10))).all()
+        heading = "💰 <b>Top Rich Players</b>"
+    else:
+        metric = GameProfile.kills if tab == "killers" else GameProfile.successful_robs
+        rows = (await db_session.execute(select(User, Wallet, GameProfile).join(GameProfile, GameProfile.user_id == User.id).outerjoin(Wallet, Wallet.user_id == User.id).where(metric > 0).order_by(desc(metric), User.id.asc()).limit(10))).all()
+        heading = "⚔️ <b>Top Killers</b>" if tab == "killers" else "🦹 <b>Top Robbers</b>"
+    lines = [heading, ""]
+    for index, (user, wallet, gp) in enumerate(rows, 1):
+        gp = gp or GameProfile(user_id=user.id)
+        amount = format_money((wallet.balance or 0) + (wallet.bank_balance or 0)) if tab == "rich" else str((gp.kills if tab == "killers" else gp.successful_robs) or 0)
+        lines.append(f"{index}. {format_display_name(user, gp)}{format_active_title(gp)} — <b>{amount}</b>")
+    if not rows: lines.append("No scores yet.")
+    await callback.message.edit_text("\\n".join(lines), parse_mode="HTML", reply_markup=_top_keyboard(tab))
+    await callback.answer()
 
 @router.message(Command("task"))
 async def task(message: Message, _: callable, **kwargs):
