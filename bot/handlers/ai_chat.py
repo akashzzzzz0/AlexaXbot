@@ -815,13 +815,6 @@ async def alexa_ai_chat(
         return
 
     is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
-    # Group AI is opt-in per message: only explicit Alexa calls/replies are processed.
-    direct = await _is_direct_call(message, text) if is_group else False
-    if is_group and not direct:
-        # Explicitly produce no items for non-addressed group messages.
-        items = []
-        return
-
     # Resolve privileged access before any free-message accounting/paywall check.
     # The owner bypass must work even if their DB row has no VIP flag or is stale.
     vip_mode = (not is_group) and _has_private_chat_access(user.id, db_user)
@@ -834,6 +827,13 @@ async def alexa_ai_chat(
         if free_used is None:
             await message.answer(_PRIVATE_COMPANION_GATE, reply_markup=vip_plans_keyboard())
             return
+
+    # Group AI is opt-in per message: only explicit Alexa calls/replies are processed.
+    direct = await _is_direct_call(message, text) if is_group else False
+    if is_group and not direct:
+        # Explicitly produce no items for non-addressed group messages.
+        items = []
+        return
 
     placeholder = None
     typing_task = None
