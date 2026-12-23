@@ -23,6 +23,7 @@ PROTECT_STARS_PRICES = {7: 50, 30: 150}
 ROB_COOLDOWN_SECONDS = 30 * 60
 ROB_DAILY_LIMIT = 5
 ROB_FINE = 50
+ROB_AMOUNT_MAX = 1_000_000
 DEATH_DURATION = timedelta(hours=2)
 
 _KILL_SCENES = (
@@ -217,7 +218,7 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
 
 @router.message(Command("profile"))
 async def animated_game_profile(message: Message, db_session: AsyncSession, db_user=None, **kwargs):
-    """Show the player's existing game stats in an animated profile card."""
+    """Show a lightweight text profile for the sender or replied-to player."""
     target = await target_from_reply(message, db_session) if message.reply_to_message else None
     if message.reply_to_message and target is None:
         await message.reply("I couldn't identify that player. Reply to a human user's message with /profile.")
@@ -228,63 +229,18 @@ async def animated_game_profile(message: Message, db_session: AsyncSession, db_u
         return
 
     wallet = await get_or_create_wallet(db_session, account.id)
-    economy = await get_or_create_economy(db_session, account.id)
     game_profile = await profile(db_session, account.id)
     is_dead = await _refresh_life(game_profile)
-    higher_kill_scores = await db_session.scalar(
-        select(func.count()).select_from(GameProfile).where(
-            GameProfile.kills > (game_profile.kills or 0)
-        )
-    )
-    rank_position = int(higher_kill_scores or 0) + 1
-    elite = await db_session.get(EliteProfile, account.id)
-    from bot.services.ultra_vip import vip_tier
-    tier, _tier_icon = vip_tier(int(elite.xp or 0) if elite else 0)
-
-    avatar_bytes = None
-    telegram_user_id = int(account.telegram_id or account.id)
-    try:
-        photos = await message.bot.get_user_profile_photos(telegram_user_id, limit=1)
-        if photos.total_count and photos.photos:
-            telegram_file = await message.bot.get_file(photos.photos[0][-1].file_id)
-            if telegram_file.file_path:
-                avatar_buffer = BytesIO()
-                await message.bot.download_file(telegram_file.file_path, destination=avatar_buffer)
-                avatar_bytes = avatar_buffer.getvalue()
-    except Exception:
-        # A missing/private profile photo must not prevent the profile card.
-        avatar_bytes = None
-
-    equipped_rows = (await db_session.execute(
-        select(ShopItem.category, ShopItem.code, ShopItem.name_key, ShopItem.icon)
-        .join(UserShopItem, UserShopItem.item_id == ShopItem.id)
-        .where(UserShopItem.user_id == account.id, UserShopItem.is_equipped.is_(True))
-    )).all()
-    equipped_items = [
-        {"category": row.category, "code": row.code, "name": row.name_key, "icon": row.icon}
-        for row in equipped_rows
-    ]
-
-    from bot.services.profile_card import render_animated_profile_card
-    gif_bytes = render_animated_profile_card(
-        name=account.first_name or "Player",
-        tier=tier,
-        balance=format_money(wallet.balance or 0),
-        level=int(economy.level or 1),
-        kills=int(game_profile.kills or 0),
-        deaths=int(game_profile.deaths or 0),
-        rank=rank_position,
-        avatar_bytes=avatar_bytes,
-        equipped_items=equipped_items,
-    )
-    await message.answer_animation(
-        BufferedInputFile(gif_bytes, filename="alexa-profile.gif"),
-        caption=(
-            f"👑 <b>{escape(account.first_name or 'Player')} — {tier} Tier</b>\n"
-            f"{'💀 Dead' if is_dead else '💚 Alive'} · 🛡 Shield: {_remaining_text(game_profile.protection_until)}\n"
-            f"⚔️ Kills: {game_profile.kills or 0} · 💰 Robs: {game_profile.successful_robs or 0}\n"
-            f"Wallet: {format_money(wallet.balance or 0)} · Bank: {format_money(wallet.bank_balance or 0)}"
-        ),
+    name = escape(account.first_name or "Player")
+    status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else 'Alive 💚')
+    await message.reply(
+        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Profile:</b> {name}\n'
+        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Wallet:</b> {format_money(wallet.balance or 0)}\n'
+        f'<b>Bank:</b> {format_money(wallet.bank_balance or 0)}\n'
+        f'<b>Status:</b> {status}\n'
+        f'<b>Shield:</b> {_remaining_text(game_profile.protection_until)}\n'
+        f'<b>Kills:</b> {game_profile.kills or 0}\n'
+        f'<b>Robs:</b> {game_profile.successful_robs or 0}',
         parse_mode="HTML",
     )
 
@@ -447,13 +403,31 @@ async def kill(message: Message, db_session: AsyncSession, db_user, **kwargs):
 
 @router.message(Command("rob"))
 async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
+    parts = (message.text or "").split()
+    requested_amount = None
+    if len(parts) > 2:
+        await message.reply(f"Usage: reply to a player's message with /rob [amount]. Maximum exact amount: {format_money(ROB_AMOUNT_MAX)}.")
+        return
+    if len(parts) == 2:
+        try:
+            requested_amount = int(parts[1].replace(",", "").replace("_", ""))
+        except (TypeError, ValueError):
+            await message.reply("Enter a valid whole-coin amount. Example: /rob 500")
+            return
+        if requested_amount <= 0:
+            await message.reply("The robbery amount must be greater than zero.")
+            return
+        if requested_amount > ROB_AMOUNT_MAX:
+            await message.reply(f"The maximum exact robbery amount is {format_money(ROB_AMOUNT_MAX)}.")
+            return
+
     robber = await profile(db_session, db_user.id)
     if await _refresh_life(robber):
         await message.reply("💀 You're down! Revive yourself before attempting a robbery.")
         return
-    target = await target_from_reply(message, db_session)
+    target = await target_from_reply(message, db_session) if message.reply_to_message else None
     if not target:
-        await message.reply("Reply to a user's message with /rob. Only virtual wallet coins are involved.")
+        await message.reply("Reply to a user's message with /rob or /rob <amount>. Only virtual wallet coins are involved.")
         return
     if target.id == db_user.id or target.is_bot:
         await message.reply("Choose another human player.")
@@ -498,38 +472,44 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
     robber_name = escape(db_user.first_name or "Player")
     victim_name = escape(target.first_name or "Player")
 
-    if target_balance <= 0 or random.random() >= 0.65:
+    if target_balance <= 0 or (requested_amount is not None and requested_amount > target_balance) or random.random() >= 0.65:
         fine = min(ROB_FINE, max(0, int(robber_wallet.balance or 0)))
         if fine:
             await deduct_coins(db_session, db_user.id, fine, "rob_fine", "Failed robbery fine")
         scene = random.choice(_ROB_FAIL_SCENES).format(robber=robber_name, victim=victim_name)
+        reason = "The requested amount exceeds their wallet balance. " if requested_amount is not None and requested_amount > target_balance else ""
         await message.reply(
-            f"{scene}\n💸 <b>Fine:</b> {format_money(fine)}\n"
+            f"{scene}\n{reason}💸 <b>Fine:</b> {format_money(fine)}\n"
             "Your target's bank remains untouched and safe.",
             parse_mode="HTML",
         )
         return
 
-    percent = random.randint(10, 30)
-    amount = _robbery_amount(target_balance, percent)
+    if requested_amount is None:
+        percent = random.randint(10, 30)
+        amount = _robbery_amount(target_balance, percent)
+        loot_label = f"({percent}% of wallet)"
+    else:
+        amount = requested_amount
+        loot_label = "(requested exact amount)"
     if amount <= 0:
         await message.reply("Their wallet is too empty for a successful robbery.")
         return
     ok, _ = await deduct_coins(
         db_session, target.id, amount, "robbed",
-        f"Robbed by {db_user.id}; {percent}% wallet-only robbery",
+        f"Robbed by {db_user.id}; " + (f"{percent}% wallet-only robbery" if requested_amount is None else "exact-amount wallet-only robbery"),
     )
     if not ok:
         await message.reply("The target's wallet changed during the attempt. The robbery failed; try later.")
         return
     await add_coins(
         db_session, db_user.id, amount, "rob_success",
-        f"Wallet-only robbery from user {target.id}; {percent}%",
+        f"Wallet-only robbery from user {target.id}; " + (f"{percent}%" if requested_amount is None else "exact amount"),
     )
     robber.successful_robs = (robber.successful_robs or 0) + 1
     scene = random.choice(_ROB_SUCCESS_SCENES).format(robber=robber_name, victim=victim_name)
     await message.reply(
-        f"{scene}\n💰 <b>Loot:</b> {format_money(amount)} ({percent}% of wallet)\n"
+        f"{scene}\n💰 <b>Loot:</b> {format_money(amount)} {loot_label}\n"
         "🏦 The target's bank balance was not touched.",
         parse_mode="HTML",
     )
