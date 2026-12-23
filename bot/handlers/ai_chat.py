@@ -794,7 +794,7 @@ async def companion_command(message: Message, db_user: User = None) -> None:
         await message.answer("💎 VIP Companion active hai. Baat shuru karo.")
         return
     await message.answer(
-        "✨ You have 3 free private chat messages available. Send a message to begin."
+        "✨ You have 10 free private chat messages every 24 hours. Send a message to begin."
     )
 
 
