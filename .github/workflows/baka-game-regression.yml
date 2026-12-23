@@ -5,10 +5,22 @@ on:
     branches: [main]
     paths:
       - "bot/handlers/alexa_games.py"
+      - "bot/handlers/inline_shop.py"
+      - "bot/handlers/couples.py"
+      - "bot/services/couple_service.py"
+      - "bot/services/economy_service.py"
+      - "bot/services/user_service.py"
+      - "bot/utils/helpers.py"
+      - "bot/config.py"
+      - "bot/locales/en.json"
       - "bot/handlers/economy.py"
       - "bot/database/models.py"
       - "bot/database/connection.py"
       - "tests/test_baka_game_logic.py"
+      - "tests/test_coin_level.py"
+      - "tests/test_couple_system.py"
+      - "tests/test_inline_shop.py"
+      - "tests/test_daily_coin_reward.py"
       - ".github/workflows/baka-game-regression.yml"
   push:
     branches: [feature/baka-style-economy-game-upgrade]
@@ -36,8 +48,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest
       - name: Compile changed implementation and tests
-        run: python -m compileall -q bot scripts tests/test_baka_game_logic.py
+        run: python -m compileall -q bot scripts tests/test_baka_game_logic.py tests/test_coin_level.py tests/test_couple_system.py tests/test_inline_shop.py tests/test_daily_coin_reward.py
       - name: Run repository smoke checks
         run: python scripts/smoke_check.py
       - name: Run game regression tests
-        run: PYTHONPATH=. python -m pytest -q tests/test_baka_game_logic.py
+        run: PYTHONPATH=. python -m pytest -q tests/test_baka_game_logic.py tests/test_coin_level.py tests/test_couple_system.py tests/test_inline_shop.py tests/test_daily_coin_reward.py
