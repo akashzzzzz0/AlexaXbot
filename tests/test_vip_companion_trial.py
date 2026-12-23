@@ -1,5 +1,6 @@
 """Regression tests for the ten-message daily private chat allowance and VIP sales panel."""
 import unittest
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -31,6 +32,21 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
         async with self.factory() as session:
             user = await session.get(User, 9001)
             self.assertEqual((await session.get(DailyAIUsage, 9001)).used_count, 10)
+
+    async def test_allowance_resets_after_24_hours(self):
+        async with self.factory() as session:
+            session.add(DailyAIUsage(
+                user_id=9001,
+                used_count=10,
+                window_started_at=datetime.now(timezone.utc) - timedelta(hours=25),
+            ))
+            await session.commit()
+        async with self.factory() as session:
+            user = await session.get(User, 9001)
+            self.assertEqual(await _consume_free_companion_message(session, user), 1)
+            usage = await session.get(DailyAIUsage, 9001)
+            self.assertEqual(usage.used_count, 1)
+            self.assertGreater(usage.window_started_at, datetime.now(timezone.utc) - timedelta(minutes=1))
 
     async def test_missing_trial_state_fails_closed(self):
         self.assertIsNone(await _consume_free_companion_message(None, None))
