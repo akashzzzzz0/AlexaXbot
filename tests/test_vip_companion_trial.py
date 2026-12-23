@@ -60,6 +60,7 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
             _PRIVATE_COMPANION_GATE.splitlines(),
             [
                 "💔 Aaj ke aapke 10 free messages khatam ho gaye hain!",
+                "",
                 "Unlimited private chat aur full conversation memory jari rakhne ke liye VIP unlock karein 👑",
             ],
         )
