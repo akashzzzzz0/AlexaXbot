@@ -1,7 +1,7 @@
 """Shared, lightweight global shop-spending queries and HTML formatting."""
 from html import escape
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.database.models import GameProfile, User
@@ -24,7 +24,8 @@ async def get_spender_rank(session: AsyncSession, user: User) -> int:
     stars = int(user.total_stars_spent or 0)
     coins = int(user.total_coins_spent or 0)
     ahead = await session.scalar(
-        select(__import__("sqlalchemy").func.count()).select_from(User).where(
+        select(func.count()).select_from(User).where(
+            or_(User.total_stars_spent > 0, User.total_coins_spent > 0),
             or_(
                 User.total_stars_spent > stars,
                 and_(User.total_stars_spent == stars, User.total_coins_spent > coins),
