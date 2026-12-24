@@ -56,7 +56,7 @@ async def acknowledge_join_request(request: ChatJoinRequest, **kwargs):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(
             text="💖 Verify Now",
-            callback_data="joinreq:verify",
+            url="https://t.me/AlexaSuper_Bot?start=verify",
         )
     ]])
     try:
