@@ -5,6 +5,7 @@ from html import escape
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from bot.config import settings
@@ -67,7 +68,7 @@ def _buy_buttons(kind,key,uid,label,coins,stars):
          InlineKeyboardButton(text=f"⭐ {stars}",callback_data=f"shop_pay:stars:{kind}:{key}:{uid}")]
 
 def _confirmation(name,label):
- return f"🔥 <b>Congratulations, {escape(name or 'User')}!</b>\\nYou just unlocked <b>{escape(label)}</b>!\\n\\n👀 <i>It’s now live on your profile—anyone checking your profile or /bal will see it, including you!</i>\\n\\n🏆 Check your rank on /topspend!"
+ return f"🔥 <b>Congratulations, {escape(name or 'User')}!</b>\nYou just unlocked <b>{escape(label)}</b>!\\n\\n👀 <i>It’s now live on your profile—anyone checking your profile or /bal will see it, including you!</i>\\n\\n🏆 Check your rank on /topspend!"
 
 async def _game_profile(session:AsyncSession,user_id:int)->GameProfile:
  row=await session.get(GameProfile,user_id)
@@ -168,11 +169,7 @@ async def shop_callback(callback:CallbackQuery,db_session:AsyncSession,db_user=N
   kind,key=p[1],p[2];item=_item(kind,key)
   if not item:await callback.answer("This item is unavailable.",show_alert=True);return
   label,coins,stars=item
-  if uid==settings.effective_owner_id:
-   await _unlock(db_session,uid,kind,key,coin_spend=coins)
-   await callback.message.answer(_confirmation(callback.from_user.first_name,label),parse_mode="HTML")
-   await callback.answer("Owner unlock complete.");return
-  markup=InlineKeyboardMarkup(inline_keyboard=[_buy_buttons(kind,key,uid,label,coins,stars)])
+   markup=InlineKeyboardMarkup(inline_keyboard=[_buy_buttons(kind,key,uid,label,coins,stars)])
   await callback.message.answer(f"Choose payment for <b>{escape(label)}</b>:",parse_mode="HTML",reply_markup=markup)
   await callback.answer();return
  if action=="equip" and len(p)==4:
@@ -191,11 +188,17 @@ async def shop_callback(callback:CallbackQuery,db_session:AsyncSession,db_user=N
     ok,balance=await deduct_coins(db_session,uid,coins,"shop_purchase",f"Purchased {label}")
     if not ok:await callback.answer(f"Not enough Coins. Wallet: {format_money(balance)}",show_alert=True);return
    await _unlock(db_session,uid,kind,key,coin_spend=coins)
+   if kind=="item" and key=="aegis":
+    try:await callback.bot.send_message(uid,"🛡️ Your Aegis Mega-Shield is active for 24 hours.")
+    except Exception:pass
    await callback.message.answer(_confirmation(callback.from_user.first_name,label),parse_mode="HTML")
    await callback.answer("Unlocked!");return
   if method=="stars":
    if owner:
     await _unlock(db_session,uid,kind,key,star_spend=stars)
+    if kind=="item" and key=="aegis":
+     try:await callback.bot.send_message(uid,"🛡️ Your Aegis Mega-Shield is active for 24 hours.")
+     except Exception:pass
     await callback.message.answer(_confirmation(callback.from_user.first_name,label),parse_mode="HTML")
     await callback.answer("Owner unlock complete.");return
    payload=f"shop:{kind}:{key}:{uid}"
@@ -269,4 +272,6 @@ async def shop_successful_payment(message:Message,db_session:AsyncSession,**kwar
    await db_session.flush()
  except IntegrityError:return
  label=await _unlock(db_session,uid,kind,key,star_spend=payment.total_amount)
+ if kind=="item" and key=="aegis":
+  await message.answer("🛡️ Your Aegis Mega-Shield is active for 24 hours.")
  await message.answer(_confirmation(message.from_user.first_name,label),parse_mode="HTML")
