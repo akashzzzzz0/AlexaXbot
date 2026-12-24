@@ -157,6 +157,8 @@ class User(Base):
     vip_expiry = Column(DateTime(timezone=True), nullable=True)
     game_premium_until = Column(DateTime(timezone=True), nullable=True, default=None)
     free_companion_used = Column(Integer, default=0, nullable=False)
+    total_stars_spent = Column(Integer, default=0, nullable=False)
+    total_coins_spent = Column(BigInteger, default=0, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
     last_seen = Column(DateTime(timezone=True), server_default=func.now())
@@ -170,6 +172,18 @@ class User(Base):
     game_stats = relationship("GameStats", back_populates="user", uselist=False)
     referrals_made = relationship("Referral", foreign_keys="Referral.referrer_id", back_populates="referrer")
 
+
+
+
+class ShopStarPayment(Base):
+    """Idempotency record for a completed Telegram Stars shop purchase."""
+    __tablename__ = "shop_star_payments"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    item_key = Column(String(96), nullable=False)
+    stars = Column(Integer, nullable=False)
+    telegram_payment_charge_id = Column(String(128), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 class DailyAIUsage(Base):
     """Rolling 24-hour free private AI message allowance, independent of legacy trial fields."""
@@ -868,6 +882,7 @@ class GameProfile(Base):
     owned_emojis = Column(JSON, default=list, nullable=False)
     owned_titles = Column(JSON, default=list, nullable=False)
     owned_badges = Column(JSON, default=list, nullable=False)
+    owned_items = Column(JSON, default=list, nullable=False)
     phoenix_feathers = Column(Integer, default=0, nullable=False)
     shadow_blade_charges = Column(Integer, default=0, nullable=False)
     ghost_cloak_charges = Column(Integer, default=0, nullable=False)
