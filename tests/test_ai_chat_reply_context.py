@@ -39,11 +39,12 @@ def test_alexa_persona_handles_nicknames_and_user_name_context_naturally():
     assert "Mumbai-associated Alexa character" in runtime
 
 
-def test_group_ai_requires_an_explicit_alexa_trigger():
+def test_group_ai_allows_greetings_and_occasional_undirected_participation():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert "direct = await _is_direct_call(message, text) if is_group else False" in source
     assert "if is_group and not direct:" in source
-    assert "items = []" in source
+    assert "if _message_is_addressed_to_another_member(message, text):" in source
+    assert "if not _should_reply_to_group_message(message.chat.id, user.id, text):" in source
     assert "is_group=True, vip_mode=False" in source
 
 

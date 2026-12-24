@@ -383,11 +383,11 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     assert "custom_emoji_id=emoji_id" in emoji_branch
 
 
-def test_group_chat_uses_sixty_forty_participation():
+def test_group_chat_uses_thirty_five_percent_participation():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
     assert "def _is_group_greeting(text: str) -> bool:" in source
     assert "hi+|hello+|helo+|hey+|hui" in source
-    assert "_GROUP_CHAT_REPLY_CHANCE = 0.60" in source
+    assert "_GROUP_CHAT_REPLY_CHANCE = 0.35" in source
     assert "return random.random() < _GROUP_CHAT_REPLY_CHANCE" in source
     assert "def _should_reply_to_group_message(" in source
     assert "brain.maybe_chime(" not in source
@@ -653,7 +653,14 @@ def test_silent_group_chat_never_sends_an_ellipsis_placeholder():
     group_path = handler[group_start:direct_start]
 
     # A silent 30% group turn must finish with no visible placeholder or typing task.
-    assert "items = []" in group_path
+    assert (
+        "if _message_is_addressed_to_another_member(message, text):\n"
+        "            return"
+    ) in group_path
+    assert (
+        "if not _should_reply_to_group_message(message.chat.id, user.id, text):\n"
+        "            return"
+    ) in group_path
     assert "message.answer(" not in group_path
     assert 'message.answer("…")' not in handler
     assert "placeholder = None" in handler
