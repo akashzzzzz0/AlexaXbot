@@ -161,7 +161,7 @@ async def _show_shop(message:Message,session:AsyncSession,user_id:int):
  wallet=await get_or_create_wallet(session,user_id)
  profile=await _game_profile(session,user_id)
  box = await top_spender_box(session)
- await message.reply("🛍️ <b>ALEXA SHOP</b>\\n\\n"+f"💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\\n\\nChoose a category:"+box,parse_mode="HTML",reply_markup=_main_keyboard(user_id))
+ await message.reply("🛍️ <b>ALEXA SHOP</b>\n\n"+f"💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\n\nChoose a category:"+box,parse_mode="HTML",reply_markup=_main_keyboard(user_id))
 
 @router.message(Command("shop","items"))
 async def open_inline_shop(message:Message,db_session:AsyncSession,db_user=None,**kwargs):
@@ -183,7 +183,7 @@ async def shop_callback(callback:CallbackQuery,db_session:AsyncSession,db_user=N
  if action=="home":
   wallet=await get_or_create_wallet(db_session,uid)
   box = await top_spender_box(db_session)
-  await callback.message.edit_text(f"🛍️ <b>ALEXA SHOP</b>\\n\\n💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\\n\\nChoose a category:"+box,parse_mode="HTML",reply_markup=_main_keyboard(uid));await callback.answer();return
+  await callback.message.edit_text(f"🛍️ <b>ALEXA SHOP</b>\n\n💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\n\nChoose a category:"+box,parse_mode="HTML",reply_markup=_main_keyboard(uid));await callback.answer();return
  if action=="cat" and len(p)==3:
   cat=p[1]
   if cat not in {"emojis","titles","badges","items"}:await callback.answer("Unknown category.",show_alert=True);return
