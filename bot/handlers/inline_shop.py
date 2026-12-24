@@ -22,6 +22,14 @@ EMOJIS = {
  "sweet_lollipop":("Sweet Lollipop","6237870772539364990","🍭",1500000),
  "seductive_lips":("Seductive Lips","5348397171685227530","🫦",2000000),
  "target_pin":("Target Pin","5348238494118477015","📍",2500000),
+ "pink_plushie":("Pink Plushie","5348493271578475946","📍",3000000),
+ "red_demon_bear":("Red Demon Bear","5348312719743286240","🧸",4000000),
+ "pink_racing_helmet":("Pink Racing Helmet","5348191743399458572","🎁",5500000),
+ "golden_crescent_chain":("Golden Crescent Chain","5348581576106079365","🎁",7500000),
+ "white_royal_cat":("White Royal Cat","5348526544690115921","🐈‍⬛",10000000),
+ "pink_royal_cobra":("Pink Royal Cobra","5348464349268702259","🐍",13500000),
+ "golden_royal_crest":("Golden Royal Crest","5348378097735467106","💐",18000000),
+ "mystic_green_eye":("Mystic Green Eye","6264961759795221684","👁",25000000),
 }
 TITLES={"gangster":("Gangster",2000),"mafia":("Mafia Boss",5000),"king":("King",15000),"queen":("Queen",15000),"don":("Don/Billionaire 💎",50000),
  "warlord":("Warlord",100000),"dragon_lord":("Dragon Lord",250000),"god_of_war":("God of War",500000),"immortal_emperor":("Immortal Emperor",1000000)}
@@ -37,8 +45,11 @@ async def _game_profile(session:AsyncSession,user_id:int)->GameProfile:
  try:
   async with session.begin_nested():
    session.add(candidate); await session.flush()
-  return candidate
- except IntegrityError:return await session.get(GameProfile,user_id)
+  row = candidate
+ except IntegrityError:row = await session.get(GameProfile,user_id)
+ from bot.handlers.alexa_games import _refresh_life
+ await _refresh_life(row)
+ return row
 
 def _main_keyboard(uid):
  return InlineKeyboardMarkup(inline_keyboard=[
@@ -116,17 +127,19 @@ async def shop_callback(callback:CallbackQuery,db_session:AsyncSession,db_user=N
   await callback.message.edit_text(_category_text(cat,wallet,profile),parse_mode="HTML",reply_markup=_category_keyboard(cat,uid,profile));await callback.answer();return
  if action in {"buy","equip"} and len(p)==4:
   kind,key=p[1],p[2]; profile=await _game_profile(db_session,uid)
+  purchase_confirmation = None
   if kind=="emoji" and key in EMOJIS:
    label,eid,fb,price=EMOJIS[key]; owned=list(profile.owned_emojis or [])
    if action=="equip":
     if eid not in owned:await callback.answer("You do not own this emoji yet.",show_alert=True);return
-    profile.equipped_emoji_id=eid; await callback.answer(f"{label} equipped!"); 
+    profile.equipped_emoji_id=eid; await callback.answer(f"{label} equipped!")
    else:
-    if eid in owned:profile.equipped_emoji_id=eid;await callback.answer(f"{label} equipped for free!"); 
+    if eid in owned:profile.equipped_emoji_id=eid;await callback.answer(f"{label} equipped for free!")
     else:
      ok,balance=await deduct_coins(db_session,uid,price,"shop_emoji",f"Purchased {label}")
      if not ok:await callback.answer(f"Not enough Coins. Wallet: {format_money(balance)}",show_alert=True);return
      profile.owned_emojis=owned+[eid];profile.equipped_emoji_id=eid;await callback.answer(f"{label} purchased and equipped!")
+   purchase_confirmation = '<b>' + label + '</b>: <tg-emoji emoji-id="' + eid + '">' + fb + '</tg-emoji> — equipped successfully.'
   elif kind=="title" and key in TITLES:
    label,price=TITLES[key];owned=list(profile.owned_titles or [])
    if action=="buy" and label not in owned:
@@ -160,6 +173,7 @@ async def shop_callback(callback:CallbackQuery,db_session:AsyncSession,db_user=N
   else:await callback.answer("This item is unavailable.",show_alert=True);return
   await db_session.flush()
   wallet=await get_or_create_wallet(db_session,uid)
-  await callback.message.edit_text(f"✅ <b>Shop updated!</b>\n💰 Remaining wallet: <b>{format_money(wallet.balance or 0)}</b>",parse_mode="HTML",reply_markup=_main_keyboard(uid))
+  confirmation = purchase_confirmation or "✅ <b>Shop updated!</b>"
+  await callback.message.edit_text(f"{confirmation}\n💰 Remaining wallet: <b>{format_money(wallet.balance or 0)}</b>",parse_mode="HTML",reply_markup=_main_keyboard(uid))
   return
  await callback.answer("This shop action is unavailable.",show_alert=True)
