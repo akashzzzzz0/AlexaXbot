@@ -288,6 +288,8 @@ def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> boo
     """Always answer standalone greetings; occasionally join other group conversations."""
     if _is_group_greeting(text):
         return True
+    if _group_random_reply_on_cooldown(chat_id):
+        return False
     return random.random() < _GROUP_CHAT_REPLY_CHANCE
 
 
@@ -867,12 +869,9 @@ async def alexa_ai_chat(
             return
         # Greetings remain responsive. The cooldown only limits occasional,
         # non-directed participation in ordinary group conversation.
-        if not _is_group_greeting(text):
-            if _group_random_reply_on_cooldown(message.chat.id):
-                return
-            if not _should_reply_to_group_message(message.chat.id, user.id, text):
-                return
-            random_group_reply = True
+        if not _should_reply_to_group_message(message.chat.id, user.id, text):
+            return
+        random_group_reply = not _is_group_greeting(text)
     if is_group and _is_flirty_message(text):
         await message.reply(
             "Yahan sab ke samne nahi 😄 private baatein karni hain to mere DM mein aao.",
