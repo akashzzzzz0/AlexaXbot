@@ -40,13 +40,14 @@ STAR_SHIELDS={7:50,30:150}
 
 async def _game_profile(session:AsyncSession,user_id:int)->GameProfile:
  row=await session.get(GameProfile,user_id)
- if row is not None:return row
- candidate=GameProfile(user_id=user_id)
- try:
-  async with session.begin_nested():
-   session.add(candidate); await session.flush()
-  row = candidate
- except IntegrityError:row = await session.get(GameProfile,user_id)
+ if row is None:
+  candidate=GameProfile(user_id=user_id)
+  try:
+   async with session.begin_nested():
+    session.add(candidate); await session.flush()
+   row=candidate
+  except IntegrityError:
+   row=await session.get(GameProfile,user_id)
  from bot.handlers.alexa_games import _refresh_life
  await _refresh_life(row)
  return row
