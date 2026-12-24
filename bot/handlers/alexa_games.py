@@ -17,6 +17,7 @@ from bot.services.couple_service import get_couple_partner, format_user_mention
 from bot.services.economy_service import add_coins, deduct_coins
 from bot.utils.helpers import parse_duration, format_number, format_money, format_duration, calculate_level, xp_for_level
 from bot.utils.display import format_display_name, format_active_title
+from bot.services.shop_spending import get_top_spenders, top_spender_box
 
 router = Router()
 
@@ -283,7 +284,12 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
         f'<b>Robs:</b> <i>{game_profile.successful_robs or 0}</i>',
         '</blockquote>',
     ])
-    await message.reply("\n".join(balance_lines), parse_mode="HTML")
+    from bot.handlers.inline_shop import _balance_suggestion
+    suggestion = await _balance_suggestion(db_session, account.id, int(wallet.balance or 0))
+    if suggestion:
+        balance_lines.extend(["", suggestion])
+    balance_lines.append(await top_spender_box(db_session))
+    await message.reply("\n".join(line for line in balance_lines if line is not None), parse_mode="HTML")
 
 @router.message(Command("profile"))
 async def animated_game_profile(message: Message, db_session: AsyncSession, db_user=None, **kwargs):
@@ -581,6 +587,15 @@ async def rob(message: Message, db_session: AsyncSession, db_user, **kwargs):
         await message.reply("Choose another human player.")
         return
     victim_profile = await profile(db_session, target.id)
+    global_top_three = await get_top_spenders(db_session, 3)
+    protected_rank = next((rank for rank, spender in enumerate(global_top_three, 1) if spender.id == target.id), None)
+    if protected_rank is not None:
+        target_name = format_display_name(target, victim_profile, link=False)
+        await message.reply(
+            f"🛡 <b>Rob Blocked!</b> You are too poor to touch <b>👑 {target_name} (GLOBAL #{protected_rank})</b> — Enter /topspend first!",
+            parse_mode="HTML",
+        )
+        return
     if not await _refresh_life(victim_profile):
         await message.reply("⚔️ You must kill this user before you can rob them!")
         return
