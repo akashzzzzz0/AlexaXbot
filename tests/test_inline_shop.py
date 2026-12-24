@@ -33,7 +33,8 @@ def test_inline_shop_catalog_prices_and_equipped_columns():
         "shadow_fox": ("6238033375706224561", 1000000),
         "sweet_lollipop": ("6237870772539364990", 1500000),
         "seductive_lips": ("5348397171685227530", 2000000),
-        "target_pin": ("5348238494118477015", 2500000),        "pink_plushie": ("5348493271578475946", 3000000),
+        "target_pin": ("5348238494118477015", 2500000),
+        "pink_plushie": ("5348493271578475946", 3000000),
         "red_demon_bear": ("5348312719743286240", 4000000),
         "pink_racing_helmet": ("5348191743399458572", 5500000),
         "golden_crescent_chain": ("5348581576106079365", 7500000),
@@ -102,7 +103,7 @@ def test_shop_main_and_category_keyboards_match_categorized_shop():
     ]
 
 
-def test_emoji_category_renders_all_eight_telegram_custom_emojis():
+def test_emoji_category_renders_all_sixteen_telegram_custom_emojis():
     profile = SimpleNamespace(owned_emojis=[], owned_titles=[], owned_badges=[])
     wallet = SimpleNamespace(balance=987654)
     text = _category_text("emojis", wallet, profile)
