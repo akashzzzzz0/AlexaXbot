@@ -165,6 +165,9 @@ async def cmd_start(message: Message, _: callable, db_session: AsyncSession = No
         else:
             await message.answer("Please send /setintro again to start your profile.")
         return
+    # /start verify intentionally follows this same normal welcome path.
+    # DatabaseMiddleware creates/loads the User, marks private starts as DM-active,
+    # and commits it so the user is included in the existing DM broadcast audience.
     if db_user:
         db_user.dm_started = True
     # The Mini App's "Open Alexa Bot" deep link must land on the real owner
