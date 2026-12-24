@@ -654,11 +654,11 @@ def test_silent_group_chat_never_sends_an_ellipsis_placeholder():
 
     # A silent 30% group turn must finish with no visible placeholder or typing task.
     assert (
-        "if _message_is_addressed_to_another_member(message, text):\\n"
+        "if _message_is_addressed_to_another_member(message, text):\n"
         "            return"
     ) in group_path
     assert (
-        "if not _should_reply_to_group_message(message.chat.id, user.id, text):\\n"
+        "if not _should_reply_to_group_message(message.chat.id, user.id, text):\n"
         "            return"
     ) in group_path
     assert "message.answer(" not in group_path
