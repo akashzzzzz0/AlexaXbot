@@ -122,7 +122,7 @@ def test_balance_is_compact_and_has_no_inline_buttons():
     assert "<b>Badge:</b>" in bal
     assert "<b>Total Net Worth:</b>" in bal
     assert "<b>Rank:</b>" in bal
-    assert "'<b>Level " in bal
+    assert "Level {level}:" in bal
     assert "<b>Kills:</b>" in bal
     assert "<b>Status:</b>" in bal
     assert "<b>Robs:</b>" in bal
