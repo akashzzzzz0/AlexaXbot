@@ -260,25 +260,28 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
     )
     rank_position = int(higher_kill_scores or 0) + 1
     status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else 'Alive 💚')
+    # format_display_name already applies html.escape to the user's first name
+    # while preserving any equipped Telegram custom emoji markup.
     name = format_display_name(account, game_profile, link=False)
-    partner = await get_couple_partner(db_session, account.id)
     total_net_worth = (wallet.balance or 0) + (wallet.bank_balance or 0)
     balance_lines = [
-        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Name:</b> {name}',
+        '<blockquote>',
+        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Name:</b> <i>{name}</i>',
     ]
-    if partner:
-        balance_lines.append(f'<b>Partner:</b> {format_user_mention(partner)}')
     if game_profile.equipped_title:
-        balance_lines.append(f'<b>Title:</b> {escape(game_profile.equipped_title)}')
+        balance_lines.append(f'<b>Title:</b> <i>{escape(game_profile.equipped_title)}</i>')
     if game_profile.equipped_badge:
-        balance_lines.append(f'<b>Badge:</b> {escape(game_profile.equipped_badge)}')
+        balance_lines.append(f'<b>Badge:</b> <i>{escape(game_profile.equipped_badge)}</i>')
     balance_lines.extend([
-        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Total Net Worth:</b> {format_money(total_net_worth)}',
-        f'<tg-emoji emoji-id="5280769763398671636">🏆</tg-emoji> <b>Rank:</b> {rank_position}',
-        f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>Level {level}:</b> {format_number(level_progress)}/{format_number(level_required)} XP',
-        f'<tg-emoji emoji-id="5260636713356660994">⚔️</tg-emoji> <b>Kills:</b> {game_profile.kills or 0}',
-        f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> {status}',
-        f'<b>Robs:</b> {game_profile.successful_robs or 0}',
+        '</blockquote>',
+        '<blockquote>',
+        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Total Net Worth:</b> <i>{format_money(total_net_worth)} Coins</i>',
+        f'<tg-emoji emoji-id="5280769763398671636">🏆</tg-emoji> <b>Rank:</b> <i>{rank_position}</i>',
+        f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>Level {level}:</b> <i>{format_number(level_progress)}/{format_number(level_required)} XP</i>',
+        f'<tg-emoji emoji-id="5260636713356660994">⚔️</tg-emoji> <b>Kills:</b> <i>{game_profile.kills or 0}</i>',
+        f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> <i>{status}</i>',
+        f'<b>Robs:</b> <i>{game_profile.successful_robs or 0}</i>',
+        '</blockquote>',
     ])
     await message.reply("\n".join(balance_lines), parse_mode="HTML")
 
