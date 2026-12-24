@@ -49,7 +49,10 @@ async def _game_profile(session:AsyncSession,user_id:int)->GameProfile:
   except IntegrityError:
    row=await session.get(GameProfile,user_id)
  from bot.handlers.alexa_games import _refresh_life
- await _refresh_life(row)
+ was_dead = (row.deaths or 0) > 0
+ is_dead = await _refresh_life(row)
+ if was_dead and not is_dead:
+  await session.flush()
  return row
 
 def _main_keyboard(uid):
