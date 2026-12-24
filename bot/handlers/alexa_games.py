@@ -288,7 +288,7 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
     suggestion = await _balance_suggestion(db_session, account.id, int(wallet.balance or 0))
     if suggestion:
         balance_lines.extend(["", suggestion])
-    balance_lines.append(await top_spender_box(db_session))
+    balance_lines.append((await top_spender_box(db_session)).lstrip("\n"))
     await message.reply("\n".join(line for line in balance_lines if line is not None), parse_mode="HTML")
 
 @router.message(Command("profile"))
