@@ -276,6 +276,15 @@ async def on_startup(bot) -> None:
 
     if db_ok:
         try:
+            from bot.handlers.alexa_games import start_auto_revive_worker
+            task = start_auto_revive_worker(bot)
+            object.__setattr__(bot, "_auto_revive_worker_task", task)
+            logger.info("Game auto-revive worker started")
+        except Exception as exc:
+            logger.warning("Game auto-revive worker could not start", error=str(exc))
+
+    if db_ok:
+        try:
             from bot.services.dm_broadcast import start_dm_broadcast_worker
             task = start_dm_broadcast_worker(bot)
             object.__setattr__(bot, "_dm_broadcast_worker_task", task)
@@ -330,6 +339,13 @@ async def on_startup(bot) -> None:
 
 async def on_shutdown(bot, runner) -> None:
     logger.info('Bot shutting down')
+    auto_revive_task = getattr(bot, "_auto_revive_worker_task", None)
+    if auto_revive_task is not None and not auto_revive_task.done():
+        auto_revive_task.cancel()
+        try:
+            await auto_revive_task
+        except asyncio.CancelledError:
+            pass
     broadcast_task = getattr(bot, "_dm_broadcast_worker_task", None)
     if broadcast_task is not None and not broadcast_task.done():
         broadcast_task.cancel()
