@@ -13,6 +13,7 @@ from bot.database.models import GameProfile, ShopStarPayment, User
 from bot.services.economy_service import deduct_coins
 from bot.services.user_service import get_or_create_wallet
 from bot.utils.helpers import format_money
+from bot.services.shop_spending import top_spender_box
 
 router = Router()
 EMOJIS = {
@@ -86,6 +87,28 @@ async def _game_profile(session:AsyncSession,user_id:int)->GameProfile:
   await session.flush()
  return row
 
+
+async def _balance_suggestion(session: AsyncSession, user_id: int, coin_balance: int) -> str:
+ profile = await _game_profile(session, user_id)
+ owned_keys = set(profile.owned_items or [])
+ candidates = []
+ for key, (label, emoji_id, fallback, price) in EMOJIS.items():
+  if f"emoji:{key}" not in owned_keys and emoji_id not in (profile.owned_emojis or []):
+   candidates.append((price, f'<tg-emoji emoji-id="{emoji_id}">{fallback}</tg-emoji> <b>{escape(label)}</b>'))
+ for kind, catalog, owned in (("title", _all_titles(), set(profile.owned_titles or [])), ("badge", _all_badges(), set(profile.owned_badges or []))):
+  for key, (label, price) in catalog.items():
+   if f"{kind}:{key}" not in owned_keys and label not in owned:
+    candidates.append((price, escape(label)))
+ for key, (label, price, _qty, _column) in ITEMS.items():
+  if f"item:{key}" not in owned_keys:
+   candidates.append((price, escape(label)))
+ # Telegram does not expose a user's Stars balance to bots; Telegram validates it at checkout.
+ affordable = [item for item in candidates if item[0] <= int(coin_balance or 0) or stars_for_coins(item[0]) > 0]
+ if not affordable:
+  return ""
+ _price, display = max(affordable, key=lambda item: item[0])
+ return f"Now you can buy /shop {display}"
+
 def _main_keyboard(uid):
  return InlineKeyboardMarkup(inline_keyboard=[
   [InlineKeyboardButton(text="✨ Animated Emojis",callback_data=f"shop_cat:emojis:{uid}")],
@@ -137,7 +160,8 @@ def _category_text(cat,wallet,profile):
 async def _show_shop(message:Message,session:AsyncSession,user_id:int):
  wallet=await get_or_create_wallet(session,user_id)
  profile=await _game_profile(session,user_id)
- await message.reply("🛍️ <b>ALEXA SHOP</b>\n\n"+f"💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\n\nChoose a category:",parse_mode="HTML",reply_markup=_main_keyboard(user_id))
+ box = await top_spender_box(session)
+ await message.reply("🛍️ <b>ALEXA SHOP</b>\n\n"+f"💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\n\nChoose a category:"+box,parse_mode="HTML",reply_markup=_main_keyboard(user_id))
 
 @router.message(Command("shop","items"))
 async def open_inline_shop(message:Message,db_session:AsyncSession,db_user=None,**kwargs):
@@ -158,7 +182,8 @@ async def shop_callback(callback:CallbackQuery,db_session:AsyncSession,db_user=N
  action=p[0][5:]
  if action=="home":
   wallet=await get_or_create_wallet(db_session,uid)
-  await callback.message.edit_text(f"🛍️ <b>ALEXA SHOP</b>\n\n💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\n\nChoose a category:",parse_mode="HTML",reply_markup=_main_keyboard(uid));await callback.answer();return
+  box = await top_spender_box(db_session)
+  await callback.message.edit_text(f"🛍️ <b>ALEXA SHOP</b>\n\n💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>\n\nChoose a category:"+box,parse_mode="HTML",reply_markup=_main_keyboard(uid));await callback.answer();return
  if action=="cat" and len(p)==3:
   cat=p[1]
   if cat not in {"emojis","titles","badges","items"}:await callback.answer("Unknown category.",show_alert=True);return
