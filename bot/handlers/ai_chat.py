@@ -51,6 +51,8 @@ _GROUP_GREETING_RE = re.compile(
     re.IGNORECASE,
 )
 _GROUP_CHAT_REPLY_CHANCE = 0.35
+_GROUP_REPLY_COOLDOWN_SECONDS = 60.0
+_GROUP_LAST_RANDOM_REPLY_AT: dict[int, float] = {}
 _PRIVATE_COMPANION_GATE = (
     "💔 Aaj ke aapke 10 free messages khatam ho gaye hain!\n\n"
     "Unlimited private chat aur full conversation memory jari rakhne ke liye VIP unlock karein 👑"
@@ -287,6 +289,33 @@ def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> boo
     if _is_group_greeting(text):
         return True
     return random.random() < _GROUP_CHAT_REPLY_CHANCE
+
+
+def _group_random_reply_on_cooldown(chat_id: int, now: float | None = None) -> bool:
+    """Return whether this group is still inside its random-reply cooldown."""
+    last_reply = _GROUP_LAST_RANDOM_REPLY_AT.get(int(chat_id))
+    if last_reply is None:
+        return False
+    current = time.monotonic() if now is None else now
+    if current - last_reply >= _GROUP_REPLY_COOLDOWN_SECONDS:
+        _GROUP_LAST_RANDOM_REPLY_AT.pop(int(chat_id), None)
+        return False
+    return True
+
+
+def _record_group_random_reply(chat_id: int, now: float | None = None) -> None:
+    """Start the per-group cooldown after Alexa actually sends a random reply."""
+    current = time.monotonic() if now is None else now
+    # Bound memory use on long-running, low-memory bot containers.
+    if len(_GROUP_LAST_RANDOM_REPLY_AT) > 2048:
+        cutoff = current - _GROUP_REPLY_COOLDOWN_SECONDS
+        expired = [
+            group_id for group_id, replied_at in _GROUP_LAST_RANDOM_REPLY_AT.items()
+            if replied_at <= cutoff
+        ]
+        for group_id in expired:
+            _GROUP_LAST_RANDOM_REPLY_AT.pop(group_id, None)
+    _GROUP_LAST_RANDOM_REPLY_AT[int(chat_id)] = current
 
 def _is_single_word_group_message(text: str) -> bool:
     """Identify one-word group posts, such as the entries sent during word games."""
@@ -832,15 +861,24 @@ async def alexa_ai_chat(
     # interrupting a conversation clearly addressed to another member, then let
     # greetings through every time and occasionally join ordinary group chat.
     direct = await _is_direct_call(message, text) if is_group else False
+    random_group_reply = False
     if is_group and not direct:
         if _message_is_addressed_to_another_member(message, text):
             return
-        if not _should_reply_to_group_message(message.chat.id, user.id, text):
-            return
+        # Greetings remain responsive. The cooldown only limits occasional,
+        # non-directed participation in ordinary group conversation.
+        if not _is_group_greeting(text):
+            if _group_random_reply_on_cooldown(message.chat.id):
+                return
+            if not _should_reply_to_group_message(message.chat.id, user.id, text):
+                return
+            random_group_reply = True
     if is_group and _is_flirty_message(text):
         await message.reply(
             "Yahan sab ke samne nahi 😄 private baatein karni hain to mere DM mein aao.",
         )
+        if random_group_reply:
+            _record_group_random_reply(message.chat.id)
         return
 
     placeholder = None
@@ -874,6 +912,8 @@ async def alexa_ai_chat(
                 )
         if items:
             await _send_items(message, items, placeholder=placeholder)
+            if random_group_reply:
+                _record_group_random_reply(message.chat.id)
             await _maybe_send_pack_sticker(message, items)
             await _maybe_send_pack_emoji(message, items)
         elif placeholder is not None:
