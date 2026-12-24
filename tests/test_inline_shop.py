@@ -33,7 +33,14 @@ def test_inline_shop_catalog_prices_and_equipped_columns():
         "shadow_fox": ("6238033375706224561", 1000000),
         "sweet_lollipop": ("6237870772539364990", 1500000),
         "seductive_lips": ("5348397171685227530", 2000000),
-        "target_pin": ("5348238494118477015", 2500000),
+        "target_pin": ("5348238494118477015", 2500000),        "pink_plushie": ("5348493271578475946", 3000000),
+        "red_demon_bear": ("5348312719743286240", 4000000),
+        "pink_racing_helmet": ("5348191743399458572", 5500000),
+        "golden_crescent_chain": ("5348581576106079365", 7500000),
+        "white_royal_cat": ("5348526544690115921", 10000000),
+        "pink_royal_cobra": ("5348464349268702259", 13500000),
+        "golden_royal_crest": ("5348378097735467106", 18000000),
+        "mystic_green_eye": ("6264961759795221684", 25000000),
     }
     assert {key: (value[1], value[3]) for key, value in EMOJIS.items()} == expected_emojis
     assert {key: value[1] for key, value in ITEMS.items()} == {
@@ -49,6 +56,29 @@ def test_inline_shop_catalog_prices_and_equipped_columns():
         "phoenix_feathers", "shadow_blade_charges", "ghost_cloak_charges",
     } <= columns
 
+def test_new_premium_items_are_above_existing_max_and_strictly_ordered():
+    premium = [
+        EMOJIS[key][3]
+        for key in (
+            "pink_plushie", "red_demon_bear", "pink_racing_helmet",
+            "golden_crescent_chain", "white_royal_cat", "pink_royal_cobra",
+            "golden_royal_crest", "mystic_green_eye",
+        )
+    ]
+    assert min(premium) > 2_500_000
+    assert premium == sorted(premium)
+    assert len(set(premium)) == 8
+
+    wallet = SimpleNamespace(balance=30_000_000)
+    profile = SimpleNamespace(owned_emojis=[], owned_titles=[], owned_badges=[])
+    rendered = _category_text("emojis", wallet, profile)
+    for emoji_id in (
+        "5348493271578475946", "5348312719743286240",
+        "5348191743399458572", "5348581576106079365",
+        "5348526544690115921", "5348464349268702259",
+        "5348378097735467106", "6264961759795221684",
+    ):
+        assert f'<tg-emoji emoji-id="{emoji_id}">' in rendered
 
 def test_shop_main_and_category_keyboards_match_categorized_shop():
     main = _main_keyboard(123)
@@ -76,7 +106,7 @@ def test_emoji_category_renders_all_eight_telegram_custom_emojis():
     profile = SimpleNamespace(owned_emojis=[], owned_titles=[], owned_badges=[])
     wallet = SimpleNamespace(balance=987654)
     text = _category_text("emojis", wallet, profile)
-    assert text.count("<tg-emoji emoji-id=") == 8
+    assert text.count("<tg-emoji emoji-id=") == 16
     assert "Wallet: <b>987,654 Coins</b>" in text
     assert "Owned emojis can be equipped for free." in text
 
