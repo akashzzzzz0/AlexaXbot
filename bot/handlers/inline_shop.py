@@ -68,8 +68,7 @@ def _buy_buttons(kind,key,uid,label,coins,stars):
          InlineKeyboardButton(text=f"⭐ {stars}",callback_data=f"shop_pay:stars:{kind}:{key}:{uid}")]
 
 def _confirmation(name,label):
- return f"🔥 <b>Congratulations, {escape(name or 'User')}!</b>\nYou just unlocked <b>{escape(label)}</b>!\\n\\n👀 <i>It’s now live on your profile—anyone checking your profile or /bal will see it, including you!</i>\\n\\n🏆 Check your rank on /topspend!"
-
+ return f"🔥 <b>Congratulations, {escape(name or 'User')}!</b>\nYou just unlocked <b>{escape(label)}</b>!\n\n👀 <i>It’s now live on your profile—anyone checking your profile or /bal will see it, including you!</i>\n\n🏆 Check your rank on /topspend!"
 async def _game_profile(session:AsyncSession,user_id:int)->GameProfile:
  row=await session.get(GameProfile,user_id)
  if row is None:
@@ -169,7 +168,7 @@ async def shop_callback(callback:CallbackQuery,db_session:AsyncSession,db_user=N
   kind,key=p[1],p[2];item=_item(kind,key)
   if not item:await callback.answer("This item is unavailable.",show_alert=True);return
   label,coins,stars=item
-   markup=InlineKeyboardMarkup(inline_keyboard=[_buy_buttons(kind,key,uid,label,coins,stars)])
+  markup=InlineKeyboardMarkup(inline_keyboard=[_buy_buttons(kind,key,uid,label,coins,stars)])
   await callback.message.answer(f"Choose payment for <b>{escape(label)}</b>:",parse_mode="HTML",reply_markup=markup)
   await callback.answer();return
  if action=="equip" and len(p)==4:
