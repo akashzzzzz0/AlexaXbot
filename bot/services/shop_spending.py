@@ -108,7 +108,7 @@ async def purchased_item_emojis_html(session: AsyncSession, user_id: int) -> str
     for key, (_label, price, _qty, _column) in ITEMS.items():
         if f"item:{key}" in owned_keys:
             icons.append((price, item_icons.get(key, "🎁")))
-    if "sticker" in owned_keys:
+    if any(item.startswith("sticker:") for item in owned_keys):
         icons.append((0, "🎟️"))
 
     icons.sort(key=lambda item: item[0], reverse=True)
