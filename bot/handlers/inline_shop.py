@@ -34,9 +34,11 @@ EMOJIS = {
  "mystic_green_eye":("Mystic Green Eye","6264961759795221684","👁",25000000),
 }
 TITLES={"gangster":("Gangster",2000),"mafia":("Mafia Boss",5000),"king":("King",15000),"queen":("Queen",15000),"don":("Don/Billionaire 💎",50000),"warlord":("Warlord",100000),"dragon_lord":("Dragon Lord",250000),"god_of_war":("God of War",500000),"immortal_emperor":("Immortal Emperor",1000000),
- "vip_gangster":("⚡ Gangster",200000),"vip_mafia_boss":("🔥 Mafia Boss",400000),"vip_royal_emperor":("🔱 Royal Emperor",1000000)}
+ }
+VIP_TITLES={"vip_gangster":("⚡ Gangster",200000),"vip_mafia_boss":("🔥 Mafia Boss",400000),"vip_royal_emperor":("🔱 Royal Emperor",1000000)}
 BADGES={"fighter":("Fighter Badge ⚔️",3000),"rich":("Rich Badge 💰",10000),"legend":("Legend Badge 🔥",25000),"serial_killer":("Serial Killer 🩸",75000),"phantom_thief":("Phantom Thief 🦹",75000),"billionaire":("Billionaire 💎",500000),
- "vip_star":("🏅 VIP Star",500000),"sultan":("👑 Sultan",700000),"diamond_elite":("💎 Diamond Elite",800000)}
+ }
+VIP_BADGES={"vip_star":("🏅 VIP Star",500000),"sultan":("👑 Sultan",700000),"diamond_elite":("💎 Diamond Elite",800000)}
 ITEMS={"phoenix":("Phoenix Feather",35000,1,"phoenix_feathers"),"shadow_blade":("Shadow Blade",40000,5,"shadow_blade_charges"),"ghost_cloak":("Ghost Cloak",30000,3,"ghost_cloak_charges"),"aegis":("Aegis Mega-Shield",50000,1,"shield")}
 VIP_STARS={"vip_gangster":10,"vip_mafia_boss":15,"vip_star":20,"sultan":25,"diamond_elite":30,"vip_royal_emperor":40}
 
@@ -47,13 +49,19 @@ def stars_for_coins(price:int)->int:
     if price <= 1000000:return 40
     return 50
 
+def _all_titles():
+    return {**TITLES, **VIP_TITLES}
+
+def _all_badges():
+    return {**BADGES, **VIP_BADGES}
+
 def _item(kind,key):
     if kind=="emoji" and key in EMOJIS:
         label,eid,fb,coins=EMOJIS[key];return label,coins,stars_for_coins(coins)
-    if kind=="title" and key in TITLES:
-        label,coins=TITLES[key];return label,coins,VIP_STARS.get(key,stars_for_coins(coins))
-    if kind=="badge" and key in BADGES:
-        label,coins=BADGES[key];return label,coins,VIP_STARS.get(key,stars_for_coins(coins))
+    if kind=="title" and key in _all_titles():
+        label,coins=_all_titles()[key];return label,coins,VIP_STARS.get(key,stars_for_coins(coins))
+    if kind=="badge" and key in _all_badges():
+        label,coins=_all_badges()[key];return label,coins,VIP_STARS.get(key,stars_for_coins(coins))
     if kind=="item" and key in ITEMS:
         label,coins,_,_=ITEMS[key];return label,coins,stars_for_coins(coins)
     return None
@@ -92,14 +100,15 @@ def _category_keyboard(cat,uid,profile):
             rows.append([InlineKeyboardButton(text=f"{label} · {'Equip' if eid in owned else format_money(price)+' Coins / '+str(stars_for_coins(price))+' ⭐'}",callback_data=f"shop_equip:emoji:{key}:{uid}")] if eid in owned else _buy_buttons("emoji",key,uid,label,price,stars_for_coins(price)))
     elif cat=="titles":
         owned=set(profile.owned_titles or [])
-        for key,(label,price) in TITLES.items():
+        for key,(label,price) in _all_titles().items():
             rows.append([InlineKeyboardButton(text=f"{label} · Equip",callback_data=f"shop_equip:title:{key}:{uid}")] if label in owned else _buy_buttons("title",key,uid,label,price,VIP_STARS.get(key,stars_for_coins(price))))
     elif cat=="badges":
         owned=set(profile.owned_badges or [])
-        for key,(label,price) in BADGES.items():
+        for key,(label,price) in _all_badges().items():
             rows.append([InlineKeyboardButton(text=f"{label} · Equip",callback_data=f"shop_equip:badge:{key}:{uid}")] if label in owned else _buy_buttons("badge",key,uid,label,price,VIP_STARS.get(key,stars_for_coins(price))))
     elif cat=="items":
-        for key,(label,price,qty,column) in ITEMS.items():rows.append(_buy_buttons("item",key,uid,label,price,stars_for_coins(price)))
+        for key,(label,price,qty,column) in ITEMS.items():
+            rows.append([InlineKeyboardButton(text=f"{label} · {format_money(price)}",callback_data=f"shop_buy:item:{key}:{uid}")])
     rows.append([InlineKeyboardButton(text="🔙 Back to Shop",callback_data=f"shop_home:{uid}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -108,10 +117,10 @@ def _category_text(cat,wallet,profile):
     lines=[f"<b>{heads[cat]}</b>",f"💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>",""]
     if cat=="emojis":
         for label,eid,fb,price in EMOJIS.values():lines.append(f'{label}: <tg-emoji emoji-id="{eid}">{fb}</tg-emoji> — <b>{format_money(price)} Coins / {stars_for_coins(price)} ⭐</b>')
-    elif cat=="titles":lines += [f"{n} — <b>{format_money(p)} Coins / {VIP_STARS.get(k,stars_for_coins(p))} ⭐</b>" for k,(n,p) in TITLES.items()]
-    elif cat=="badges":lines += [f"{n} — <b>{format_money(p)} Coins / {VIP_STARS.get(k,stars_for_coins(p))} ⭐</b>" for k,(n,p) in BADGES.items()]
-    else:lines += [f"{n} — <b>{format_money(p)} Coins / {stars_for_coins(p)} ⭐</b> · {q} charge(s)" for n,p,q,col in ITEMS.values()]
-    lines += ["","Choose Coins or Telegram Stars below. Owned profile items can be equipped for free."]
+    elif cat=="titles":lines += [f"{n} — <b>{format_money(p)} / {VIP_STARS.get(k,stars_for_coins(p))} ⭐</b>" for k,(n,p) in _all_titles().items()]
+    elif cat=="badges":lines += [f"{n} — <b>{format_money(p)} / {VIP_STARS.get(k,stars_for_coins(p))} ⭐</b>" for k,(n,p) in _all_badges().items()]
+    else:lines += [f"{n} — <b>{format_money(p)} / {stars_for_coins(p)} ⭐</b> · {q} charge(s)" for n,p,q,col in ITEMS.values()]
+    lines += ["","Owned emojis can be equipped for free. Owned profile items can be equipped for free."]
     return "\n".join(lines)
 
 async def _show_shop(message:Message,session:AsyncSession,user_id:int):
@@ -125,7 +134,7 @@ async def open_inline_shop(message:Message,db_session:AsyncSession,db_user=None,
 
 def _owned(profile,kind,key):
     if kind=="emoji":return EMOJIS[key][1] in (profile.owned_emojis or [])
-    if kind=="title":return EMOJIS.get(key,("",))[0] in (profile.owned_titles or []) if key in EMOJIS else TITLES[key][0] in (profile.owned_titles or [])
+    if kind=="title":return _all_titles()[key][0] in (profile.owned_titles or [])
     if kind=="badge":return BADGES[key][0] in (profile.owned_badges or [])
     return False
 
@@ -178,11 +187,21 @@ async def shop_callback(callback:CallbackQuery,db_session:AsyncSession,db_user=N
         if cat not in {"emojis","titles","badges","items"}:await callback.answer("Unknown category.",show_alert=True);return
         wallet=await get_or_create_wallet(db_session,uid);profile=await _game_profile(db_session,uid)
         await callback.message.edit_text(_category_text(cat,wallet,profile),parse_mode="HTML",reply_markup=_category_keyboard(cat,uid,profile));await callback.answer();return
+    if action=="buy" and len(p)==4:
+        kind,key=p[1],p[2]
+        item=_item(kind,key)
+        if not item:
+            await callback.answer("This item is unavailable.",show_alert=True);return
+        label,coins,stars=item
+        markup=InlineKeyboardMarkup(inline_keyboard=[_buy_buttons(kind,key,uid,label,coins,stars)])
+        await callback.message.answer(f"Choose payment for <b>{escape(label)}</b>:",parse_mode="HTML",reply_markup=markup)
+        await callback.answer()
+        return
     if action=="equip" and len(p)==4:
         kind,key=p[1],p[2];profile=await _game_profile(db_session,uid)
         if kind=="emoji" and key in EMOJIS and EMOJIS[key][1] in (profile.owned_emojis or []):profile.equipped_emoji_id=EMOJIS[key][1]
-        elif kind=="title" and key in TITLES and TITLES[key][0] in (profile.owned_titles or []):profile.equipped_title=TITLES[key][0]
-        elif kind=="badge" and key in BADGES and BADGES[key][0] in (profile.owned_badges or []):profile.equipped_badge=BADGES[key][0]
+        elif kind=="title" and key in _all_titles() and _all_titles()[key][0] in (profile.owned_titles or []):profile.equipped_title=_all_titles()[key][0]
+        elif kind=="badge" and key in _all_badges() and _all_badges()[key][0] in (profile.owned_badges or []):profile.equipped_badge=_all_badges()[key][0]
         else:await callback.answer("You do not own this item yet.",show_alert=True);return
         await db_session.flush();await callback.answer("Equipped!");return
     if action=="pay" and len(p)==5:
