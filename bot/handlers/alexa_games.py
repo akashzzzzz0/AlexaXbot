@@ -214,7 +214,10 @@ async def profile(session: AsyncSession, user_id: int) -> GameProfile:
             session, GameProfile(user_id=user_id),
             GameProfile, GameProfile.user_id == user_id,
         )
-    await _refresh_life(row)
+    was_dead = (row.deaths or 0) > 0
+    is_dead = await _refresh_life(row)
+    if was_dead and not is_dead:
+        await session.flush()
     return row
 
 async def target_from_reply(message: Message, session: AsyncSession):
