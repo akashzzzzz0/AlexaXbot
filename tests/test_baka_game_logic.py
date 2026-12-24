@@ -114,8 +114,8 @@ def test_balance_is_compact_and_has_no_inline_buttons():
     assert "balance_lines = [" in bal
     assert "if game_profile.equipped_title:" in bal
     assert "if game_profile.equipped_badge:" in bal
-    assert bal.count("'<blockquote>'") == 1
-    assert bal.count("'</blockquote>'") == 1
+    assert bal.count("'<blockquote>'") == 2
+    assert bal.count("'</blockquote>'") == 2
     assert "balance_lines.extend([" in bal
     assert "'<b>Name:</b>'" in bal
     assert "'<b>Title:</b>'" in bal
