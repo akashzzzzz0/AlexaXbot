@@ -73,13 +73,31 @@ async def purchased_items_html(session: AsyncSession, user_id: int) -> str:
     return " · ".join(pieces) if pieces else "No profile items yet."
 
 
+async def purchased_item_emojis_html(session: AsyncSession, user_id: int) -> str:
+    """Return owned shop emoji icons only, ordered from highest to lowest price."""
+    profile = await session.get(GameProfile, user_id)
+    if profile is None:
+        return ""
+    from bot.handlers.inline_shop import EMOJIS
+
+    owned_keys = set(profile.owned_items or [])
+    owned_ids = set(profile.owned_emojis or [])
+    owned = []
+    for key, (_label, emoji_id, fallback, price) in EMOJIS.items():
+        if f"emoji:{key}" in owned_keys or emoji_id in owned_ids:
+            owned.append((price, f'<tg-emoji emoji-id="{emoji_id}">{fallback}</tg-emoji>'))
+    owned.sort(key=lambda item: item[0], reverse=True)
+    return "  ".join(icon for _price, icon in owned)
+
+
 async def top_spender_box(session: AsyncSession) -> str:
     leaders = await get_top_spenders(session, 1)
     if not leaders:
         return ""
     leader = leaders[0]
-    items = await purchased_items_html(session, leader.id)
+    emoji = await purchased_item_emojis_html(session, leader.id)
     return (
-        '\n\n<blockquote>👑 <b>𝐀𝐥𝐞𝐱𝐚 𝐓𝐨𝐩 𝐒𝐩𝐞𝐧𝐝𝐞𝐫:</b> '
-        f'<b>{safe_name(leader)}</b> {items} — /topspend</blockquote>'
+        '\n<blockquote>👑 <b>Alexa Top Spender:</b> '
+        f'<a href="tg://user?id={leader.id}"><b>{safe_name(leader)}</b></a>'
+        f' {emoji} — /topspend</blockquote>'
     )
