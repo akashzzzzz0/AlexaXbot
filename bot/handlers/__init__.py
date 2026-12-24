@@ -1,5 +1,5 @@
 from aiogram import Router
-from bot.handlers import rankings, start, paid_ads, intro, security, moderation_commands, moderation, economy, games, duels, statistics, settings, help, owner, owner_admin, owner_group_message, owner_group_activity, force_join, welcome, tournaments, alexa_games, couples, inline_shop, group_tools, ultra_vip, vip, ai, ai_chat, owner_ai_control, owner_intelligence, missing_games, group_promotion, sticker_id, join_requests, welcome_sponsor
+from bot.handlers import rankings, start, paid_ads, intro, security, moderation_commands, moderation, economy, games, duels, statistics, settings, help, owner, owner_admin, owner_group_message, owner_group_activity, force_join, welcome, tournaments, alexa_games, couples, inline_shop, group_tools, ultra_vip, vip, ai, ai_chat, owner_ai_control, owner_intelligence, missing_games, group_promotion, sticker_id, join_requests, welcome_sponsor, topspend
 from bot.handlers.auto_delete_middleware import StartMenuAutoDeleteMessageMiddleware, StartMenuAutoDeleteCallbackMiddleware
 
 class DailyGroupMessageCounterMiddleware:
@@ -104,6 +104,7 @@ def get_main_router() -> Router:
     router.include_router(owner.router)
     router.include_router(couples.router)
     router.include_router(inline_shop.router)
+    router.include_router(topspend.router)
     router.include_router(alexa_games.router)
     router.include_router(group_tools.router)
     router.include_router(ultra_vip.router)
