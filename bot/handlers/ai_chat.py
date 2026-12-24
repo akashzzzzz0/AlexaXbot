@@ -50,7 +50,7 @@ _GROUP_GREETING_RE = re.compile(
     r")$",
     re.IGNORECASE,
 )
-_GROUP_CHAT_REPLY_CHANCE = 0.60
+_GROUP_CHAT_REPLY_CHANCE = 0.35
 _PRIVATE_COMPANION_GATE = (
     "💔 Aaj ke aapke 10 free messages khatam ho gaye hain!\n\n"
     "Unlimited private chat aur full conversation memory jari rakhne ke liye VIP unlock karein 👑"
@@ -283,7 +283,7 @@ def _local_greeting_reply(text: str, now=None) -> str | None:
     return random.choice(greeting_replies)
 
 def _should_reply_to_group_message(chat_id: int, user_id: int, text: str) -> bool:
-    """Keep greeting eligibility; ordinary group messages use 60% reply / 40% silence."""
+    """Always answer standalone greetings; occasionally join other group conversations."""
     if _is_group_greeting(text):
         return True
     return random.random() < _GROUP_CHAT_REPLY_CHANCE
@@ -828,12 +828,15 @@ async def alexa_ai_chat(
             await message.answer(_PRIVATE_COMPANION_GATE, reply_markup=vip_plans_keyboard())
             return
 
-    # Group AI is opt-in per message: only explicit Alexa calls/replies are processed.
+    # Explicit Alexa calls always get a reply. For other group messages, avoid
+    # interrupting a conversation clearly addressed to another member, then let
+    # greetings through every time and occasionally join ordinary group chat.
     direct = await _is_direct_call(message, text) if is_group else False
     if is_group and not direct:
-        # Explicitly produce no items for non-addressed group messages.
-        items = []
-        return
+        if _message_is_addressed_to_another_member(message, text):
+            return
+        if not _should_reply_to_group_message(message.chat.id, user.id, text):
+            return
     if is_group and _is_flirty_message(text):
         await message.reply(
             "Yahan sab ke samne nahi 😄 private baatein karni hain to mere DM mein aao.",
@@ -843,8 +846,9 @@ async def alexa_ai_chat(
     placeholder = None
     typing_task = None
     try:
-        # Every group message reaching this point explicitly addressed Alexa.
-        # VIP private messages always use the VIP Groq/Cloudflare route, including greetings.
+        # Group messages reaching here were either addressed to Alexa or selected
+        # by the occasional group-participation rule. VIP private messages always
+        # use the VIP Groq/Cloudflare route, including greetings.
         local_greeting = None if vip_mode else _local_greeting_reply(text)
         if local_greeting:
             items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]

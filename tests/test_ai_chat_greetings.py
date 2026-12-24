@@ -18,8 +18,8 @@ def test_group_greetings_remain_eligible(monkeypatch):
     assert ai_chat._should_reply_to_group_message(chat_id, user_id, "good afternoon") is True
 
 
-def test_ordinary_group_messages_use_sixty_forty_participation(monkeypatch):
-    monkeypatch.setattr(ai_chat.random, "random", lambda: 0.59)
+def test_ordinary_group_messages_use_thirty_five_percent_participation(monkeypatch):
+    monkeypatch.setattr(ai_chat.random, "random", lambda: 0.34)
     assert ai_chat._should_reply_to_group_message(-100124, 457, "what's up?") is True
-    monkeypatch.setattr(ai_chat.random, "random", lambda: 0.60)
+    monkeypatch.setattr(ai_chat.random, "random", lambda: 0.35)
     assert ai_chat._should_reply_to_group_message(-100124, 457, "anyone here?") is False
