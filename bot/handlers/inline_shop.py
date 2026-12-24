@@ -80,26 +80,26 @@ def _main_keyboard(uid):
       [InlineKeyboardButton(text="🏅 Badges",callback_data=f"shop_cat:badges:{uid}")],
       [InlineKeyboardButton(text="⚡ Legendary Items",callback_data=f"shop_cat:items:{uid}")]])
 
-def _buy_buttons(kind,key,uid):
-    return [InlineKeyboardButton(text="🪙 Coins",callback_data=f"shop_pay:coin:{kind}:{key}:{uid}"),
-            InlineKeyboardButton(text="⭐ Stars",callback_data=f"shop_pay:stars:{kind}:{key}:{uid}")]
+def _buy_buttons(kind,key,uid,label,coins,stars):
+    return [InlineKeyboardButton(text=f"🪙 {format_money(coins)}",callback_data=f"shop_pay:coin:{kind}:{key}:{uid}"),
+            InlineKeyboardButton(text=f"⭐ {stars}",callback_data=f"shop_pay:stars:{kind}:{key}:{uid}")]
 
 def _category_keyboard(cat,uid,profile):
     rows=[]
     if cat=="emojis":
         owned=set(profile.owned_emojis or [])
         for key,(label,eid,fb,price) in EMOJIS.items():
-            rows.append([InlineKeyboardButton(text=f"{label} · {'Equip' if eid in owned else format_money(price)+' Coins / '+str(stars_for_coins(price))+' ⭐'}",callback_data=f"shop_equip:emoji:{key}:{uid}")] if eid in owned else _buy_buttons("emoji",key,uid))
+            rows.append([InlineKeyboardButton(text=f"{label} · {'Equip' if eid in owned else format_money(price)+' Coins / '+str(stars_for_coins(price))+' ⭐'}",callback_data=f"shop_equip:emoji:{key}:{uid}")] if eid in owned else _buy_buttons("emoji",key,uid,label,price,stars_for_coins(price)))
     elif cat=="titles":
         owned=set(profile.owned_titles or [])
         for key,(label,price) in TITLES.items():
-            rows.append([InlineKeyboardButton(text=f"{label} · Equip",callback_data=f"shop_equip:title:{key}:{uid}")] if label in owned else _buy_buttons("title",key,uid))
+            rows.append([InlineKeyboardButton(text=f"{label} · Equip",callback_data=f"shop_equip:title:{key}:{uid}")] if label in owned else _buy_buttons("title",key,uid,label,price,VIP_STARS.get(key,stars_for_coins(price))))
     elif cat=="badges":
         owned=set(profile.owned_badges or [])
         for key,(label,price) in BADGES.items():
-            rows.append([InlineKeyboardButton(text=f"{label} · Equip",callback_data=f"shop_equip:badge:{key}:{uid}")] if label in owned else _buy_buttons("badge",key,uid))
+            rows.append([InlineKeyboardButton(text=f"{label} · Equip",callback_data=f"shop_equip:badge:{key}:{uid}")] if label in owned else _buy_buttons("badge",key,uid,label,price,VIP_STARS.get(key,stars_for_coins(price))))
     elif cat=="items":
-        for key,(label,price,qty,column) in ITEMS.items():rows.append(_buy_buttons("item",key,uid))
+        for key,(label,price,qty,column) in ITEMS.items():rows.append(_buy_buttons("item",key,uid,label,price,stars_for_coins(price)))
     rows.append([InlineKeyboardButton(text="🔙 Back to Shop",callback_data=f"shop_home:{uid}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
