@@ -58,7 +58,7 @@ async def top_spend(message: Message, db_session: AsyncSession, db_user=None, **
     blocks.append("◈━━━━━━━━━━━━━━◈")
     for rank, user in enumerate(rows[3:5], 4):
         blocks.append(
-            f'🔹 <a href="tg://user?id={user.id}"><b>{safe_name(user)}</b></a> — '
+            f'🔹 <b>#{rank} •</b> <a href="tg://user?id={user.id}"><b>{safe_name(user)}</b></a> — '
             f"<code>{int(user.total_stars_spent or 0):,} ⭐</code> • "
             f"<code>{int(user.total_coins_spent or 0):,} Coins</code>"
         )
@@ -67,7 +67,7 @@ async def top_spend(message: Message, db_session: AsyncSession, db_user=None, **
     rank = await get_spender_rank(db_session, caller)
     stars = int(caller.total_stars_spent or 0)
     coins = int(caller.total_coins_spent or 0)
-    to_beat = max(0, int(rows[0].total_stars_spent or 0) - stars + 1)
+    to_beat = max(1, int(rows[0].total_stars_spent or 0) - stars + 1)
     blocks.append(
         f"👤 <b>Your Rank:</b> <code>#{rank}</code> "
         f"(<code>{stars:,} ⭐</code> • <code>{coins:,} Coins</code>)"
