@@ -104,6 +104,7 @@ def get_main_router() -> Router:
     router.include_router(owner.router)
     router.include_router(couples.router)
     router.include_router(inline_shop.router)
+    router.include_router(topspend.router)
     router.include_router(alexa_games.router)
     router.include_router(group_tools.router)
     router.include_router(ultra_vip.router)
