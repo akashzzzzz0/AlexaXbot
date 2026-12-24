@@ -49,7 +49,7 @@ async def top_spend(message: Message, db_session: AsyncSession, db_user=None, **
             f'〔 {tags[rank - 1]} 〕\n'
             f"💎 <code>{int(user.total_stars_spent or 0):,} ⭐</code>  |  "
             f"🪙 <code>{int(user.total_coins_spent or 0):,} Coins</code>\n"
-            f"🏛️ {items or '—'}"
+            f"🏛️ {items}"
         )
         if rank == 1:
             block += "\n📡 <i>Fame: Featured on every user's /bal &amp; /shop!</i>"
