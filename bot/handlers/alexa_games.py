@@ -115,6 +115,42 @@ async def _refresh_life(game_profile, now=None):
         return False
     return (game_profile.deaths or 0) > 0
 
+async def start_auto_revive_worker(bot, interval_seconds=60):
+    """Start a resilient DB sweep for expired game deaths."""
+    import asyncio
+    from sqlalchemy import update
+    from bot.database.connection import async_session_maker
+
+    async def _run():
+        while True:
+            try:
+                now = datetime.now(timezone.utc)
+                async with async_session_maker() as session:
+                    result = await session.execute(
+                        update(GameProfile)
+                        .where(
+                            GameProfile.deaths > 0,
+                            GameProfile.dead_until.is_not(None),
+                            GameProfile.dead_until <= now,
+                        )
+                        .values(deaths=0, dead_until=None)
+                        .execution_options(synchronize_session=False)
+                    )
+                    if result.rowcount:
+                        await session.commit()
+                        from structlog import get_logger
+                        get_logger().info("Expired game deaths auto-revived", count=result.rowcount)
+                    else:
+                        await session.rollback()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                from structlog import get_logger
+                get_logger().warning("Auto-revive sweep failed; retrying", error=str(exc))
+            await asyncio.sleep(max(10, int(interval_seconds)))
+
+    return asyncio.create_task(_run(), name="alexa-auto-revive")
+
 
 def _remaining_text(until, now=None):
     now = now or datetime.now(timezone.utc)
