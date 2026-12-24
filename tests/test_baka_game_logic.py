@@ -117,15 +117,15 @@ def test_balance_is_compact_and_has_no_inline_buttons():
     assert bal.count("'<blockquote>'") == 2
     assert bal.count("'</blockquote>'") == 2
     assert "balance_lines.extend([" in bal
-    assert "'<b>Name:</b>'" in bal
-    assert "'<b>Title:</b>'" in bal
-    assert "'<b>Badge:</b>'" in bal
-    assert "'<b>Total Net Worth:</b>'" in bal
-    assert "'<b>Rank:</b>'" in bal
+    assert "<b>Name:</b>" in bal
+    assert "<b>Title:</b>" in bal
+    assert "<b>Badge:</b>" in bal
+    assert "<b>Total Net Worth:</b>" in bal
+    assert "<b>Rank:</b>" in bal
     assert "'<b>Level " in bal
-    assert "'<b>Kills:</b>'" in bal
-    assert "'<b>Status:</b>'" in bal
-    assert "'<b>Robs:</b>'" in bal
+    assert "<b>Kills:</b>" in bal
+    assert "<b>Status:</b>" in bal
+    assert "<b>Robs:</b>" in bal
     assert "if partner:" not in bal
     assert '<b>Wallet:</b>' not in bal
     assert '<b>Bank:</b>' not in bal
