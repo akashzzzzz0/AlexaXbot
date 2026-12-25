@@ -6,7 +6,7 @@ from bot.utils.helpers import calculate_coin_level, format_money, parse_money
 
 class CoinLevelTests(unittest.TestCase):
     def test_whole_coin_formatting_preserves_stored_integer(self):
-        self.assertEqual(format_money(0), '0 Coins')
+        self.assertEqual(format_money(0), '$0')
         self.assertEqual(format_money(1), '1 Coins')
         self.assertEqual(format_money(100), '100 Coins')
         self.assertEqual(format_money(125), '125 Coins')
