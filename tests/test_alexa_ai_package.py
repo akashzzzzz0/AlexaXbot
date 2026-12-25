@@ -608,7 +608,6 @@ def test_custom_emoji_processor_escapes_html_limits_replacements_and_rotates_per
     assert 'emoji-id="5431730863056382465"' in first
     assert 'emoji-id="5431864183136217360"' in second
     assert 'emoji-id="5431864183136217360"' in other_chat
-    assert "😂" not in chat.apply_custom_emojis("Group 😂", False, 7001)
     assert "<tg-emoji" not in chat.apply_custom_emojis("Group 😂", False, 7001)
     assert "Group 😂" in chat.apply_custom_emojis("Group 😂", False, 7001)
 
