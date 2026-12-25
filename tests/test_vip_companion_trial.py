@@ -70,9 +70,9 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Choose your VIP plan below to unlock now 👇", VIP_SALES_TEXT)
         labels = [button.text for row in vip_plans_keyboard().inline_keyboard for button in row]
         self.assertEqual(labels, [
-            "✨ 3 Days Trial — 50 Stars",
-            "🔥 7 Days (Best Value) — 100 Stars",
-            "👑 1 Month VIP — 300 Stars",
+            "⚡ 3 Days — 30 Stars",
+            "🔥 7 Days — 60 Stars",
+            "👑 30 Days — 150 Stars",
         ])
 
 
