@@ -869,24 +869,31 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                     )
             first = False
         elif item.kind == "emoji" and item.value:
-            emoji_id = _custom_emoji_id(item.value, emoji_map=_chat_emoji_id_map())
-            if emoji_id:
-                if first and placeholder is not None:
-                    try:
-                        await placeholder.delete()
-                    except Exception:
-                        logger.debug("Could not remove temporary chat placeholder", exc_info=True)
-                entity_length = len(item.value.encode("utf-16-le")) // 2
+            if first and placeholder is not None:
+                try:
+                    await placeholder.delete()
+                except Exception:
+                    logger.debug("Could not remove temporary chat placeholder", exc_info=True)
+            emoji_text = apply_custom_emojis(
+                str(item.value),
+                is_private=message.chat.type == ChatType.PRIVATE,
+                chat_id=message.chat.id,
+            )
+            try:
                 await message.bot.send_message(
-                    message.chat.id, item.value,
-                    entities=[MessageEntity(
-                        type="custom_emoji", offset=0, length=entity_length,
-                        custom_emoji_id=emoji_id,
-                    )],
+                    message.chat.id,
+                    emoji_text,
+                    parse_mode="HTML",
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
-                first = False
-            # Unmapped emoji-only items are intentionally dropped: no Unicode fallback.
+            except BadRequest:
+                await message.bot.send_message(
+                    message.chat.id,
+                    str(item.value),
+                    parse_mode=None,
+                    reply_parameters=ReplyParameters(message_id=message.message_id),
+                )
+            first = False
         elif item.kind == "sticker" and item.value:
             if first and placeholder is not None:
                 try:
