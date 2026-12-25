@@ -43,9 +43,9 @@ def format_number(n: int) -> str:
 
 
 def format_money(amount_coins: int) -> str:
-    """Format the stored integer wallet value without scaling or conversion."""
-    value = int(amount_coins or 0)
-    return f"{value:,} Coins"
+    """Use the shared compact display formatter; stored values remain integers."""
+    from bot.utils.display import format_coin_currency
+    return format_coin_currency(amount_coins)
 
 
 def parse_money(value: str, *, allow_zero: bool = False) -> Optional[int]:

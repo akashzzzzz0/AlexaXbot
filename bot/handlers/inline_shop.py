@@ -12,15 +12,7 @@ from bot.config import settings
 from bot.database.models import GameProfile, ShopStarPayment, User
 from bot.services.economy_service import deduct_coins
 from bot.services.user_service import get_or_create_wallet
-def format_money(amount: int) -> str:
-    """Compact display-only currency formatting; purchase amounts remain integers."""
-    value = max(0, int(amount or 0))
-    if value < 1_000:
-        return f"${value:,}"
-    divisor, suffix = (1_000_000_000, "B") if value >= 1_000_000_000 else ((1_000_000, "M") if value >= 1_000_000 else (1_000, "K"))
-    whole, remainder = divmod(value, divisor)
-    tenths = (remainder * 10) // divisor
-    return f"${whole}.{tenths}{suffix}" if tenths else f"${whole}{suffix}"
+from bot.utils.display import format_coin_currency as format_money
 from bot.services.shop_spending import top_spender_box
 
 

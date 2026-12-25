@@ -81,7 +81,7 @@ def test_exact_robbery_amount_validation_and_cap():
 
 def test_coin_values_are_not_scaled_for_display_or_input():
     from bot.utils.helpers import format_money, parse_money
-    assert format_money(360) == "360 Coins"
+    assert format_money(360) == "$360"
     assert parse_money("360") == 360
     assert parse_money("3.60") is None
 
@@ -102,8 +102,8 @@ def test_shield_check_and_purchase_callbacks_are_private_premium_gated():
     assert 'F.data.startswith("check_shield:")' in source
     assert 'F.data.in_({"buy_game_prem:3", "buy_game_prem:7"})' in source
     assert "show_alert=True" in source
-    assert "12,000 Coins" in source
-    assert "25,000 Coins" in source
+    assert "Buy 3 Days ($12K)" in source
+    assert "Buy Weekly ($25K)" in source
 
 
 def test_balance_is_compact_and_has_no_inline_buttons():
