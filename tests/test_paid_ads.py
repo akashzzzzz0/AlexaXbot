@@ -1,20 +1,18 @@
 import unittest
 
-from bot.handlers.paid_ads import calculate_prices, is_paid_ads_owner, _URL_RE, _display_user_count, _pricing_markup
+from bot.handlers.paid_ads import (
+    PLACEMENT_DESCRIPTIONS,
+    _LINK_TRIGGER_RE,
+    _URL_RE,
+    _pricing_markup,
+    calculate_prices,
+    is_paid_ads_owner,
+)
 from bot.database.models import PaidAdSubmission, SponsorButton
 
 
 class PaidAdsPricingTests(unittest.TestCase):
-    def test_display_user_count_applies_live_database_count_offset(self):
-        self.assertEqual(_display_user_count(3498), 4298)
-        self.assertEqual(_display_user_count(3499), 4299)
-
-    def test_dm_button_uses_same_display_count_offset(self):
-        markup = _pricing_markup(3498, 12)
-        dm_button = markup.inline_keyboard[1][0]
-        self.assertIn("4,298+ Active Users", dm_button.text)
-
-    def test_published_package_prices_are_fixed(self):
+    def test_package_prices_remain_fixed(self):
         self.assertEqual(calculate_prices(0, 0), {
             "groups_price": 300, "dm_price": 400,
             "combo_price": 600, "pinned_price": 400,
@@ -22,19 +20,39 @@ class PaidAdsPricingTests(unittest.TestCase):
         })
         self.assertEqual(calculate_prices(5000, 350), calculate_prices(0, 0))
 
-    def test_pricing_markup_shows_usdt_stars_and_live_db_plus_800_count(self):
-        markup = _pricing_markup(3500, 180)
+    def test_menu_has_count_free_labels_and_preserves_prices_and_callbacks(self):
+        markup = _pricing_markup(999999, 999999)
         labels = [button.text for row in markup.inline_keyboard for button in row]
-        self.assertIn("300+ Groups Broadcast", labels[0])
-        self.assertIn("$6 USDT | 300 ⭐", labels[0])
-        self.assertIn("4,300+ Active Users", labels[1])
-        self.assertIn("$8 USDT | 400 ⭐", labels[1])
-        self.assertIn("$12 USDT | 600 ⭐", labels[3])
-        self.assertIn("$15 USDT | 750 ⭐", labels[4])
+        self.assertEqual(labels, [
+            "👥 Groups Broadcast — $6 USDT | 300 ⭐",
+            "📨 DM Broadcast — $8 USDT | 400 ⭐",
+            "📌 Start Bot Sponsor Button (7 Days) — $8 USDT | 400 ⭐",
+            "🚀 Combo Promo (DM + Groups) — $12 USDT | 600 ⭐",
+            "🎉 Groups Welcome Ad Button (7 Days) — $15 USDT | 750 ⭐",
+        ])
         self.assertEqual(
             [button.callback_data for row in markup.inline_keyboard for button in row],
             ["paid_ads_groups", "paid_ads_dm", "paid_ads_pinned", "paid_ads_combo", "paid_ads_welcome"],
         )
+        self.assertFalse(any("Active Users" in label or "Active Groups" in label or "300+" in label for label in labels))
+
+    def test_all_five_placement_descriptions_exist(self):
+        self.assertEqual(set(PLACEMENT_DESCRIPTIONS), {"groups", "dm", "pinned", "combo", "welcome"})
+        self.assertIn("all active Telegram groups where Alexa is added", PLACEMENT_DESCRIPTIONS["groups"])
+        self.assertIn("private DMs (inboxes)", PLACEMENT_DESCRIPTIONS["dm"])
+        self.assertIn("7 full days", PLACEMENT_DESCRIPTIONS["pinned"])
+        self.assertIn("DMs AND all groups", PLACEMENT_DESCRIPTIONS["combo"])
+        self.assertIn("right below Alexa’s welcome message", PLACEMENT_DESCRIPTIONS["welcome"])
+
+    def test_link_trigger_matches_supported_link_forms(self):
+        for value in (
+            "https://example.com/channel",
+            "http://example.com/channel",
+            "t.me/example",
+            "telegram.me/example",
+            "Contact @example_user",
+        ):
+            self.assertRegex(value, _LINK_TRIGGER_RE)
 
     def test_sponsor_charge_id_is_unique_and_optional_for_owner_bypass(self):
         column = PaidAdSubmission.__table__.c.payment_charge_id
