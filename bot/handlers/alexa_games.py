@@ -188,7 +188,7 @@ def _shield_keyboard(target_user_id: int) -> InlineKeyboardMarkup:
 
 def _game_premium_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="💎 Buy 3 Days (12,000 Coins)", callback_data="buy_game_prem:3")],
+        [InlineKeyboardButton(text="💎 Buy 3 Days ($12K)", callback_data="buy_game_prem:3")],
         [InlineKeyboardButton(text="👑 Buy Weekly (25,000 Coins)", callback_data="buy_game_prem:7")],
     ])
 
