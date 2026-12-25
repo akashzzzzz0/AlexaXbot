@@ -20,8 +20,8 @@ def format_money(amount: int) -> str:
     if value < 1_000:
         return f"${value:,}"
     divisor, suffix = (1_000_000_000, "B") if value >= 1_000_000_000 else ((1_000_000, "M") if value >= 1_000_000 else (1_000, "K"))
-    whole, remainder = divmod(value * 10, divisor)
-    tenths = remainder // divisor
+    whole, remainder = divmod(value, divisor)
+    tenths = (remainder * 10) // divisor
     return f"${whole}.{tenths}{suffix}" if tenths else f"${whole}{suffix}"
 from bot.services.shop_spending import top_spender_box
 
