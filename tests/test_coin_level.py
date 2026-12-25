@@ -10,7 +10,7 @@ class CoinLevelTests(unittest.TestCase):
         self.assertEqual(format_money(1), '$1')
         self.assertEqual(format_money(100), '$100')
         self.assertEqual(format_money(125), '$125')
-        self.assertEqual(format_money(10000), '10,000 Coins')
+        self.assertEqual(format_money(10000), '$10K')
         self.assertEqual(format_money(-125), '-125 Coins')
 
     def test_whole_coin_input_parsing(self):
