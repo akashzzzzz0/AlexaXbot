@@ -155,7 +155,7 @@ def _category_text(cat,wallet,profile):
  lines=[f"<b>{head}</b>",f"💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>",""]
  if cat=="emojis":
   for label,eid,fb,price in EMOJIS.values():
-   lines.append(f"{label}: <tg-emoji emoji-id=\"{eid}\">{fb}</tg-emoji> — <b>{format_money(price)} Coins</b>")
+   lines.append(f"{label}: <tg-emoji emoji-id=\"{eid}\">{fb}</tg-emoji> — <b>{format_money(price)}</b>")
   lines += ["","Choose an emoji below to purchase or equip it. Owned emojis can be equipped for free."]
  elif cat=="titles":
   lines += [f"{label} — <b>{format_money(price)} / {VIP_STARS.get(key,stars_for_coins(price))} ⭐</b>" for key,(label,price) in _all_titles().items()]
