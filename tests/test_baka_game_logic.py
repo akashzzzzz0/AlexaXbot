@@ -81,7 +81,7 @@ def test_exact_robbery_amount_validation_and_cap():
 
 def test_coin_values_are_not_scaled_for_display_or_input():
     from bot.utils.helpers import format_money, parse_money
-    assert format_money(360) == "360 Coins"
+    assert format_money(360) == "$360"
     assert parse_money("360") == 360
     assert parse_money("3.60") is None
 
