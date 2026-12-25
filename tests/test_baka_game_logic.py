@@ -102,7 +102,7 @@ def test_shield_check_and_purchase_callbacks_are_private_premium_gated():
     assert 'F.data.startswith("check_shield:")' in source
     assert 'F.data.in_({"buy_game_prem:3", "buy_game_prem:7"})' in source
     assert "show_alert=True" in source
-    assert "12,000 Coins" in source
+    assert "Buy 3 Days ($12K)" in source
     assert "25,000 Coins" in source
 
 
