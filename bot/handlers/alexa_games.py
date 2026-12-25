@@ -265,31 +265,41 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
     # while preserving any equipped Telegram custom emoji markup.
     name = format_display_name(account, game_profile, link=False)
     total_net_worth = (wallet.balance or 0) + (wallet.bank_balance or 0)
-    balance_lines = [
-        '<blockquote>',
-        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Name:</b> <i>{name}</i>',
-    ]
+    owned_shop_entries = set(game_profile.owned_items or [])
+    has_purchased_profile_item = bool(
+        game_profile.owned_titles
+        or game_profile.owned_badges
+        or any(
+            isinstance(item, str) and item.startswith(("title:", "badge:", "item:"))
+            for item in owned_shop_entries
+        )
+    )
+    balance_lines = ["<blockquote>"] if has_purchased_profile_item else []
+    balance_lines.append(
+        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Name:</b> <i>{name}</i>'
+    )
     if game_profile.equipped_title:
         balance_lines.append(f'<b>Title:</b> <i>{escape(game_profile.equipped_title)}</i>')
     if game_profile.equipped_badge:
         balance_lines.append(f'<b>Badge:</b> <i>{escape(game_profile.equipped_badge)}</i>')
     balance_lines.extend([
-        '</blockquote>',
-        '<blockquote>',
         f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Total Net Worth:</b> <i>{format_money(total_net_worth)} Coins</i>',
         f'<tg-emoji emoji-id="5280769763398671636">🏆</tg-emoji> <b>Rank:</b> <i>{rank_position}</i>',
         f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>Level {level}:</b> <i>{format_number(level_progress)}/{format_number(level_required)} XP</i>',
         f'<tg-emoji emoji-id="5260636713356660994">⚔️</tg-emoji> <b>Kills:</b> <i>{game_profile.kills or 0}</i>',
         f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> <i>{status}</i>',
         f'<b>Robs:</b> <i>{game_profile.successful_robs or 0}</i>',
-        '</blockquote>',
     ])
+    if has_purchased_profile_item:
+        balance_lines.append("</blockquote>")
     from bot.handlers.inline_shop import _balance_suggestion
     suggestion = await _balance_suggestion(db_session, account.id, int(wallet.balance or 0))
     if suggestion:
-        balance_lines.extend(["", suggestion])
-    balance_lines.append((await top_spender_box(db_session)).lstrip("\n"))
-    await message.reply("\n".join(line for line in balance_lines if line is not None), parse_mode="HTML")
+        balance_lines.append(suggestion)
+    spender_box = (await top_spender_box(db_session)).strip()
+    if spender_box:
+        balance_lines.append(spender_box)
+    await message.reply("\n".join(balance_lines), parse_mode="HTML")
 
 @router.message(Command("profile"))
 async def animated_game_profile(message: Message, db_session: AsyncSession, db_user=None, **kwargs):
