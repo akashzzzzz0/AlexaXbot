@@ -369,18 +369,14 @@ def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
 
 def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert "def _strip_unmapped_emoji(text: str, emoji_map: dict[str, list[str]] | None = None) -> str:" in source
-    assert "text_value, entities = _prepare_chat_text_emojis(" in source
-    assert "raw_text != cleaned and not entities" in source
+    assert "def apply_custom_emojis(text: str, is_private: bool" in source
+    assert "html.escape(raw_text, quote=False)" in source
+    assert "CUSTOM_EMOJIS = {" in source
+    assert "parse_mode=\"HTML\"" in source
+    assert "except BadRequest:" in source
+    assert "is_private=message.chat.type == ChatType.PRIVATE" in source
     assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
     assert "return {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}" in source
-    assert "Unmapped emoji-only items are intentionally dropped" in source
-    emoji_branch = source.split('elif item.kind == "emoji" and item.value:', 1)[1].split(
-        'elif item.kind == "sticker"', 1
-    )[0]
-    assert "if emoji_id:" in emoji_branch
-    assert "else:" not in emoji_branch
-    assert "custom_emoji_id=emoji_id" in emoji_branch
 
 
 def test_group_chat_uses_thirty_five_percent_participation():
@@ -574,37 +570,47 @@ def test_animated_emoji_pack_empty_response_is_retried_and_ids_are_loaded(monkey
     assert len(calls) == 2
 
 
-def test_normal_chat_text_gets_animated_custom_emoji_entity_not_unicode_emoji(monkeypatch):
+def test_normal_chat_text_gets_mood_matched_html_custom_emoji(monkeypatch):
     from types import SimpleNamespace
     import bot.handlers.ai_chat as chat
 
     sent = {}
-    async def get_sticker_set(name):
-        return SimpleNamespace(stickers=[])
-
     async def reply(text, **kwargs):
         sent["text"] = text
         sent.update(kwargs)
 
     message = SimpleNamespace(
-        bot=SimpleNamespace(get_sticker_set=get_sticker_set),
-        chat=SimpleNamespace(id=123),
+        bot=SimpleNamespace(),
+        chat=SimpleNamespace(id=123, type=chat.ChatType.PRIVATE),
         message_id=456,
         text="hello",
         reply=reply,
     )
     monkeypatch.setattr(chat, "_EMOJI_PACK_LOADED", True)
-    monkeypatch.setattr(chat, "_CUSTOM_EMOJI_IDS", {"🌸": ["animated-id-1"]})
     monkeypatch.setattr(chat, "_STICKER_PACK_LOADED", True)
 
-    item = SimpleNamespace(kind="text", value="Hello there 😊")
+    item = SimpleNamespace(kind="text", value="Hello there 😍 and 🥰!")
     asyncio.run(chat._send_items(message, [item]))
 
-    assert "😊" not in sent["text"]
-    assert "🌸" in sent["text"]
-    assert len(sent["entities"]) == 1
-    assert sent["entities"][0].type == "custom_emoji"
-    assert sent["entities"][0].custom_emoji_id == "animated-id-1"
+    assert '<tg-emoji emoji-id="5431534123489456787">😍</tg-emoji>' in sent["text"]
+    assert '<tg-emoji emoji-id="5431864183136217360">🥰</tg-emoji>' in sent["text"]
+    assert sent["parse_mode"] == "HTML"
+
+def test_custom_emoji_processor_escapes_html_limits_replacements_and_rotates_per_chat():
+    import bot.handlers.ai_chat as chat
+
+    first = chat.apply_custom_emojis("<hello & hi> 🥰 🥰 🥰", True, 7001)
+    second = chat.apply_custom_emojis("🥰", True, 7001)
+    other_chat = chat.apply_custom_emojis("🥰", True, 7002)
+    assert "&lt;hello &amp; hi&gt;" in first
+    assert first.count("<tg-emoji ") == 2
+    assert 'emoji-id="5431864183136217360"' in first
+    assert 'emoji-id="5431730863056382465"' in first
+    assert 'emoji-id="5431864183136217360"' in second
+    assert 'emoji-id="5431864183136217360"' in other_chat
+    assert "😂" not in chat.apply_custom_emojis("Group 😂", False, 7001)
+    assert "<tg-emoji" not in chat.apply_custom_emojis("Group 😂", False, 7001)
+    assert "Group 😂" in chat.apply_custom_emojis("Group 😂", False, 7001)
 
 
 def test_mood_emoji_prefers_alexas_reply_and_uses_user_message_as_fallback():
