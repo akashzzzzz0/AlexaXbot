@@ -17,6 +17,8 @@ from bot.services.couple_service import get_couple_partner, format_user_mention
 from bot.services.economy_service import add_coins, deduct_coins
 from bot.utils.helpers import parse_duration, format_number, format_money, format_duration, calculate_level, xp_for_level
 from bot.utils.display import format_display_name, format_active_title
+from bot.services.shop_spending import get_top_spenders, top_spender_box
+
 
 def _format_coin_display(amount: int) -> str:
     """Compact display-only currency formatting; stored coin values stay integers."""
@@ -28,7 +30,6 @@ def _format_coin_display(amount: int) -> str:
     tenths = (remainder * 10) // divisor
     return f"${whole}.{tenths}{suffix}" if tenths else f"${whole}{suffix}"
 
-from bot.services.shop_spending import get_top_spenders, top_spender_box
 
 router = Router()
 
@@ -271,7 +272,7 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
         select(func.count()).select_from(GameProfile).where(GameProfile.kills > (game_profile.kills or 0))
     )
     rank_position = int(higher_kill_scores or 0) + 1
-    status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else 'Alive 💚')
+    status = ('<code>Dead</code> <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else '<code>Alive</code> 💚')
     # format_display_name already applies html.escape to the user's first name
     # while preserving any equipped Telegram custom emoji markup.
     name = format_display_name(account, game_profile, link=False)
@@ -298,7 +299,7 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
         f'<tg-emoji emoji-id="5280769763398671636">🏆</tg-emoji> <b>Rank:</b> <code>{rank_position}</code>',
         f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>Level:</b> <code>{level} · {format_number(level_progress)}/{format_number(level_required)} XP</code>',
         f'<tg-emoji emoji-id="5260636713356660994">⚔️</tg-emoji> <b>Kills:</b> <code>{game_profile.kills or 0}</code>',
-        f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> <code>{status}</code>',
+        f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> {status}',
         f'<b>Robs:</b> <code>{game_profile.successful_robs or 0}</code>',
     ])
     if has_purchased_profile_item:
