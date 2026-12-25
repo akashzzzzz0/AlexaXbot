@@ -4,6 +4,7 @@ All conversation generation, persona, memory, emotion and provider fallback live
 inside the supplied alexa_ai package. This module only adapts Telegram updates.
 """
 import asyncio
+import html
 import logging
 import random
 import re
@@ -12,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from aiogram import F, Router
 from aiogram.filters import Command
+from aiogram.exceptions import BadRequest
 from aiogram.enums import ChatType
 from aiogram.types import Message, MessageEntity, ReplyParameters
 from sqlalchemy import case, or_, update
@@ -51,8 +53,84 @@ _GROUP_GREETING_RE = re.compile(
     re.IGNORECASE,
 )
 _GROUP_CHAT_REPLY_CHANCE = 0.35
-_GROUP_REPLY_COOLDOWN_SECONDS = 60.0
+_GROUP_REPLY_COOLDOWN_SECONDS = 30.0
 _GROUP_LAST_RANDOM_REPLY_AT: dict[int, float] = {}
+
+CUSTOM_EMOJIS = {
+    # Funny / Laughing
+    "😂": ["6212795516514736394"],
+    "🤣": ["6212990628289058865"],
+    # Happy / Cute / Playful / Dancing
+    "😁": ["5431902597323713199"],
+    "☺️": ["5431811449527757792"],
+    "😋": ["5431477051964025198"],
+    "😜": ["5431825189128139554"],
+    "🕺": ["6213158226502883526"],
+    "🦕": ["5429213136047597208"],
+    # Love / Affection / Blushing
+    "😍": ["5431534123489456787"],
+    "🥰": ["5431864183136217360", "5431730863056382465"],
+    "💜": ["5434027768616614311"],
+    "💝": ["5244542568955402041"],
+    "🫀": ["5244841228096263454"],
+    "🌼": ["5431724064123152798"],
+    # Emotional / Sad / Pleading
+    "🥺": ["6215471298320013406"],
+    "🥹": ["5247034955657135950"],
+    "😞": ["6213078189787322843", "5431525928691854014"],
+    "😔": ["5431361998380100160"],
+    "😥": ["5431498526800507104"],
+    "🙏": ["6213025619387619728"],
+    # Attitude / Smirk / Eye-roll
+    "😎": ["6215334340402878120", "5431737571795302117"],
+    "😏": ["5431708834169123919"],
+    "😒": ["6212943168900438820"],
+    "🙄": ["5431494631265169545"],
+    "🤨": ["6215298228317853353"],
+    "😐": ["5431794853774128339"],
+    # Shocked / Shy / Sleepy
+    "😮": ["6212735331138017114"],
+    "😳": ["5431854227402026738"],
+    "😪": ["5431368737183791045"],
+    "🥱": ["5431642571413681487"],
+    # Excited / Cute Reactions
+    "🤩": ["5433825067635077339", "5436039896370279685", "5436147536840648902"],
+    "⭐": ["6235720114910533330"],
+    "🌟": ["5429508080041751441", "5431408036134547695", "5431350041191151583", "5246973606344281822", "5247191206567365077", "5247093633500335055", "5244887098346982163"],
+    "🦦": ["5431666722014786155", "5431856267511494171"],
+}
+_CUSTOM_EMOJI_ROTATION: dict[tuple[int, str], int] = {}
+
+
+def apply_custom_emojis(text: str, is_private: bool, chat_id: int | None = None) -> str:
+    """Escape AI text for Telegram HTML and animate at most two private-chat emojis."""
+    raw_text = str(text or "")
+    escaped = html.escape(raw_text, quote=False)
+    if not is_private:
+        return escaped
+
+    pattern = re.compile("|".join(
+        re.escape(emoji) for emoji in sorted(CUSTOM_EMOJIS, key=len, reverse=True)
+    ))
+    chat_key = int(chat_id or 0)
+    replacements = 0
+
+    def replace(match: re.Match) -> str:
+        nonlocal replacements
+        emoji = match.group(0)
+        if replacements >= 2:
+            return emoji
+        ids = CUSTOM_EMOJIS[emoji]
+        rotation_key = (chat_key, emoji)
+        index = _CUSTOM_EMOJI_ROTATION.get(rotation_key, 0)
+        custom_id = ids[index % len(ids)]
+        _CUSTOM_EMOJI_ROTATION[rotation_key] = (index + 1) % len(ids)
+        replacements += 1
+        return f'<tg-emoji emoji-id="{custom_id}">{emoji}</tg-emoji>'
+
+    return pattern.sub(replace, escaped)
+
+
 _PRIVATE_COMPANION_GATE = (
     "💔 Aaj ke aapke 10 free messages khatam ho gaye hain!\n\n"
     "Unlimited private chat aur full conversation memory jari rakhne ke liye VIP unlock karein 👑"
@@ -754,31 +832,41 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
     first = True
     for item in items:
         if item.kind == "text" and item.value.strip():
-            # Chat output is strict: if Telegram cannot load the requested pack,
-            # ordinary Unicode emoji are removed rather than silently substituted.
-            chat_emoji_map = _chat_emoji_id_map()
-            # Truncate before building Telegram entities. Otherwise a custom-emoji
-            # entity beyond the 4000-character send limit survives the slice and
-            # Telegram rejects the whole message because its offset is out of range.
-            text_value, entities = _prepare_chat_text_emojis(
-                str(item.value)[:4000],
-                str(message.text or message.caption or ""),
-                emoji_map=chat_emoji_map,
-            )
-            if not text_value.strip():
+            raw_text = str(item.value)[:4000]
+            if not raw_text.strip():
                 continue
-            if first and placeholder is not None:
-                await placeholder.edit_text(text_value, entities=entities or None)
-            elif first:
-                # Anchor Alexa's first visible answer to the exact user message.
-                await message.reply(text_value, entities=entities or None)
-            else:
-                await message.bot.send_message(
-                    message.chat.id,
-                    text_value,
-                    entities=entities or None,
-                    reply_parameters=ReplyParameters(message_id=message.message_id),
-                )
+            html_text = apply_custom_emojis(
+                raw_text,
+                is_private=message.chat.type == ChatType.PRIVATE,
+                chat_id=message.chat.id,
+            )
+            try:
+                if first and placeholder is not None:
+                    await placeholder.edit_text(html_text, parse_mode="HTML")
+                elif first:
+                    # Anchor Alexa's first visible answer to the exact user message.
+                    await message.reply(html_text, parse_mode="HTML")
+                else:
+                    await message.bot.send_message(
+                        message.chat.id,
+                        html_text,
+                        parse_mode="HTML",
+                        reply_parameters=ReplyParameters(message_id=message.message_id),
+                    )
+            except BadRequest:
+                # Invalid/unsupported Telegram HTML or custom-emoji IDs must never
+                # prevent the original AI text from being delivered.
+                if first and placeholder is not None:
+                    await placeholder.edit_text(raw_text, parse_mode=None)
+                elif first:
+                    await message.reply(raw_text, parse_mode=None)
+                else:
+                    await message.bot.send_message(
+                        message.chat.id,
+                        raw_text,
+                        parse_mode=None,
+                        reply_parameters=ReplyParameters(message_id=message.message_id),
+                    )
             first = False
         elif item.kind == "emoji" and item.value:
             emoji_id = _custom_emoji_id(item.value, emoji_map=_chat_emoji_id_map())
