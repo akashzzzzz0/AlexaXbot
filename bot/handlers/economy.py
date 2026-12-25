@@ -86,7 +86,7 @@ async def cmd_weekly(message: Message, _: callable, db_session: AsyncSession, db
 async def cmd_monthly(message: Message, _: callable, db_session: AsyncSession, db_user, **kwargs):
     success, amount, next_claim = await claim_monthly_reward(db_session, db_user.id)
     if success:
-        await message.reply(_('monthly_reward').format(amount=amount))
+        await message.reply(_('monthly_reward').format(amount=format_money(amount)))
     else:
         time_str = get_time_until(next_claim) if next_claim else 'soon'
         await message.reply(_('reward_cooldown').format(type='monthly', time=time_str))
@@ -366,7 +366,7 @@ async def eco_referral(callback: CallbackQuery, _: callable, db_session: AsyncSe
     ref_link = f'https://t.me/{bot_info.username}?start=ref_{db_user.id}'
     text = (
         _('referral_title') + '\n\n'
-        + _('referral_desc').format(reward=settings.REFERRAL_REWARD) + '\n\n'
+        + _('referral_desc').format(reward=format_money(settings.REFERRAL_REWARD)) + '\n\n'
         + _('referral_link') + ':\n'
         + f'<code>{ref_link}</code>'
     )
