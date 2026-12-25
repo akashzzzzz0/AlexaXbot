@@ -114,9 +114,13 @@ def test_balance_is_compact_and_has_no_inline_buttons():
     assert "balance_lines = [" in bal
     assert "if game_profile.equipped_title:" in bal
     assert "if game_profile.equipped_badge:" in bal
-    assert bal.count("'<blockquote>'") == 2
-    assert bal.count("'</blockquote>'") == 2
-    assert "balance_lines.extend([" in bal
+    assert 'balance_lines = ["<blockquote>"] if has_purchased_profile_item else []' in bal
+    assert 'if has_purchased_profile_item:' in bal
+    assert 'balance_lines.append("</blockquote>")' in bal
+    assert 'spender_box = (await top_spender_box(db_session)).strip()' in bal
+    assert 'balance_lines.append(spender_box)' in bal
+    assert 'balance_lines.extend([' in bal
+    assert 'balance_lines.extend(["", suggestion])' not in bal
     assert "<b>Name:</b>" in bal
     assert "<b>Title:</b>" in bal
     assert "<b>Badge:</b>" in bal

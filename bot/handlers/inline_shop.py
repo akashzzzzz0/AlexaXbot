@@ -102,8 +102,7 @@ async def _balance_suggestion(session: AsyncSession, user_id: int, coin_balance:
  for key, (label, price, _qty, _column) in ITEMS.items():
   if f"item:{key}" not in owned_keys:
    candidates.append((price, escape(label)))
- # Telegram does not expose a user's Stars balance to bots; Telegram validates it at checkout.
- affordable = [item for item in candidates if item[0] <= int(coin_balance or 0) or stars_for_coins(item[0]) > 0]
+ affordable = [item for item in candidates if int(coin_balance or 0) >= item[0]]
  if not affordable:
   return ""
  _price, display = max(affordable, key=lambda item: item[0])
