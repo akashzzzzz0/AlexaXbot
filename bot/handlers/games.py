@@ -546,7 +546,7 @@ async def game_wheel(callback: CallbackQuery, _: callable, db_session=None, db_u
             outcome = _('game_draw')
     text = (
         f"🎡 <b>{_('btn_game_wheel')}</b>\n"
-        f"{'🎁 Daily free spin' if free_spin else '💰 Paid spin: 20 coins'}\n\n"
+        f"{'🎁 Daily free spin' if free_spin else '💰 Paid spin: $20'}\n\n"
         f"{spin_animation}\n\n"
         f"{'🎯' if chosen_label != '💀' else '💀'} {chosen_label}\n\n"
         f"{outcome}"
