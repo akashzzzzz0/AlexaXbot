@@ -5,6 +5,7 @@ from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.database.models import User
+from bot.utils.display import format_coin_currency
 from bot.services.shop_spending import (
     get_spender_rank,
     get_top_spenders,
@@ -29,7 +30,7 @@ async def top_spend(message: Message, db_session: AsyncSession, db_user=None, **
             "<i>Global Hall of Fame — Broadcasted Across All Groups!</i>\n"
             "◈━━━━━━━━━━━━━━◈\n\n"
             "No shop purchases recorded yet.\n"
-            "👤 <b>Your Rank:</b> <code>Unranked</code> (<code>0 ⭐</code> • <code>0 Coins</code>)",
+            "👤 <b>Your Rank:</b> <code>Unranked</code> (<code>0 ⭐</code> • <code>$0</code>)",
             parse_mode="HTML",
         )
         return
@@ -48,7 +49,7 @@ async def top_spend(message: Message, db_session: AsyncSession, db_user=None, **
             f'<a href="tg://user?id={user.id}"><b>{safe_name(user)}</b></a> '
             f'〔 {tags[rank - 1]} 〕\n'
             f"💎 <code>{int(user.total_stars_spent or 0):,} ⭐</code>  |  "
-            f"🪙 <code>{int(user.total_coins_spent or 0):,} Coins</code>\n"
+            f"🪙 <code>{format_coin_currency(user.total_coins_spent or 0)}</code>\n"
             f"🏛️ {items}"
         )
         if rank == 1:
@@ -70,7 +71,7 @@ async def top_spend(message: Message, db_session: AsyncSession, db_user=None, **
     to_beat = max(1, int(rows[0].total_stars_spent or 0) - stars + 1)
     blocks.append(
         f"👤 <b>Your Rank:</b> <code>#{rank}</code> "
-        f"(<code>{stars:,} ⭐</code> • <code>{coins:,} Coins</code>)"
+        f"(<code>{stars:,} ⭐</code> • <code>{format_coin_currency(coins)}</code>)"
     )
     if rank == 1:
         blocks.append("👑 <i>You are ruling the VIP Throne! Keep flexing via /shop</i>")
