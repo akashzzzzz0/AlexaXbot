@@ -259,12 +259,12 @@ async def cmd_numwar(message: Message, _: callable, db_session=None, db_user=Non
     player_num = random.randint(1, 100)
     bot_num = random.randint(1, 100)
     if player_num > bot_num:
-        result_text = _('game_won').format(amount=50)
+        result_text = _('game_won').format(amount=format_money(50))
         icon = '🏆'
         from bot.services.economy_service import add_coins
         await add_coins(db_session, db_user.id, 50, 'game_win', 'Number War win')
     elif player_num < bot_num:
-        result_text = _('game_lost').format(amount=0)
+        result_text = _('game_lost').format(amount=format_money(0))
         icon = '💀'
     else:
         result_text = _('game_draw')
@@ -338,7 +338,7 @@ async def cmd_treasure(message: Message, _: callable, db_session=None, db_user=N
     chosen = random.choice(spots)
     if chosen == '💎':
         reward = random.randint(30, 150)
-        result_text = _('treasure_found').format(amount=reward)
+        result_text = _('treasure_found').format(amount=format_money(reward))
         from bot.services.economy_service import add_coins
         await add_coins(db_session, db_user.id, reward, 'game_win', 'Treasure hunt win')
     else:
@@ -365,7 +365,7 @@ async def cmd_mines(message: Message, _: callable, db_session=None, db_user=None
     chosen = grid[chosen_idx]
     if chosen == '💰':
         reward = random.randint(20, 100)
-        result_text = _('mines_safe').format(amount=reward)
+        result_text = _('mines_safe').format(amount=format_money(reward))
         from bot.services.economy_service import add_coins
         await add_coins(db_session, db_user.id, reward, 'game_win', 'Mines win')
     else:
