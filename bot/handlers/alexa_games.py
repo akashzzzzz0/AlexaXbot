@@ -464,7 +464,7 @@ async def check_shield_time(callback: CallbackQuery, db_session: AsyncSession, d
         prompt = (
             "🔒 Game Premium Required!\n"
             "You need Game Premium to check any player's remaining shield time.\n"
-            "💎 3 Days: 12,000 Coins\n"
+            "💎 3 Days: $12K\n"
             "👑 7 Days (Weekly): 25,000 Coins"
         )
         try:
