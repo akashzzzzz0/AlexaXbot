@@ -465,7 +465,7 @@ async def check_shield_time(callback: CallbackQuery, db_session: AsyncSession, d
             "🔒 Game Premium Required!\n"
             "You need Game Premium to check any player's remaining shield time.\n"
             "💎 3 Days: $12K\n"
-            "👑 7 Days (Weekly): 25,000 Coins"
+            "👑 7 Days (Weekly): $25K"
         )
         try:
             await callback.bot.send_message(callback.from_user.id, prompt, reply_markup=_game_premium_keyboard())
