@@ -19,6 +19,18 @@ from bot.utils.helpers import parse_duration, format_number, format_money, forma
 from bot.utils.display import format_display_name, format_active_title
 from bot.services.shop_spending import get_top_spenders, top_spender_box
 
+
+def _format_coin_display(amount: int) -> str:
+    """Compact display-only currency formatting; stored coin values stay integers."""
+    value = max(0, int(amount or 0))
+    if value < 1_000:
+        return f"${value:,}"
+    divisor, suffix = (1_000_000_000, "B") if value >= 1_000_000_000 else ((1_000_000, "M") if value >= 1_000_000 else (1_000, "K"))
+    whole, remainder = divmod(value, divisor)
+    tenths = (remainder * 10) // divisor
+    return f"${whole}.{tenths}{suffix}" if tenths else f"${whole}{suffix}"
+
+
 router = Router()
 
 PROTECT_COIN_COST = 500
@@ -260,7 +272,7 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
         select(func.count()).select_from(GameProfile).where(GameProfile.kills > (game_profile.kills or 0))
     )
     rank_position = int(higher_kill_scores or 0) + 1
-    status = ('Dead <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else 'Alive 💚')
+    status = ('<code>Dead</code> <tg-emoji emoji-id="6093636111358235216">💀</tg-emoji>' if is_dead else '<code>Alive</code> 💚')
     # format_display_name already applies html.escape to the user's first name
     # while preserving any equipped Telegram custom emoji markup.
     name = format_display_name(account, game_profile, link=False)
@@ -276,19 +288,19 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
     )
     balance_lines = ["<blockquote>"] if has_purchased_profile_item else []
     balance_lines.append(
-        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Name:</b> <i>{name}</i>'
+        f'<tg-emoji emoji-id="5974048815789903111">👤</tg-emoji> <b>Name:</b> {name}'
     )
     if game_profile.equipped_title:
         balance_lines.append(f'<b>Title:</b> <i>{escape(game_profile.equipped_title)}</i>')
     if game_profile.equipped_badge:
         balance_lines.append(f'<b>Badge:</b> <i>{escape(game_profile.equipped_badge)}</i>')
     balance_lines.extend([
-        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Total Net Worth:</b> <i>{format_money(total_net_worth)} Coins</i>',
-        f'<tg-emoji emoji-id="5280769763398671636">🏆</tg-emoji> <b>Rank:</b> <i>{rank_position}</i>',
-        f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>Level {level}:</b> <i>{format_number(level_progress)}/{format_number(level_required)} XP</i>',
-        f'<tg-emoji emoji-id="5260636713356660994">⚔️</tg-emoji> <b>Kills:</b> <i>{game_profile.kills or 0}</i>',
-        f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> <i>{status}</i>',
-        f'<b>Robs:</b> <i>{game_profile.successful_robs or 0}</i>',
+        f'<tg-emoji emoji-id="6325444137797554944">💰</tg-emoji> <b>Total Net Worth:</b> <code>{_format_coin_display(total_net_worth)}</code>',
+        f'<tg-emoji emoji-id="5280769763398671636">🏆</tg-emoji> <b>Rank:</b> <code>{rank_position}</code>',
+        f'<tg-emoji emoji-id="5264923082128127803">⚪</tg-emoji> <b>Level:</b> <code>{level} · {format_number(level_progress)}/{format_number(level_required)} XP</code>',
+        f'<tg-emoji emoji-id="5260636713356660994">⚔️</tg-emoji> <b>Kills:</b> <code>{game_profile.kills or 0}</code>',
+        f'<tg-emoji emoji-id="6325749664591122835">💜</tg-emoji> <b>Status:</b> {status}',
+        f'<b>Robs:</b> <code>{game_profile.successful_robs or 0}</code>',
     ])
     if has_purchased_profile_item:
         balance_lines.append("</blockquote>")
@@ -299,7 +311,7 @@ async def legacy_balance(message: Message, _: callable, db_session: AsyncSession
     spender_box = (await top_spender_box(db_session)).strip()
     if spender_box:
         balance_lines.append(spender_box)
-    await message.reply("\n".join(balance_lines), parse_mode="HTML")
+    await message.bot.send_message(message.chat.id, "\n".join(balance_lines), parse_mode="HTML")
 
 @router.message(Command("profile"))
 async def animated_game_profile(message: Message, db_session: AsyncSession, db_user=None, **kwargs):

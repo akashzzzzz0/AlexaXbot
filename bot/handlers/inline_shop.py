@@ -12,8 +12,17 @@ from bot.config import settings
 from bot.database.models import GameProfile, ShopStarPayment, User
 from bot.services.economy_service import deduct_coins
 from bot.services.user_service import get_or_create_wallet
-from bot.utils.helpers import format_money
+def format_money(amount: int) -> str:
+    """Compact display-only currency formatting; purchase amounts remain integers."""
+    value = max(0, int(amount or 0))
+    if value < 1_000:
+        return f"${value:,}"
+    divisor, suffix = (1_000_000_000, "B") if value >= 1_000_000_000 else ((1_000_000, "M") if value >= 1_000_000 else (1_000, "K"))
+    whole, remainder = divmod(value, divisor)
+    tenths = (remainder * 10) // divisor
+    return f"${whole}.{tenths}{suffix}" if tenths else f"${whole}{suffix}"
 from bot.services.shop_spending import top_spender_box
+
 
 router = Router()
 EMOJIS = {
@@ -146,7 +155,7 @@ def _category_text(cat,wallet,profile):
  lines=[f"<b>{head}</b>",f"💰 Wallet: <b>{format_money(wallet.balance or 0)}</b>",""]
  if cat=="emojis":
   for label,eid,fb,price in EMOJIS.values():
-   lines.append(f"{label}: <tg-emoji emoji-id=\"{eid}\">{fb}</tg-emoji> — <b>{format_money(price)} Coins</b>")
+   lines.append(f"{label}: <tg-emoji emoji-id=\"{eid}\">{fb}</tg-emoji> — <b>{format_money(price)}</b>")
   lines += ["","Choose an emoji below to purchase or equip it. Owned emojis can be equipped for free."]
  elif cat=="titles":
   lines += [f"{label} — <b>{format_money(price)} / {VIP_STARS.get(key,stars_for_coins(price))} ⭐</b>" for key,(label,price) in _all_titles().items()]

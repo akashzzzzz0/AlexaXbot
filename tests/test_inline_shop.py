@@ -108,7 +108,8 @@ def test_emoji_category_renders_all_sixteen_telegram_custom_emojis():
     wallet = SimpleNamespace(balance=987654)
     text = _category_text("emojis", wallet, profile)
     assert text.count("<tg-emoji emoji-id=") == 16
-    assert "Wallet: <b>987,654 Coins</b>" in text
+    assert "Wallet: <b>$987.6K</b>" in text
+    assert " Coins</b>" not in text
     assert "Owned emojis can be equipped for free." in text
 
 
