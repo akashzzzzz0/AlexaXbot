@@ -129,3 +129,24 @@ def test_shop_is_rebranded_to_alexa():
     source = Path("bot/handlers/inline_shop.py").read_text(encoding="utf-8")
     assert "ALEXA SHOP" in source
     assert "BAKA COIN SHOP" not in source
+
+
+def test_balance_suggestion_requires_coin_affordability():
+    import asyncio
+    from bot.handlers.inline_shop import _balance_suggestion
+
+    class Session:
+        async def get(self, model, user_id):
+            return SimpleNamespace(
+                deaths=0,
+                dead_until=None,
+                owned_items=[],
+                owned_emojis=[],
+                owned_titles=[],
+                owned_badges=[],
+            )
+
+    session = Session()
+    assert asyncio.run(_balance_suggestion(session, 123, 100)) == ""
+    assert "Fighter Badge" in asyncio.run(_balance_suggestion(session, 123, 3_000))
+    assert "Mystic Green Eye" in asyncio.run(_balance_suggestion(session, 123, 25_000_000))
