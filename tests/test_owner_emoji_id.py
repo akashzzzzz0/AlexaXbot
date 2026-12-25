@@ -170,7 +170,7 @@ class TelegramEmojiSendBoundaryTests(unittest.IsolatedAsyncioTestCase):
             bot=SimpleNamespace(),
             text="hello",
             caption=None,
-            chat=SimpleNamespace(id=-100123),
+            chat=SimpleNamespace(id=-100123, type="supergroup"),
             message_id=10,
             reply=__import__("unittest").mock.AsyncMock(),
         )
