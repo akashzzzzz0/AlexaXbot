@@ -16,19 +16,10 @@ from bot.services.user_service import get_or_create_wallet, get_or_create_econom
 from bot.services.couple_service import get_couple_partner, format_user_mention
 from bot.services.economy_service import add_coins, deduct_coins
 from bot.utils.helpers import parse_duration, format_number, format_money, format_duration, calculate_level, xp_for_level
-from bot.utils.display import format_display_name, format_active_title
 from bot.services.shop_spending import get_top_spenders, top_spender_box
 
 
-def _format_coin_display(amount: int) -> str:
-    """Compact display-only currency formatting; stored coin values stay integers."""
-    value = max(0, int(amount or 0))
-    if value < 1_000:
-        return f"${value:,}"
-    divisor, suffix = (1_000_000_000, "B") if value >= 1_000_000_000 else ((1_000_000, "M") if value >= 1_000_000 else (1_000, "K"))
-    whole, remainder = divmod(value, divisor)
-    tenths = (remainder * 10) // divisor
-    return f"${whole}.{tenths}{suffix}" if tenths else f"${whole}{suffix}"
+from bot.utils.display import format_display_name, format_active_title, format_coin_currency as _format_coin_display
 
 
 router = Router()
