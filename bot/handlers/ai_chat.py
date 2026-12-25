@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.exceptions import BadRequest
+from aiogram.exceptions import TelegramBadRequest as BadRequest
 from aiogram.enums import ChatType
 from aiogram.types import Message, MessageEntity, ReplyParameters
 from sqlalchemy import case, or_, update
