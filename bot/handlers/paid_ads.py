@@ -1,5 +1,6 @@
 import re
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 
 from aiogram import Router, F
@@ -14,6 +15,9 @@ from bot.database.models import (User, Group, SponsorButton, PaidAdSubmission, P
 
 router = Router()
 _URL_RE = re.compile(r"^https://t\.me/[A-Za-z0-9_+/=-]+/?$")
+_LINK_TRIGGER_RE = re.compile(r"(?:https?://|t\.me/|telegram\.me/|(?<![\w@])@[A-Za-z][A-Za-z0-9_]{4,31}\b)", re.IGNORECASE)
+_LINK_MENU_COOLDOWN_SECONDS = 43200
+_link_menu_last_sent = {}
 OWNER_IDS = {int(value) for value in (getattr(settings, "OWNER_ID", 0), getattr(settings, "BOT_OWNER_ID", 0)) if value}
 
 
@@ -38,9 +42,21 @@ def calculate_prices(total_users: int, total_groups: int) -> dict:
     }
 
 
-def _display_user_count(total_users: int) -> int:
-    """Apply the same public-facing offset to every Paid Ads user count."""
-    return int(total_users) + 800
+PAID_ADS_MENU_TEXT = (
+    "📢 Want Real Members & Instant Growth?\n\n"
+    "Stop wasting time on dead promotions. Put your channel, group, or bot directly in front of thousands of active Telegram users right now! 📈\n\n"
+    "✅ 100% Real & Active Audience\n"
+    "⚡ Instant Setup & High Engagement\n\n"
+    "👇 Pick your package below and start growing today:"
+)
+
+PLACEMENT_DESCRIPTIONS = {
+    "groups": "📢 Groups Broadcast — Placement Details\n\nYour promotional message/post will be broadcasted directly across all active Telegram groups where Alexa is added, giving your link instant mass visibility! 🚀",
+    "dm": "📨 DM Broadcast — Placement Details\n\nYour promotional message will be sent directly to the private DMs (inboxes) of all active Alexa users, ensuring maximum open rates and real engagement! 🔥",
+    "pinned": "📌 Start Bot Sponsor Button — Placement Details\n\nYour custom button (Title + Link) will appear directly inside Alexa’s /start welcome menu for 7 full days. Every user who starts or uses the bot will see your button right on the main screen! ⭐",
+    "combo": "🚀 Combo Promo (DM + Groups) — Placement Details\n\nGet maximum reach with our all-in-one blast! Your promotional post will be broadcasted to both all active Alexa users in their DMs AND all groups where Alexa is added simultaneously! 💎",
+    "welcome": "🎉 Groups Welcome Ad Button — Placement Details\n\nWhenever a new member joins any group where Alexa is active, your custom ad button will appear right below Alexa’s welcome message for 7 full days—capturing fresh, active users every minute! 🎉",
+}
 
 
 async def live_ad_stats(session):
@@ -53,15 +69,33 @@ async def live_ad_stats(session):
     return int(total_users), int(total_groups)
 
 
-def _pricing_markup(total_users: int, total_groups: int):
-    prices = calculate_prices(total_users, total_groups)
+def _pricing_markup(total_users: int = 0, total_groups: int = 0):
+    prices = calculate_prices(0, 0)
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"👥 300+ Groups Broadcast — $6 USDT | {prices['groups_price']} ⭐", callback_data="paid_ads_groups")],
-        [InlineKeyboardButton(text=f"📨 DM Broadcast ({_display_user_count(total_users):,}+ Active Users) — $8 USDT | {prices['dm_price']} ⭐", callback_data="paid_ads_dm")],
+        [InlineKeyboardButton(text=f"👥 Groups Broadcast — $6 USDT | {prices['groups_price']} ⭐", callback_data="paid_ads_groups")],
+        [InlineKeyboardButton(text=f"📨 DM Broadcast — $8 USDT | {prices['dm_price']} ⭐", callback_data="paid_ads_dm")],
         [InlineKeyboardButton(text=f"📌 Start Bot Sponsor Button (7 Days) — $8 USDT | {prices['pinned_price']} ⭐", callback_data="paid_ads_pinned")],
-        [InlineKeyboardButton(text=f"🚀 Combo Promo (DM + 300+ Groups) — $12 USDT | {prices['combo_price']} ⭐", callback_data="paid_ads_combo")],
-        [InlineKeyboardButton(text=f"🎉 300+ Groups Welcome Ad Button (7 Days) — $15 USDT | {prices['welcome_price']} ⭐", callback_data="paid_ads_welcome")],
+        [InlineKeyboardButton(text=f"🚀 Combo Promo (DM + Groups) — $12 USDT | {prices['combo_price']} ⭐", callback_data="paid_ads_combo")],
+        [InlineKeyboardButton(text=f"🎉 Groups Welcome Ad Button (7 Days) — $15 USDT | {prices['welcome_price']} ⭐", callback_data="paid_ads_welcome")],
     ])
+
+
+async def _send_paid_ads_menu(message: Message):
+    await message.answer(PAID_ADS_MENU_TEXT, reply_markup=_pricing_markup())
+
+
+@router.message(StateFilter(None), F.chat.type == "private", F.text.regexp(_LINK_TRIGGER_RE) | F.caption.regexp(_LINK_TRIGGER_RE))
+async def paid_ads_link_menu_trigger(message: Message, db_session, **kwargs):
+    if not message.from_user or is_paid_ads_owner(message.from_user.id):
+        return
+    user_id = message.from_user.id
+    now = time.monotonic()
+    if now - _link_menu_last_sent.get(user_id, 0) < _LINK_MENU_COOLDOWN_SECONDS:
+        return
+    if await db_session.get(PaidAdsDMOptOut, user_id):
+        return
+    await _send_paid_ads_menu(message)
+    _link_menu_last_sent[user_id] = now
 
 
 @router.message(Command("ads_off"))
@@ -87,16 +121,8 @@ async def paid_ads_dm_opt_in(message: Message, db_session, state: FSMContext, **
 
 
 @router.callback_query(F.data == "paid_ads_info")
-async def paid_ads_info(callback: CallbackQuery, db_session, **kwargs):
-    users, groups = await live_ad_stats(db_session)
-    display_users = _display_user_count(users)
-    await callback.message.answer(
-        "📢 <b>PAID ADS / PROMOTE</b>\n\n"
-        "👥 <b>300+ Active Groups</b>\n"
-        f"👤 <b>{display_users:,}+ Active Users</b>\n\n"
-        "Choose an advertising placement. All campaigns are reviewed before activation:",
-        parse_mode="HTML", reply_markup=_pricing_markup(users, groups),
-    )
+async def paid_ads_info(callback: CallbackQuery, **kwargs):
+    await _send_paid_ads_menu(callback.message)
     await callback.answer()
 
 
@@ -143,16 +169,19 @@ async def _begin_broadcast_checkout(callback: CallbackQuery, package: str, state
 
 @router.callback_query(F.data == "paid_ads_groups")
 async def paid_ads_groups(callback: CallbackQuery, state: FSMContext, db_session, **kwargs):
+    await callback.message.answer(PLACEMENT_DESCRIPTIONS["groups"])
     await _begin_broadcast_checkout(callback, "groups", state, db_session)
 
 
 @router.callback_query(F.data == "paid_ads_dm")
 async def paid_ads_dm(callback: CallbackQuery, state: FSMContext, db_session, **kwargs):
+    await callback.message.answer(PLACEMENT_DESCRIPTIONS["dm"])
     await _begin_broadcast_checkout(callback, "dm", state, db_session)
 
 
 @router.callback_query(F.data == "paid_ads_combo")
 async def paid_ads_combo(callback: CallbackQuery, state: FSMContext, db_session, **kwargs):
+    await callback.message.answer(PLACEMENT_DESCRIPTIONS["combo"])
     await _begin_broadcast_checkout(callback, "combo", state, db_session)
 
 
@@ -169,6 +198,7 @@ async def _ask_sponsor_submission(message: Message, state: FSMContext, *, owner_
 
 @router.callback_query(F.data == "paid_ads_pinned")
 async def paid_ads_pinned(callback: CallbackQuery, state: FSMContext, db_session, **kwargs):
+    await callback.message.answer(PLACEMENT_DESCRIPTIONS["pinned"])
     if is_paid_ads_owner(callback.from_user.id):
         await _ask_sponsor_submission(callback.message, state, owner_free=True)
         await callback.answer("Owner bypass: no payment required.")
@@ -190,6 +220,7 @@ async def paid_ads_pinned(callback: CallbackQuery, state: FSMContext, db_session
 
 @router.callback_query(F.data == "paid_ads_welcome")
 async def paid_ads_welcome(callback: CallbackQuery, state: FSMContext, db_session, **kwargs):
+    await callback.message.answer(PLACEMENT_DESCRIPTIONS["welcome"])
     if is_paid_ads_owner(callback.from_user.id):
         from bot.handlers.welcome_sponsor import WelcomeSponsorStates
         await state.set_state(WelcomeSponsorStates.waiting_owner_set)
@@ -205,7 +236,7 @@ async def paid_ads_welcome(callback: CallbackQuery, state: FSMContext, db_sessio
     await callback.bot.send_invoice(
         chat_id=callback.from_user.id,
         title="7-Day Welcome Sponsor Ad",
-        description="Your clickable sponsor button appears under new-member welcome messages across 300+ active groups.",
+        description="Your clickable sponsor button appears under new-member welcome messages in groups where Alexa is active.",
         payload=payload,
         currency="XTR",
         prices=[LabeledPrice(label="7-Day Welcome Sponsor Ad", amount=price)],
