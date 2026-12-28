@@ -645,34 +645,51 @@ async def _send_welcome_message(bot, db_session, chat, user):
         for old_key, stamp in list(_recent_welcome_keys.items()):
             if now - stamp > 60:
                 _recent_welcome_keys.pop(old_key, None)
+    from bot.database.models import GlobalWelcomeConfig, MessageEntity
+    global_welcome = await db_session.get(GlobalWelcomeConfig, 1)
+    use_global_welcome = bool(global_welcome and global_welcome.message_text)
     ws = await db_session.scalar(select(WelcomeSettings).where(WelcomeSettings.group_id == chat.id))
-    if ws and not ws.enabled:
+    if not use_global_welcome and ws and not ws.enabled:
         return
-    welcome_text = (ws.message if ws and ws.message else None) or "👋 Welcome {name} to {group}!"
+    welcome_entities = None
+    if use_global_welcome:
+        # Keep Telegram's original entity offsets and custom_emoji_id values intact.
+        welcome_text = global_welcome.message_text
+        welcome_entities = [
+            MessageEntity(**entity) for entity in (global_welcome.message_entities or [])
+        ]
+    else:
+        welcome_text = (ws.message if ws and ws.message else None) or "👋 Welcome {name} to {group}!"
     from html import escape
-    display_name = " ".join(
-        part for part in (user.first_name, user.last_name) if part
-    ) or f"User#{user.id}"
-    clickable_name = mention_user(user.id, display_name)
-    replacements = {
-        # Both common name placeholders must be real Telegram mentions,
-        # so existing custom welcome templates become tappable without edits.
-        "{name}": clickable_name,
-        "{mention}": clickable_name,
-        "{username}": escape(f"@{user.username}" if user.username else display_name),
-        "{id}": str(user.id),
-        "{group}": escape(chat.title or "Group"),
-    }
-    for key, val in replacements.items():
-        welcome_text = welcome_text.replace(key, val)
+    if not use_global_welcome:
+        display_name = " ".join(
+            part for part in (user.first_name, user.last_name) if part
+        ) or f"User#{user.id}"
+        clickable_name = mention_user(user.id, display_name)
+        replacements = {
+            # Both common name placeholders must be real Telegram mentions,
+            # so existing custom welcome templates become tappable without edits.
+            "{name}": clickable_name,
+            "{mention}": clickable_name,
+            "{username}": escape(f"@{user.username}" if user.username else display_name),
+            "{id}": str(user.id),
+            "{group}": escape(chat.title or "Group"),
+        }
+        for key, val in replacements.items():
+            welcome_text = welcome_text.replace(key, val)
     try:
         # Attach sponsor + permanent add-group links to the existing welcome only.
         # The sponsor lookup selects two columns and keeps no process-wide cache.
         from bot.handlers.welcome_sponsor import build_welcome_markup
         welcome_markup = await build_welcome_markup(bot, db_session)
-        media_type = getattr(ws, "media_type", None) if ws else None
-        media_file_id = getattr(ws, "media_file_id", None) if ws else None
-        if media_file_id and media_type == "photo":
+        media_type = getattr(ws, "media_type", None) if ws and not use_global_welcome else None
+        media_file_id = getattr(ws, "media_file_id", None) if ws and not use_global_welcome else None
+        if use_global_welcome:
+            sent_welcome = await bot.send_message(
+                chat.id, welcome_text, entities=welcome_entities or None,
+                parse_mode=None, reply_markup=welcome_markup,
+            )
+        elif media_file_id and media_type == "photo":
             sent_welcome = await bot.send_photo(
                 chat.id, media_file_id, caption=welcome_text, parse_mode="HTML",
                 reply_markup=welcome_markup,
@@ -689,7 +706,7 @@ async def _send_welcome_message(bot, db_session, chat, user):
 
         # A small, occasional animated reaction keeps welcomes lively without
         # changing custom welcome templates or adding an emoji to every join.
-        if random.random() < 0.25:
+        if not use_global_welcome and random.random() < 0.25:
             from bot.handlers.ai_chat import _custom_emoji_entities
             welcome_emoji = random.choice(["✨", "🌸", "🎊", "🌼", "💜"])
             emoji_entities = _custom_emoji_entities(welcome_emoji)

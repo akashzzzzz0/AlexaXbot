@@ -5,7 +5,7 @@ from aiogram.types import User
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from bot.database.models import Base, WelcomeSponsorAd
+from bot.database.models import Base, WelcomeSponsorAd, GlobalWelcomeConfig
 from bot.handlers.welcome_sponsor import (
     _parse_ad_submission, _activate_ad, active_welcome_sponsor,
     build_welcome_markup,
@@ -17,6 +17,7 @@ class WelcomeSponsorTests(unittest.IsolatedAsyncioTestCase):
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         async with self.engine.begin() as connection:
             await connection.run_sync(WelcomeSponsorAd.__table__.create)
+            await connection.run_sync(GlobalWelcomeConfig.__table__.create)
         self.factory = async_sessionmaker(self.engine, expire_on_commit=False)
 
     async def asyncTearDown(self):

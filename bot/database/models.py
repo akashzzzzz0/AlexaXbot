@@ -139,6 +139,18 @@ class GlobalSetting(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
 
+class GlobalWelcomeConfig(Base):
+    """Owner-managed welcome template and optional inline button shared by every group."""
+    __tablename__ = "global_welcome_config"
+
+    id = Column(Integer, primary_key=True, default=1)
+    message_text = Column(Text, nullable=True)
+    message_entities = Column(JSON, nullable=True)
+    button_text = Column(String(64), nullable=True)
+    button_url = Column(String(512), nullable=True)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
 class User(Base):
     __tablename__ = "users"
 

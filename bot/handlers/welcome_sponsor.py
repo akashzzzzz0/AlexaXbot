@@ -11,7 +11,7 @@ from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup, InlineKe
 from sqlalchemy import select, update
 
 from bot.config import settings
-from bot.database.models import WelcomeSponsorAd
+from bot.database.models import WelcomeSponsorAd, GlobalWelcomeConfig
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 router = Router()
@@ -55,10 +55,15 @@ async def active_welcome_sponsor(session):
 async def build_welcome_markup(bot, session):
     """Build just the inline keyboard for an existing welcome message."""
     sponsor = await active_welcome_sponsor(session)
+    global_config = await session.get(GlobalWelcomeConfig, 1)
     bot_identity = await bot.get_me()
     rows = []
     if sponsor and sponsor.title and sponsor.url:
         rows.append([InlineKeyboardButton(text=sponsor.title[:64], url=sponsor.url)])
+    if global_config and global_config.button_text and global_config.button_url:
+        rows.append([InlineKeyboardButton(
+            text=global_config.button_text[:64], url=global_config.button_url
+        )])
     rows.append([InlineKeyboardButton(
         text="➕ Add Alexa to Your Group",
         url=f"https://t.me/{bot_identity.username}?startgroup=true",
