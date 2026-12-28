@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import structlog
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from bot.database.connection import async_session_maker
 from bot.database.models import (
     Group, GroupPromotionOptIn, GroupBroadcastJob, GroupBroadcastRecipient,
@@ -139,13 +139,36 @@ async def _run_group_job(bot, job_id: int):
                     await session.commit()
             continue
         except (TelegramForbiddenError, TelegramBadRequest) as exc:
+            error_text = str(exc).lower()
+            # Telegram Forbidden means the bot can no longer post there. A
+            # BadRequest is retired only for confirmed missing/kicked chats;
+            # other delivery errors remain recorded without disabling a group.
+            dead_group = isinstance(exc, TelegramForbiddenError) or any(
+                marker in error_text
+                for marker in ("chat not found", "bot was kicked", "kicked from the group", "bot is not a member")
+            )
             async with async_session_maker() as session:
                 recipient = await session.get(GroupBroadcastRecipient, recipient_id)
                 if recipient is not None:
                     recipient.status = "failed"
                     recipient.attempts += 1
                     recipient.last_error = str(exc)[:512]
-                    await session.commit()
+                if dead_group:
+                    groups = (await session.scalars(
+                        select(Group).where(
+                            (Group.id == chat_id) | (Group.telegram_chat_id == chat_id)
+                        )
+                    )).all()
+                    group_ids = [group.id for group in groups]
+                    for group in groups:
+                        group.is_active = False
+                    if group_ids:
+                        await session.execute(
+                            update(GroupPromotionOptIn)
+                            .where(GroupPromotionOptIn.group_id.in_(group_ids))
+                            .values(enabled=False)
+                        )
+                await session.commit()
             await asyncio.sleep(_GROUP_PACING_SECONDS)
         except Exception as exc:
             next_attempt = attempts + 1
@@ -169,6 +192,35 @@ async def _run_group_job(bot, job_id: int):
                     recipient.last_error = None
                     await session.commit()
             await asyncio.sleep(_GROUP_PACING_SECONDS)
+
+    # The queue runs in its own background task; report completion to the
+    # owner only after every recipient has reached a terminal state.
+    async with async_session_maker() as session:
+        job = await session.get(GroupBroadcastJob, job_id)
+        counts = await _group_counts(session, job_id)
+        owner_id = job.owner_id if job else None
+        retry_count = job.retry_count if job else 0
+        started = job.started_at if job else now
+        completed = job.completed_at if job else datetime.now(timezone.utc)
+    duration = max(0, int((completed - started).total_seconds())) if started else 0
+    report = (
+        "📣 <b>Group Broadcast Result</b>\\n\\n"
+        f"Eligible: <b>{sum(counts.values())}</b>\\n"
+        f"Sent: <b>{counts.get('sent', 0)}</b>\\n"
+        f"Failed: <b>{counts.get('failed', 0)}</b>\\n"
+        f"Pending: <b>{counts.get('pending', 0)}</b>\\n"
+        f"Rate-limit waits: <b>{retry_count}</b>\\n"
+        f"Duration: <b>{duration}s</b>"
+    )
+    if owner_id is not None:
+        try:
+            await bot.send_message(owner_id, report, parse_mode="HTML")
+        except Exception as exc:
+            logger.warning(
+                "Group broadcast finished but owner report could not be delivered",
+                job_id=job_id,
+                error=str(exc),
+            )
 
 
 async def sync_paid_campaign_completion(bot):
