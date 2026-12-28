@@ -4,7 +4,7 @@ import re
 import unicodedata
 from aiogram import Router, F
 from aiogram.dispatcher.event.bases import SkipHandler
-from aiogram.types import Message, ChatMemberUpdated, ChatPermissions, CallbackQuery, ReplyParameters, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, MessageEntity, ChatMemberUpdated, ChatPermissions, CallbackQuery, ReplyParameters, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.methods.base import TelegramMethod
 from aiogram.filters import ChatMemberUpdatedFilter, JOIN_TRANSITION, LEAVE_TRANSITION, Command, Command
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -645,7 +645,7 @@ async def _send_welcome_message(bot, db_session, chat, user):
         for old_key, stamp in list(_recent_welcome_keys.items()):
             if now - stamp > 60:
                 _recent_welcome_keys.pop(old_key, None)
-    from bot.database.models import GlobalWelcomeConfig, MessageEntity
+    from bot.database.models import GlobalWelcomeConfig
     global_welcome = await db_session.get(GlobalWelcomeConfig, 1)
     use_global_welcome = bool(global_welcome and global_welcome.message_text)
     ws = await db_session.scalar(select(WelcomeSettings).where(WelcomeSettings.group_id == chat.id))

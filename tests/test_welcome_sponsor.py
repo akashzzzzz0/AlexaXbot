@@ -79,6 +79,24 @@ class WelcomeSponsorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(buttons[0].url, "https://sponsor.example")
             self.assertEqual(buttons[1].url, "https://t.me/AlexaSuper_Bot?startgroup=true")
 
+    async def test_custom_button_is_added_without_replacing_permanent_button(self):
+        class FakeBot:
+            async def get_me(self):
+                return User(id=1, is_bot=True, first_name="Alexa", username="AlexaSuper_Bot")
+        async with self.factory() as session:
+            session.add(GlobalWelcomeConfig(
+                id=1, button_text="Visit Website", button_url="https://example.com"
+            ))
+            await session.commit()
+            markup = await build_welcome_markup(FakeBot(), session)
+            buttons = [button for row in markup.inline_keyboard for button in row]
+            self.assertEqual(
+                [button.text for button in buttons],
+                ["Visit Website", "➕ Add Alexa to Your Group"],
+            )
+            self.assertEqual(buttons[0].url, "https://example.com")
+            self.assertTrue(buttons[1].url.endswith("?startgroup=true"))
+
     async def test_welcome_markup_keeps_permanent_button_without_sponsor(self):
         class FakeBot:
             async def get_me(self):
