@@ -562,15 +562,15 @@ def _prepare_chat_text_emojis(text: str, user_text: str = "", emoji_map=None):
     # Strip every emoji glyph, including mapped glyphs emitted by the model, so
     # the only visible emoji is the custom-emoji entity appended below.
     cleaned = re.sub(
-        r"[\\U0001F000-\\U0001FAFF\\U0001FC00-\\U0001FFFF"
-        r"\\U00002600-\\U000027BF\\U00002300-\\U000023FF"
-        r"\\U0001F1E6-\\U0001F1FF\\U0001F3FB-\\U0001F3FF"
-        r"\\u20E3\\uFE0E\\uFE0F\\u200D]",
+        r"[\U0001F000-\U0001FAFF\U0001FC00-\U0001FFFF"
+        r"\U00002600-\U000027BF\U00002300-\U000023FF"
+        r"\U0001F1E6-\U0001F1FF\U0001F3FB-\U0001F3FF"
+        r"\u20E3\uFE0E\uFE0F\u200D]",
         "",
         raw_text,
     )
-    cleaned = re.sub(r"[ \\t]{2,}", " ", cleaned)
-    cleaned = re.sub(r"\\s+([,.;!?])", r"\\1", cleaned).rstrip()
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([,.;!?])", r"\1", cleaned).rstrip()
     replacement = (
         _mood_custom_emoji(raw_text, user_text, emoji_map=mapping)
         or _pack_emoji_for_context(raw_text + " " + user_text, emoji_map=mapping)
@@ -878,23 +878,21 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                     await placeholder.delete()
                 except Exception:
                     logger.debug("Could not remove temporary chat placeholder", exc_info=True)
-            emoji_text = apply_custom_emojis(
-                str(item.value),
-                is_private=message.chat.type == ChatType.PRIVATE,
-                chat_id=message.chat.id,
+            emoji_text, emoji_entities = _prepare_chat_text_emojis(
+                str(item.value), user_text=message.text or message.caption or ""
             )
             try:
                 await message.bot.send_message(
                     message.chat.id,
                     emoji_text,
-                    parse_mode="HTML",
+                    entities=emoji_entities or None,
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
             except BadRequest:
                 await message.bot.send_message(
                     message.chat.id,
-                    str(item.value),
-                    parse_mode=None,
+                    emoji_text,
+                    entities=None,
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
             first = False
