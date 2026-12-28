@@ -577,9 +577,14 @@ def _prepare_chat_text_emojis(text: str, user_text: str = "", emoji_map=None):
         or _random_pack_emoji(emoji_map=mapping)
     )
     if replacement and mapping.get(replacement):
-        # Reserve room for the two-code-unit custom emoji so the final
-        # Telegram text never grows beyond the 4,000-character adapter cap.
-        cleaned = cleaned[:3998].rstrip()
+        # Telegram entity offsets and message limits use UTF-16 code units.
+        # Reserve one unit for the separating space and two for the emoji.
+        def _truncate_utf16(value: str, limit: int) -> str:
+            encoded = value.encode("utf-16-le")[: limit * 2]
+            # Drop a dangling high surrogate if the boundary splits a pair.
+            return encoded.decode("utf-16-le", errors="ignore")
+
+        cleaned = _truncate_utf16(cleaned, 3997).rstrip()
         cleaned = f"{cleaned} {replacement}".strip()
     else:
         cleaned = cleaned[:4000]
