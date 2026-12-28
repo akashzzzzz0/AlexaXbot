@@ -364,7 +364,8 @@ def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
     assert "custom_emoji_id=emoji_id" in source
     assert "def _random_pack_emoji(emoji_map=None)" in source
     assert "def _prepare_chat_text_emojis(" in source
-    assert 'cleaned = cleaned[:3998].rstrip()' in source
+    assert "def _truncate_utf16(value: str, limit: int) -> str:" in source
+    assert "_truncate_utf16(cleaned, 3997).rstrip()" in source
     assert 'entities = _custom_emoji_entities(cleaned, emoji_map=mapping)' in source
     assert "async def _maybe_send_pack_sticker(message: Message, items) -> bool:" in source
 
