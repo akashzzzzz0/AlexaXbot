@@ -4,13 +4,13 @@ from datetime import datetime, timedelta, timezone
 
 import structlog
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from bot.database.connection import async_session_maker
 from bot.database.models import DMBroadcastJob, DMBroadcastRecipient, User, PaidAdsDMOptOut
 
 logger = structlog.get_logger()
 
-_BASE_PACING_SECONDS = 3.5
+_BASE_PACING_SECONDS = 1.5
 _MAX_TRANSIENT_ATTEMPTS = 8
 _worker_task = None
 
@@ -149,13 +149,34 @@ async def _run_one_job(bot, job_id: int):
                     await session.commit()
             continue
         except (TelegramForbiddenError, TelegramBadRequest) as exc:
-            async with async_session_maker() as session:
-                recipient = await session.get(DMBroadcastRecipient, recipient_id)
-                if recipient is not None:
-                    recipient.status = "failed"
-                    recipient.attempts += 1
-                    recipient.last_error = str(exc)[:512]
+            error_text = str(exc).lower()
+            # A blocked/deactivated/missing DM is no longer a valid broadcast
+            # destination. Keep the user's account and game data intact; only
+            # disable future private-message targeting.
+            if isinstance(exc, TelegramForbiddenError) or any(
+                marker in error_text
+                for marker in ("user is blocked", "user is deactivated", "chat not found")
+            ):
+                async with async_session_maker() as session:
+                    await session.execute(
+                        update(User)
+                        .where(User.id == user_id)
+                        .values(dm_started=False)
+                    )
+                    recipient = await session.get(DMBroadcastRecipient, recipient_id)
+                    if recipient is not None:
+                        recipient.status = "failed"
+                        recipient.attempts += 1
+                        recipient.last_error = str(exc)[:512]
                     await session.commit()
+            else:
+                async with async_session_maker() as session:
+                    recipient = await session.get(DMBroadcastRecipient, recipient_id)
+                    if recipient is not None:
+                        recipient.status = "failed"
+                        recipient.attempts += 1
+                        recipient.last_error = str(exc)[:512]
+                        await session.commit()
         except Exception as exc:
             next_attempt = attempts + 1
             async with async_session_maker() as session:
