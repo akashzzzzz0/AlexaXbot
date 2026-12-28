@@ -364,7 +364,8 @@ def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
     assert "custom_emoji_id=emoji_id" in source
     assert "def _random_pack_emoji(emoji_map=None)" in source
     assert "def _prepare_chat_text_emojis(" in source
-    assert "if raw_text != cleaned and not entities:" in source
+    assert 'cleaned = cleaned[:3998].rstrip()' in source
+    assert 'entities = _custom_emoji_entities(cleaned, emoji_map=mapping)' in source
     assert "async def _maybe_send_pack_sticker(message: Message, items) -> bool:" in source
 
 def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
@@ -372,7 +373,8 @@ def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     assert "def apply_custom_emojis(text: str, is_private: bool" in source
     assert "html.escape(raw_text, quote=False)" in source
     assert "CUSTOM_EMOJIS = {" in source
-    assert "parse_mode=\"HTML\"" in source
+    assert "entities=emoji_entities or None" in source
+    assert "parse_mode=\"HTML\"" not in source
     assert "except BadRequest:" in source
     assert "is_private=message.chat.type == ChatType.PRIVATE" in source
     assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
@@ -570,7 +572,7 @@ def test_animated_emoji_pack_empty_response_is_retried_and_ids_are_loaded(monkey
     assert len(calls) == 2
 
 
-def test_normal_chat_text_gets_mood_matched_html_custom_emoji(monkeypatch):
+def test_normal_chat_text_gets_one_mood_matched_custom_emoji_entity(monkeypatch):
     from types import SimpleNamespace
     import bot.handlers.ai_chat as chat
 
@@ -592,9 +594,13 @@ def test_normal_chat_text_gets_mood_matched_html_custom_emoji(monkeypatch):
     item = SimpleNamespace(kind="text", value="Hello there 😍 and 🥰!")
     asyncio.run(chat._send_items(message, [item]))
 
-    assert '<tg-emoji emoji-id="5431534123489456787">😍</tg-emoji>' in sent["text"]
-    assert '<tg-emoji emoji-id="5431864183136217360">🥰</tg-emoji>' in sent["text"]
-    assert sent["parse_mode"] == "HTML"
+    assert sent["text"].startswith("Hello there and!")
+    assert len(sent["entities"]) == 1
+    assert sent["entities"][0].type == "custom_emoji"
+    assert sent["entities"][0].custom_emoji_id in {
+        "5431534123489456787", "5431864183136217360", "5431730863056382465"
+    }
+    assert "parse_mode" not in sent
 
 def test_custom_emoji_processor_escapes_html_limits_replacements_and_rotates_per_chat():
     import bot.handlers.ai_chat as chat
