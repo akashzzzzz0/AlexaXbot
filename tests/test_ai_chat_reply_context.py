@@ -3,7 +3,7 @@ from pathlib import Path
 
 def test_alexa_group_text_replies_are_anchored_to_the_triggering_message():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert 'await message.reply(html_text, parse_mode="HTML")' in source
+    assert "await message.reply(clean_text, entities=emoji_entities or None)" in source
     assert "reply_parameters=ReplyParameters(message_id=message.message_id)" in source
 
 
