@@ -632,6 +632,88 @@ async def on_bot_membership_changed(event: ChatMemberUpdated, db_session: AsyncS
             )
 
 
+def _apply_global_welcome_placeholders(text, entities, chat, user):
+    """Expand single-brace placeholders and keep Telegram entity offsets valid."""
+    display_name = " ".join(
+        part for part in (getattr(user, "first_name", None), getattr(user, "last_name", None)) if part
+    ) or f"User#{user.id}"
+    username = getattr(user, "username", None)
+    group_name = getattr(chat, "title", None) or "Group"
+    replacements = {
+        "group": group_name,
+        "group_name": group_name,
+        "group_id": str(chat.id),
+        "name": display_name,
+        "first_name": getattr(user, "first_name", None) or display_name,
+        "last_name": getattr(user, "last_name", None) or "",
+        "username": f"@{username}" if username else display_name,
+        "id": str(user.id),
+        "user_id": str(user.id),
+        "mention": display_name,
+    }
+    matches = []
+    for match in re.finditer(r"\{([a-z_]+)\}", text):
+        key = match.group(1).lower()
+        if key in replacements:
+            matches.append((match.start(), match.end(), replacements[key], key))
+    if not matches:
+        return text, entities
+
+    def utf16_length(value):
+        return len(value.encode("utf-16-le")) // 2
+
+    old_starts, old_ends, delta_after = [], [], []
+    delta = 0
+    for start, end, replacement, _key in matches:
+        old_start, old_end = utf16_length(text[:start]), utf16_length(text[:end])
+        old_starts.append(old_start)
+        old_ends.append(old_end)
+        delta += utf16_length(replacement) - (old_end - old_start)
+        delta_after.append(delta)
+
+    def remap_offset(offset, is_end=False):
+        delta_before = 0
+        for index, (old_start, old_end) in enumerate(zip(old_starts, old_ends)):
+            if offset < old_start:
+                break
+            if offset < old_end:
+                replacement_length = utf16_length(matches[index][2])
+                return old_start + delta_before + (replacement_length if is_end else 0)
+            delta_before = delta_after[index]
+        return offset + delta_before
+
+    pieces, cursor = [], 0
+    for start, end, replacement, _key in matches:
+        pieces.extend((text[cursor:start], replacement))
+        cursor = end
+    pieces.append(text[cursor:])
+    expanded_text = "".join(pieces)
+
+    adjusted_entities = []
+    for entity in entities or []:
+        data = entity.model_dump(exclude_none=True)
+        old_offset = int(data.get("offset", 0))
+        old_end = old_offset + int(data.get("length", 0))
+        new_offset = remap_offset(old_offset)
+        new_end = remap_offset(old_end, is_end=True)
+        data["offset"] = new_offset
+        data["length"] = max(0, new_end - new_offset)
+        adjusted_entities.append(MessageEntity(**data))
+
+    delta_before = 0
+    for index, (_start, _end, replacement, key) in enumerate(matches):
+        if key == "mention" and replacement:
+            adjusted_entities.append(MessageEntity(
+                type="text_mention",
+                offset=old_starts[index] + delta_before,
+                length=utf16_length(replacement),
+                user=user,
+            ))
+        delta_before = delta_after[index]
+    adjusted_entities.sort(key=lambda entity: (entity.offset, entity.length))
+    return expanded_text, adjusted_entities
+
+
 async def _send_welcome_message(bot, db_session, chat, user):
     """Send the configured welcome, or a default welcome when none is set."""
     now = asyncio.get_running_loop().time()
@@ -658,6 +740,9 @@ async def _send_welcome_message(bot, db_session, chat, user):
         welcome_entities = [
             MessageEntity(**entity) for entity in (global_welcome.message_entities or [])
         ]
+        welcome_text, welcome_entities = _apply_global_welcome_placeholders(
+            welcome_text, welcome_entities, chat, user
+        )
     else:
         welcome_text = (ws.message if ws and ws.message else None) or "👋 Welcome {name} to {group}!"
     from html import escape
