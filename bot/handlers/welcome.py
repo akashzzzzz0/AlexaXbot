@@ -633,7 +633,7 @@ async def on_bot_membership_changed(event: ChatMemberUpdated, db_session: AsyncS
 
 
 def _apply_global_welcome_placeholders(text, entities, chat, user):
-    """Expand double-brace placeholders and keep Telegram entity offsets valid."""
+    """Expand single-brace placeholders and keep Telegram entity offsets valid."""
     display_name = " ".join(
         part for part in (getattr(user, "first_name", None), getattr(user, "last_name", None)) if part
     ) or f"User#{user.id}"
@@ -652,7 +652,7 @@ def _apply_global_welcome_placeholders(text, entities, chat, user):
         "mention": display_name,
     }
     matches = []
-    for match in re.finditer(r"\{\{([a-z_]+)\}\}", text):
+    for match in re.finditer(r"\{([a-z_]+)\}", text):
         key = match.group(1).lower()
         if key in replacements:
             matches.append((match.start(), match.end(), replacements[key], key))
