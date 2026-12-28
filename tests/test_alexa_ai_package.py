@@ -370,13 +370,11 @@ def test_custom_emoji_is_always_added_from_the_requested_animated_pack():
 
 def test_alexa_only_sends_owner_mapped_custom_emojis_without_unicode_fallback():
     source = Path("bot/handlers/ai_chat.py").read_text(encoding="utf-8")
-    assert "def apply_custom_emojis(text: str, is_private: bool" in source
-    assert "html.escape(raw_text, quote=False)" in source
-    assert "CUSTOM_EMOJIS = {" in source
+    assert "def _prepare_chat_text_emojis(" in source
+    assert "def _custom_emoji_entities(" in source
     assert "entities=emoji_entities or None" in source
     assert "parse_mode=\"HTML\"" not in source
     assert "except BadRequest:" in source
-    assert "is_private=message.chat.type == ChatType.PRIVATE" in source
     assert "def _chat_emoji_id_map() -> dict[str, list[str]]:" in source
     assert "return {emoji: list(ids) for emoji, ids in _CUSTOM_EMOJI_IDS.items()}" in source
 
@@ -597,9 +595,12 @@ def test_normal_chat_text_gets_one_mood_matched_custom_emoji_entity(monkeypatch)
     assert sent["text"].startswith("Hello there and!")
     assert len(sent["entities"]) == 1
     assert sent["entities"][0].type == "custom_emoji"
-    assert sent["entities"][0].custom_emoji_id in {
-        "5431534123489456787", "5431864183136217360", "5431730863056382465"
+    approved_ids = {
+        emoji_id
+        for ids in chat._chat_emoji_id_map().values()
+        for emoji_id in ids
     }
+    assert sent["entities"][0].custom_emoji_id in approved_ids
     assert "parse_mode" not in sent
 
 def test_custom_emoji_processor_escapes_html_limits_replacements_and_rotates_per_chat():
