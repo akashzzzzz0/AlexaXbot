@@ -180,8 +180,10 @@ class TelegramEmojiSendBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
         sent_text = message.reply.await_args.args[0]
         sent_entities = message.reply.await_args.kwargs.get("entities")
-        self.assertEqual(len(sent_text), 4000)
-        self.assertIsNone(sent_entities)
+        self.assertEqual(len(sent_text.encode("utf-16-le")) // 2, 4000)
+        self.assertEqual(len(sent_entities or []), 1)
+        self.assertEqual(sent_entities[0].offset, 3998)
+        self.assertEqual(sent_entities[0].length, 2)
 
 
 if __name__ == "__main__":

@@ -556,22 +556,39 @@ def _mood_custom_emoji(reply_text: str, user_text: str = "", emoji_map=None) -> 
 
 
 def _prepare_chat_text_emojis(text: str, user_text: str = "", emoji_map=None):
-    """Replace model-emitted ordinary emoji with one mapped animated pack emoji."""
+    """Remove ordinary emoji and append exactly one approved animated emoji at the end."""
     mapping = _chat_emoji_id_map() if emoji_map is None else emoji_map
     raw_text = str(text or "")
-    cleaned = _strip_unmapped_emoji(raw_text, emoji_map=mapping)
+    # Strip every emoji glyph, including mapped glyphs emitted by the model, so
+    # the only visible emoji is the custom-emoji entity appended below.
+    cleaned = re.sub(
+        r"[\U0001F000-\U0001FAFF\U0001FC00-\U0001FFFF"
+        r"\U00002600-\U000027BF\U00002300-\U000023FF"
+        r"\U0001F1E6-\U0001F1FF\U0001F3FB-\U0001F3FF"
+        r"\u20E3\uFE0E\uFE0F\u200D]",
+        "",
+        raw_text,
+    )
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([,.;!?])", r"\1", cleaned).rstrip()
+    replacement = (
+        _mood_custom_emoji(raw_text, user_text, emoji_map=mapping)
+        or _pack_emoji_for_context(raw_text + " " + user_text, emoji_map=mapping)
+        or _random_pack_emoji(emoji_map=mapping)
+    )
+    if replacement and mapping.get(replacement):
+        # Telegram entity offsets and message limits use UTF-16 code units.
+        # Reserve one unit for the separating space and two for the emoji.
+        def _truncate_utf16(value: str, limit: int) -> str:
+            encoded = value.encode("utf-16-le")[: limit * 2]
+            # Drop a dangling high surrogate if the boundary splits a pair.
+            return encoded.decode("utf-16-le", errors="ignore")
+
+        cleaned = _truncate_utf16(cleaned, 3997).rstrip()
+        cleaned = f"{cleaned} {replacement}".strip()
+    else:
+        cleaned = cleaned[:4000]
     entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
-    # Preserve the model's reaction as a Telegram custom-emoji entity instead
-    # of silently dropping an ordinary Unicode emoji from the generated reply.
-    if raw_text != cleaned and not entities:
-        replacement = (
-            _mood_custom_emoji(raw_text, user_text, emoji_map=mapping)
-            or _pack_emoji_for_context(raw_text + " " + user_text, emoji_map=mapping)
-            or _random_pack_emoji(emoji_map=mapping)
-        )
-        if replacement:
-            cleaned = (cleaned.rstrip() + " " + replacement).strip() if cleaned.strip() else replacement
-            entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
     return cleaned, entities
 
 
@@ -835,36 +852,33 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             raw_text = str(item.value)[:4000]
             if not raw_text.strip():
                 continue
-            html_text = apply_custom_emojis(
-                raw_text,
-                is_private=message.chat.type == ChatType.PRIVATE,
-                chat_id=message.chat.id,
+            clean_text, emoji_entities = _prepare_chat_text_emojis(
+                raw_text, user_text=message.text or message.caption or ""
             )
             try:
                 if first and placeholder is not None:
-                    await placeholder.edit_text(html_text, parse_mode="HTML")
+                    await placeholder.edit_text(clean_text, entities=emoji_entities or None)
                 elif first:
                     # Anchor Alexa's first visible answer to the exact user message.
-                    await message.reply(html_text, parse_mode="HTML")
+                    await message.reply(clean_text, entities=emoji_entities or None)
                 else:
                     await message.bot.send_message(
                         message.chat.id,
-                        html_text,
-                        parse_mode="HTML",
+                        clean_text,
+                        entities=emoji_entities or None,
                         reply_parameters=ReplyParameters(message_id=message.message_id),
                     )
             except BadRequest:
-                # Invalid/unsupported Telegram HTML or custom-emoji IDs must never
-                # prevent the original AI text from being delivered.
+                # A stale custom-emoji ID must not prevent delivery of clean text.
                 if first and placeholder is not None:
-                    await placeholder.edit_text(raw_text, parse_mode=None)
+                    await placeholder.edit_text(clean_text, entities=None)
                 elif first:
-                    await message.reply(raw_text, parse_mode=None)
+                    await message.reply(clean_text, entities=None)
                 else:
                     await message.bot.send_message(
                         message.chat.id,
-                        raw_text,
-                        parse_mode=None,
+                        clean_text,
+                        entities=None,
                         reply_parameters=ReplyParameters(message_id=message.message_id),
                     )
             first = False
@@ -874,23 +888,21 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                     await placeholder.delete()
                 except Exception:
                     logger.debug("Could not remove temporary chat placeholder", exc_info=True)
-            emoji_text = apply_custom_emojis(
-                str(item.value),
-                is_private=message.chat.type == ChatType.PRIVATE,
-                chat_id=message.chat.id,
+            emoji_text, emoji_entities = _prepare_chat_text_emojis(
+                str(item.value), user_text=message.text or message.caption or ""
             )
             try:
                 await message.bot.send_message(
                     message.chat.id,
                     emoji_text,
-                    parse_mode="HTML",
+                    entities=emoji_entities or None,
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
             except BadRequest:
                 await message.bot.send_message(
                     message.chat.id,
-                    str(item.value),
-                    parse_mode=None,
+                    emoji_text,
+                    entities=None,
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
             first = False
