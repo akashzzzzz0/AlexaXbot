@@ -577,7 +577,12 @@ def _prepare_chat_text_emojis(text: str, user_text: str = "", emoji_map=None):
         or _random_pack_emoji(emoji_map=mapping)
     )
     if replacement and mapping.get(replacement):
+        # Reserve room for the two-code-unit custom emoji so the final
+        # Telegram text never grows beyond the 4,000-character adapter cap.
+        cleaned = cleaned[:3998].rstrip()
         cleaned = f"{cleaned} {replacement}".strip()
+    else:
+        cleaned = cleaned[:4000]
     entities = _custom_emoji_entities(cleaned, emoji_map=mapping)
     return cleaned, entities
 
