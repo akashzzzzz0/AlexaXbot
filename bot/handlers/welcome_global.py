@@ -59,7 +59,9 @@ async def global_welcome_menu(callback: CallbackQuery, db_session):
         f"Welcome template: <b>{message_status}</b>\n"
         f"Custom button: <b>{button_status}</b>\n\n"
         "The same saved message and button are used for new members in every group. "
-        "Telegram formatting and premium custom emojis are preserved.",
+        "Telegram formatting and premium custom emojis are preserved. "
+        "Placeholders: {{group_name}}, {{group_id}}, {{name}}, {{first_name}}, {{last_name}}, "
+        "{{username}}, {{id}}, {{user_id}}, {{mention}}.",
         parse_mode="HTML", reply_markup=_menu_markup(),
     )
     await callback.answer()
@@ -74,6 +76,8 @@ async def global_welcome_set_message_start(callback: CallbackQuery, state: FSMCo
     await callback.message.answer(
         "Send the exact welcome text you want used in every group. "
         "Telegram formatting and premium custom emojis will be saved as sent.\n"
+        "Placeholders: {{group_name}}, {{group_id}}, {{name}}, {{first_name}}, {{last_name}}, "
+        "{{username}}, {{id}}, {{user_id}}, {{mention}}.\n"
         "Send /cancel to stop."
     )
     await callback.answer()
