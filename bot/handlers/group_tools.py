@@ -157,35 +157,18 @@ async def _send_member_tag_messages(
     stop_event: asyncio.Event | None = None,
 ) -> int:
     """Send clickable member mentions in compact native Telegram blockquotes."""
-    # Keep four clickable names on each line and split only when Telegram's
-    # message limit requires it. The user's text appears once, above the list.
-    batches: list[list[str]] = []
-    current: list[str] = []
-    current_length = len(escape(custom_text.strip())) + 32
-    for index in range(0, len(mentions), 4):
-        group = mentions[index:index + 4]
-        line_length = len(" ".join(group)) + 1
-        if current and current_length + line_length > 3500:
-            batches.append(current)
-            current = []
-            current_length = 32
-        current.extend(group)
-        current_length += line_length
-    if current:
-        batches.append(current)
+    # Each Telegram blockquote must contain only three clickable members.
+    # Keep the caller's custom text once, above the first blockquote.
+    batches = [mentions[index:index + 3] for index in range(0, len(mentions), 3)]
 
     sent = 0
     for batch_index, batch in enumerate(batches):
         if stop_event and stop_event.is_set():
             break
-        quoted_lines = [
-            " ".join(batch[offset:offset + 4])
-            for offset in range(0, len(batch), 4)
-        ]
         body = ""
         if batch_index == 0 and custom_text.strip():
             body = escape(custom_text.strip()) + "\n\n"
-        body += "<blockquote>" + "\n".join(quoted_lines) + "</blockquote>"
+        body += "<blockquote>" + " ".join(batch) + "</blockquote>"
 
         if batch_index:
             await asyncio.sleep(3.1)
