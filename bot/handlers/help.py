@@ -82,7 +82,6 @@ def build_help_text(_: callable) -> str:
         "/duel — Challenge another player\n\n"
         "/approve /unapprove /approvebio /note /autodelete /setwelcome\n"
         "/resetwarn — warning reset alias\n"
-        "/empirecreate — Create a group Empire (admins)\n\n"
         f"⚙️ <b>{_('help_section_settings')}</b>\n"
         f"/settings — {_('help_cmd_settings')}\n\n"
         f"ℹ️ <b>{_('help_section_other')}</b>\n"
@@ -91,9 +90,7 @@ def build_help_text(_: callable) -> str:
         f"/stats — {_('help_cmd_stats')}\n"
         "/gstats — group statistics alias\n"
         f"/help — {_('help_cmd_help')}\n\n"
-        "🌌 <b>Ultra VIP Package</b>\n/empire — Global Empire ranking\n"
-        "/empirecreate — Create an Empire (group admins)\n/empirecontribute — Add daily Empire XP\n"
-        "/vip — Unlock Private VIP Companion (Stars)\n/companion — Private VIP Chat\n/pro — Elite Club profile\n/vault — Open daily Legendary Vault\n/badges — View your collection\n\n"
+        "/vip — Unlock VIP Private Chat (Stars)\n\n"
         f"<i>{_('help_hint')}</i>"
     )
 
@@ -120,8 +117,7 @@ def build_public_help_text(_: callable) -> str:
         "/toprob — Top robbers\n/items — Game items\n/task — Game tasks\n"
         "/bomb — Bomb game\n/bluff — Bluff game\n/hack — Hack game\n"
         "/pfp — View profile photo\n\n"
-        "/empire — Empire ranking\n/empirecontribute — Contribute Empire XP\n"
-        "/vip — View VIP plans\n/pro — View Elite status\n/vault — Legendary Vault\n/badges — View badges\n\n"
+        "/vip — Unlock VIP Private Chat (Stars)\n\n"
         "/help — Show the games command guide\n"
         "Use /help in Alexa's private chat for the complete command guide."
     )
