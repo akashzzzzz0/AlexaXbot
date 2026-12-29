@@ -54,8 +54,8 @@ _GROUP_GREETING_RE = re.compile(
 )
 _GROUP_CHAT_REPLY_CHANCE = 0.35
 _GROUP_REPLY_COOLDOWN_SECONDS = 30.0
-_GROUP_LAST_RANDOM_REPLY_AT: dict[int, float] =
-_GROUP_ADMIN_STATUS_CACHE: dict[int, tuple[bool, float]] = {} {}
+_GROUP_LAST_RANDOM_REPLY_AT: dict[int, float] = {}
+_GROUP_ADMIN_STATUS_CACHE: dict[int, tuple[bool, float]] = {}
 
 CUSTOM_EMOJIS = {
     # Funny / Laughing
