@@ -57,6 +57,53 @@ _GROUP_REPLY_COOLDOWN_SECONDS = 30.0
 _GROUP_LAST_RANDOM_REPLY_AT: dict[int, float] = {}
 _GROUP_ADMIN_STATUS_CACHE: dict[int, tuple[bool, float]] = {}
 
+# These process-local caches only affect short-lived lookup/rotation optimizations.
+# Bound them so long-running bots do not retain one entry for every historical chat.
+_GROUP_ADMIN_STATUS_CACHE_MAX_ENTRIES = 2048
+_CUSTOM_EMOJI_ROTATION_MAX_ENTRIES = 4096
+
+
+def _set_bounded_cache_value(cache, key, value, max_entries: int) -> None:
+    """Store a cache value while evicting the oldest key only when adding a new one."""
+    if key not in cache and len(cache) >= max_entries:
+        cache.pop(next(iter(cache)))
+    cache[key] = value
+
+
+def _prune_group_admin_status_cache(now: float | None = None) -> int:
+    """Remove expired admin-status entries and return the number removed."""
+    current = time.monotonic() if now is None else now
+    expired = [
+        chat_id for chat_id, (_is_admin, expires_at)
+        in _GROUP_ADMIN_STATUS_CACHE.items()
+        if expires_at <= current
+    ]
+    for chat_id in expired:
+        _GROUP_ADMIN_STATUS_CACHE.pop(chat_id, None)
+    return len(expired)
+
+
+def _remember_group_admin_status(chat_id: int, is_admin: bool, now: float | None = None) -> None:
+    """Cache Telegram's admin result for 30 seconds with a strict entry bound."""
+    current = time.monotonic() if now is None else now
+    _prune_group_admin_status_cache(current)
+    _set_bounded_cache_value(
+        _GROUP_ADMIN_STATUS_CACHE,
+        int(chat_id),
+        (bool(is_admin), current + 30.0),
+        _GROUP_ADMIN_STATUS_CACHE_MAX_ENTRIES,
+    )
+
+
+def _remember_custom_emoji_rotation(key: tuple[int, str], index: int) -> None:
+    """Keep per-chat emoji rotation state bounded without changing approved IDs."""
+    _set_bounded_cache_value(
+        _CUSTOM_EMOJI_ROTATION,
+        key,
+        index,
+        _CUSTOM_EMOJI_ROTATION_MAX_ENTRIES,
+    )
+
 CUSTOM_EMOJIS = {
     # Funny / Laughing
     "😂": ["6212795516514736394"],
@@ -125,7 +172,7 @@ def apply_custom_emojis(text: str, is_private: bool, chat_id: int | None = None)
         rotation_key = (chat_key, emoji)
         index = _CUSTOM_EMOJI_ROTATION.get(rotation_key, 0)
         custom_id = ids[index % len(ids)]
-        _CUSTOM_EMOJI_ROTATION[rotation_key] = (index + 1) % len(ids)
+        _remember_custom_emoji_rotation(rotation_key, (index + 1) % len(ids))
         replacements += 1
         return f'<tg-emoji emoji-id="{custom_id}">{emoji}</tg-emoji>'
 
@@ -270,7 +317,7 @@ async def _is_bot_group_admin(message: Message) -> bool:
 
     status = getattr(member.status, "value", member.status)
     is_admin = status in {"administrator", "creator"}
-    _GROUP_ADMIN_STATUS_CACHE[chat_id] = (is_admin, now + 30.0)
+    _remember_group_admin_status(chat_id, is_admin, now)
     return is_admin
 
 
@@ -284,9 +331,8 @@ async def refresh_group_admin_status(event) -> None:
         "value",
         event.new_chat_member.status,
     )
-    _GROUP_ADMIN_STATUS_CACHE[int(event.chat.id)] = (
-        status in {"administrator", "creator"},
-        time.monotonic() + 30.0,
+    _remember_group_admin_status(
+        int(event.chat.id), status in {"administrator", "creator"}
     )
 
 
