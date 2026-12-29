@@ -1,4 +1,4 @@
-name: Virtual pound economy regression tests
+name: Dollar economy regression tests
 
 on:
   pull_request:
@@ -12,7 +12,6 @@ on:
       - "bot/handlers/duels.py"
       - "bot/handlers/tournaments.py"
       - "bot/handlers/statistics.py"
-      - "bot/handlers/ultra_vip.py"
       - "bot/handlers/owner.py"
       - "bot/handlers/owner_ai_control.py"
       - "bot/locales/en.json"
@@ -35,8 +34,8 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Test wallet, rewards, and balance preservation
         run: python -m unittest discover -s tests -p 'test_atomic_wallet_mission.py' -v
-      - name: Test VIP wallet rewards
+      - name: Test retained VIP private chat plans
         run: python -m unittest discover -s tests -p 'test_ultra_vip.py' -v
       - name: Compile changed Python modules
         run: |
-          python -m py_compile bot/config.py bot/services/user_service.py bot/handlers/alexa_games.py bot/handlers/economy.py bot/handlers/games.py bot/handlers/duels.py bot/handlers/tournaments.py bot/handlers/statistics.py bot/handlers/ultra_vip.py bot/handlers/owner.py bot/handlers/owner_ai_control.py
+          python -m py_compile bot/config.py bot/services/user_service.py bot/handlers/alexa_games.py bot/handlers/economy.py bot/handlers/games.py bot/handlers/duels.py bot/handlers/tournaments.py bot/handlers/statistics.py bot/handlers/owner.py bot/handlers/owner_ai_control.py
