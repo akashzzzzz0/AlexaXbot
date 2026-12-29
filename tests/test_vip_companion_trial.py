@@ -1,4 +1,4 @@
-"""Regression tests for the ten-message daily private chat allowance and VIP sales panel."""
+"""Regression tests for the free private-chat allowance and retained VIP checkout."""
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -6,8 +6,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from bot.database.models import Base, DailyAIUsage, User
 from bot.handlers.ai_chat import _consume_free_companion_message, _PRIVATE_COMPANION_GATE
-from bot.handlers.ultra_vip import VIP_SALES_TEXT
-from bot.handlers.vip import vip_plans_keyboard
+from bot.handlers.vip import PLANS, _plans_text, vip_plans_keyboard
 
 
 class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
@@ -31,8 +30,8 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await _consume_free_companion_message(session, user))
             await session.commit()
         async with self.factory() as session:
-            user = await session.get(User, 9001)
-            self.assertEqual((await session.get(DailyAIUsage, 9001)).used_count, 10)
+            usage = await session.get(DailyAIUsage, 9001)
+            self.assertEqual(usage.used_count, 10)
 
     async def test_allowance_resets_after_24_hours(self):
         async with self.factory() as session:
@@ -65,9 +64,18 @@ class VipCompanionTrialTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    def test_vip_sales_panel_and_three_stars_plans_are_present(self):
-        self.assertIn("💎 𝐀𝐋𝐄𝐗𝐀 𝐏𝐑𝐈𝐕𝐀𝐓𝐄 𝐕𝐈𝐏 𝐌𝐎𝐃𝐄 ✨", VIP_SALES_TEXT)
-        self.assertIn("Choose your VIP plan below to unlock now 👇", VIP_SALES_TEXT)
+    def test_retained_vip_sales_panel_and_three_stars_plans_are_present(self):
+        text = _plans_text()
+        self.assertIn("Private VIP Chat", text)
+        self.assertIn("unlimited conversations", text)
+        self.assertEqual(
+            PLANS,
+            {
+                3: {"stars": 30, "label": "3 Days Trial"},
+                7: {"stars": 60, "label": "7 Days"},
+                30: {"stars": 150, "label": "30 Days"},
+            },
+        )
         labels = [button.text for row in vip_plans_keyboard().inline_keyboard for button in row]
         self.assertEqual(labels, [
             "⚡ 3 Days — 30 Stars",
