@@ -10,7 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from bot.database.models import GroupSettings, WelcomeSettings, GoodbyeSettings
-from bot.keyboards.main_menu import nav_kb
+from bot.keyboards.main_menu import nav_kb, group_main_menu_kb
+from bot.config import settings as app_settings
 from bot.keyboards.settings import settings_menu_kb
 def _status_icon(enabled: bool) -> str:
     return "🟢" if enabled else "🔴"
@@ -67,7 +68,7 @@ async def _get_or_create_group_setting(session: AsyncSession, model, group_id: i
         return row
 
 
-router.callback_query.outer_middleware(AdminActionMiddleware(prefixes=("settings:", "welcome:", "goodbye:", "logs:", "log:", "gs:", "slowmode:", "autodel:")))
+router.callback_query.outer_middleware(AdminActionMiddleware(prefixes=("menu:settings", "settings:", "welcome:", "goodbye:", "logs:", "log:", "gs:", "slowmode:", "autodel:")))
 router.message.outer_middleware(AdminActionMiddleware(commands={"setwelcome"}))
 
 
@@ -77,19 +78,26 @@ async def cmd_settings(message: Message, _: callable, **kwargs):
     if message.chat.type == 'private':
         await message.answer(_('error_admin_only'))
         return
-    try:
-        member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
-        if member.status not in ('administrator', 'creator'):
-            await message.answer(_('error_admin_only'))
+    if not message.from_user or message.from_user.id != app_settings.effective_owner_id:
+        try:
+            member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
+            if member.status not in ('administrator', 'creator'):
+                await message.answer(_('error_admin_only'))
+                return
+        except Exception:
             return
-    except Exception:
-        return
     await message.answer(_('settings_menu_title'), reply_markup=settings_menu_kb(_), parse_mode='HTML')
 
 
 @router.callback_query(F.data == "menu:settings")
 async def settings_menu_cb(callback: CallbackQuery, _: callable, **kwargs):
     await callback.message.edit_text(_('settings_menu_title'), reply_markup=settings_menu_kb(_), parse_mode='HTML')
+    await callback.answer()
+
+
+@router.callback_query(F.data == "settings:home")
+async def settings_panel_home(callback: CallbackQuery, **kwargs):
+    await callback.message.edit_text("🛡️ <b>ALEXA Group Menu</b>\nChoose a section:", reply_markup=group_main_menu_kb(None), parse_mode="HTML")
     await callback.answer()
 
 
@@ -114,7 +122,7 @@ def welcome_kb(_, enabled=True):
     builder.button(text=_("btn_welcome_vars"), callback_data="welcome:vars")
     builder.button(text=_("btn_preview"),      callback_data="welcome:preview")
     builder.button(text=_("btn_back"),         callback_data="settings:menu")
-    builder.button(text=_("btn_home"),         callback_data="menu:main")
+    builder.button(text=_("btn_home"),         callback_data="settings:home")
     builder.adjust(1, 2, 1, 2)
     return builder.as_markup()
 
