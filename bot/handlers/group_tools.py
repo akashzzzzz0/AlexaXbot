@@ -150,31 +150,50 @@ async def _send_mention_batches(message: Message, mentions: list[str], text: str
     for chunk in chunks:
         await message.answer(chunk, parse_mode="HTML", disable_web_page_preview=True)
 
-async def _send_member_tag_messages(message: Message, mentions: list[str], custom_text: str, stop_event: asyncio.Event) -> int:
-    """Send one friendly, clickable mention per saved member with Telegram-safe pacing."""
-    greetings = (
-        "🌸 Hey {mention}! A little hello from Alexa 💖",
-        "✨ Hello {mention}! Hope your day is going beautifully.",
-        "💫 {mention}, Alexa is sending you a warm hello!",
-        "🌷 Hey {mention}! Glad you're part of this group.",
-        "💖 {mention}, wishing you a lovely day ahead!",
-    )
+async def _send_member_tag_messages(
+    message: Message,
+    mentions: list[str],
+    custom_text: str,
+    stop_event: asyncio.Event | None = None,
+) -> int:
+    """Send clickable member mentions in compact native Telegram blockquotes."""
+    # Keep four clickable names on each line and split only when Telegram's
+    # message limit requires it. The user's text appears once, above the list.
+    batches: list[list[str]] = []
+    current: list[str] = []
+    current_length = len(escape(custom_text.strip())) + 32
+    for index in range(0, len(mentions), 4):
+        group = mentions[index:index + 4]
+        line_length = len(" ".join(group)) + 1
+        if current and current_length + line_length > 3500:
+            batches.append(current)
+            current = []
+            current_length = 32
+        current.extend(group)
+        current_length += line_length
+    if current:
+        batches.append(current)
+
     sent = 0
-    for index, mention in enumerate(mentions):
-        if stop_event.is_set():
+    for batch_index, batch in enumerate(batches):
+        if stop_event and stop_event.is_set():
             break
-        body = greetings[index % len(greetings)].format(mention=mention)
-        if custom_text:
-            body += "\n\n📣 " + escape(custom_text)
-        # Telegram limits bots to roughly 20 messages/minute in a group.
-        # Keep a small margin and honor explicit RetryAfter responses.
-        if sent:
+        quoted_lines = [
+            " ".join(batch[offset:offset + 4])
+            for offset in range(0, len(batch), 4)
+        ]
+        body = ""
+        if batch_index == 0 and custom_text.strip():
+            body = escape(custom_text.strip()) + "\n\n"
+        body += "<blockquote>" + "\n".join(quoted_lines) + "</blockquote>"
+
+        if batch_index:
             await asyncio.sleep(3.1)
         retries = 0
         while True:
             try:
                 await message.answer(body, parse_mode="HTML", disable_web_page_preview=True)
-                sent += 1
+                sent += len(batch)
                 break
             except TelegramRetryAfter as exc:
                 retries += 1
@@ -232,10 +251,6 @@ async def tag_all_members(message: Message, db_session: AsyncSession, **kwargs):
         sent = await _send_member_tag_messages(message, mentions, custom_text, stop_event)
         if stop_event.is_set():
             await message.reply(f"🛑 Tag All stopped: {sent}/{len(mentions)} members were mentioned.")
-        elif sent == len(mentions):
-            await message.reply(f"✅ Tag All complete: {sent}/{len(mentions)} members were mentioned individually.")
-        else:
-            await message.reply(f"⚠️ Tag All paused: {sent}/{len(mentions)} members were mentioned. Please try again later.")
     finally:
         if _active_tagall.get(chat_id) is stop_event:
             _active_tagall.pop(chat_id, None)
@@ -257,7 +272,7 @@ async def stop_tag_all(message: Message, **kwargs):
     await message.reply("🛑 Tag All stop requested. Alexa will stop after the current message.")
 
 
-@router.message(F.text.regexp(r"(?i)^@tagall(?:\s|$)"))
+@router.message(F.text.regexp(r"(?i)^@(?:tagall|all)(?:\s|$)"))
 async def tag_all_members_alias(message: Message, db_session: AsyncSession, **kwargs):
     # Text alias: @tagall Uth jao sab
     if message.chat.type not in ("group", "supergroup"):
@@ -285,11 +300,7 @@ async def tag_all_members_alias(message: Message, db_session: AsyncSession, **kw
         name = " ".join(part for part in [user.first_name, user.last_name] if part).strip()
         mentions.append(_html_mention(row.user_id, name or user.username or str(row.user_id)))
     if mentions:
-        sent = await _send_member_tag_messages(message, mentions, custom_text)
-        if sent == len(mentions):
-            await message.reply(f"✅ Tag All complete: {sent}/{len(mentions)} members were mentioned individually.")
-        else:
-            await message.reply(f"⚠️ Tag All paused: {sent}/{len(mentions)} members were mentioned. Please try again later.")
+        await _send_member_tag_messages(message, mentions, custom_text)
     else:
         await message.reply("No saved members found yet. Alexa will build this list as members are observed.")
 
