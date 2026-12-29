@@ -138,7 +138,7 @@ def general_settings_kb(_, gs):
     builder.button(text="⚠️ ◈ " + _("btn_max_warns") + f" ({gs.max_warns})",             callback_data="gs:maxwarns")
     builder.button(text="🔨 ◈ " + _("btn_warn_action") + f" ({gs.warn_action})",         callback_data="gs:warnaction")
     builder.button(text=_("btn_back"),  callback_data="settings:menu")
-    builder.button(text=_("btn_home"),  callback_data="menu:main")
+    builder.button(text=_("btn_home"),  callback_data="settings:home")
     builder.adjust(2, 2, 1, 2, 2)
     return builder.as_markup()
 
@@ -149,7 +149,7 @@ def slowmode_kb(_):
     for label, secs in [("10s", 10), ("30s", 30), ("1m", 60), ("5m", 300), ("15m", 900), ("1h", 3600)]:
         builder.button(text=f"⏱ ◈ {label}", callback_data=f"slowmode:{secs}")
     builder.button(text=_("btn_back"), callback_data="settings:menu")
-    builder.button(text=_("btn_home"), callback_data="menu:main")
+    builder.button(text=_("btn_home"), callback_data="settings:home")
     builder.adjust(4, 3, 2)
     return builder.as_markup()
 
@@ -302,7 +302,7 @@ async def goodbye_menu(callback: CallbackQuery, _: callable, db_session: AsyncSe
     builder.button(text=("🟢 Enabled" if gs and gs.enabled else "🔴 Disabled"), callback_data="goodbye:toggle")
     builder.button(text="✏️ Set goodbye message", callback_data="goodbye:set")
     builder.button(text=_("btn_back"), callback_data="settings:menu")
-    builder.button(text=_("btn_home"), callback_data="menu:main")
+    builder.button(text=_("btn_home"), callback_data="settings:home")
     builder.adjust(2, 2)
     text = "👋 <b>Goodbye Settings</b>\n\n"
     text += (gs.message[:500] if gs and gs.message else "No goodbye message set.")
@@ -356,7 +356,7 @@ async def log_channel_menu(callback: CallbackQuery, _: callable, db_session: Asy
         builder.button(text=_("btn_remove_log_channel"), callback_data="logs:remove")
     builder.button(text=_("btn_log_events_list"), callback_data="logs:events")
     builder.button(text=_("btn_back"),       callback_data="settings:menu")
-    builder.button(text=_("btn_home"),       callback_data="menu:main")
+    builder.button(text=_("btn_home"),       callback_data="settings:home")
     builder.adjust(2, 1, 2)
     await callback.message.edit_text(text, reply_markup=builder.as_markup(), parse_mode="HTML")
     await callback.answer()
@@ -424,7 +424,7 @@ async def log_events_menu(callback: CallbackQuery, _: callable, db_session: Asyn
     ]:
         builder.button(text=txt, callback_data=cb)
     builder.button(text=_("btn_back"), callback_data="settings:logs")
-    builder.button(text=_("btn_home"), callback_data="menu:main")
+    builder.button(text=_("btn_home"), callback_data="settings:home")
     builder.adjust(2, 2, 2, 1, 2)
     await callback.message.edit_text(_("log_events_menu"), reply_markup=builder.as_markup(), parse_mode="HTML")
     await callback.answer()
@@ -456,7 +456,7 @@ async def toggle_log_event(callback: CallbackQuery, _: callable, db_session: Asy
         ]:
             builder.button(text=txt, callback_data=cb)
         builder.button(text=_("btn_back"), callback_data="settings:logs")
-        builder.button(text=_("btn_home"), callback_data="menu:main")
+        builder.button(text=_("btn_home"), callback_data="settings:home")
         builder.adjust(2, 2, 2, 1, 2)
         await callback.message.edit_reply_markup(reply_markup=builder.as_markup())
 
@@ -526,7 +526,7 @@ async def autodel_menu(callback: CallbackQuery, _: callable, **kwargs):
     for label, secs in [("30s", 30), ("1m", 60), ("5m", 300), ("10m", 600), ("30m", 1800)]:
         builder.button(text=f"⏱ ◈ {label}", callback_data=f"autodel:{secs}")
     builder.button(text=_("btn_back"), callback_data="settings:menu")
-    builder.button(text=_("btn_home"), callback_data="menu:main")
+    builder.button(text=_("btn_home"), callback_data="settings:home")
     builder.adjust(3, 3, 2)
     await callback.message.edit_text(_("autodel_menu"), reply_markup=builder.as_markup(), parse_mode="HTML")
     await callback.answer()
