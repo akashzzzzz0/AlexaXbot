@@ -77,6 +77,7 @@ async def _send_add_group_prompt(message: Message, db_user=None, user=None, db_s
             InlineKeyboardButton(text="💖 Private VIP Chat", callback_data="vip:open"),
             InlineKeyboardButton(text="📢 Paid Ads / Promote", callback_data="paid_ads_info"),
         ],
+        [InlineKeyboardButton(text="🤖 Autopilot Pro ⭐", callback_data="autopilot:open")],
     ]
     sponsor = await _active_sponsor_button(db_session)
     if sponsor and sponsor.title and sponsor.url:
