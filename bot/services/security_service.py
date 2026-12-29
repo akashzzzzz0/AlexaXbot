@@ -211,8 +211,6 @@ async def is_nsfw_sticker(bot: Bot, sticker) -> bool:
             return detected
         except Exception as exc:
             last_error = exc
-            if attempt == 0:
-                await asyncio.sleep(0.5)
         finally:
             # Drop image buffers before retrying or returning; no moderation
             # decision or Telegram feature depends on these temporary objects.
@@ -223,6 +221,9 @@ async def is_nsfw_sticker(bot: Bot, sticker) -> bool:
             if encoded is not None:
                 encoded.close()
             del raw, image, encoded, image_data
+
+        if last_error is not None and attempt == 0:
+            await asyncio.sleep(0.5)
 
     # Fail open rather than deleting every sticker during an upstream outage;
     # the failure is visible in logs and the next message can retry the scan.
