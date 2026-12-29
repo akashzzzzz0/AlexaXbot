@@ -42,7 +42,7 @@ def _plans_text() -> str:
     )
 
 
-@router.message(Command(commands=["vip", "vipcompanion"]))
+@router.message(Command("vip"))
 async def vip_companion_command(message: Message):
     if message.chat.type != "private":
         await message.answer("Please open ALEXA in a private chat to purchase Private VIP Chat.")
