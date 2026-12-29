@@ -10,7 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from bot.database.models import GroupSettings, WelcomeSettings, GoodbyeSettings
-from bot.keyboards.main_menu import nav_kb
+from bot.keyboards.main_menu import nav_kb, group_main_menu_kb
+from bot.config import settings as app_settings
 from bot.keyboards.settings import settings_menu_kb
 def _status_icon(enabled: bool) -> str:
     return "🟢" if enabled else "🔴"
@@ -67,7 +68,7 @@ async def _get_or_create_group_setting(session: AsyncSession, model, group_id: i
         return row
 
 
-router.callback_query.outer_middleware(AdminActionMiddleware(prefixes=("settings:", "welcome:", "goodbye:", "logs:", "log:", "gs:", "slowmode:", "autodel:")))
+router.callback_query.outer_middleware(AdminActionMiddleware(prefixes=("menu:settings", "settings:", "welcome:", "goodbye:", "logs:", "log:", "gs:", "slowmode:", "autodel:")))
 router.message.outer_middleware(AdminActionMiddleware(commands={"setwelcome"}))
 
 
@@ -77,19 +78,26 @@ async def cmd_settings(message: Message, _: callable, **kwargs):
     if message.chat.type == 'private':
         await message.answer(_('error_admin_only'))
         return
-    try:
-        member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
-        if member.status not in ('administrator', 'creator'):
-            await message.answer(_('error_admin_only'))
+    if not message.from_user or message.from_user.id != app_settings.effective_owner_id:
+        try:
+            member = await message.bot.get_chat_member(message.chat.id, message.from_user.id)
+            if member.status not in ('administrator', 'creator'):
+                await message.answer(_('error_admin_only'))
+                return
+        except Exception:
             return
-    except Exception:
-        return
     await message.answer(_('settings_menu_title'), reply_markup=settings_menu_kb(_), parse_mode='HTML')
 
 
 @router.callback_query(F.data == "menu:settings")
 async def settings_menu_cb(callback: CallbackQuery, _: callable, **kwargs):
     await callback.message.edit_text(_('settings_menu_title'), reply_markup=settings_menu_kb(_), parse_mode='HTML')
+    await callback.answer()
+
+
+@router.callback_query(F.data == "settings:home")
+async def settings_panel_home(callback: CallbackQuery, **kwargs):
+    await callback.message.edit_text("🛡️ <b>ALEXA Group Menu</b>\nChoose a section:", reply_markup=group_main_menu_kb(None), parse_mode="HTML")
     await callback.answer()
 
 
@@ -114,7 +122,7 @@ def welcome_kb(_, enabled=True):
     builder.button(text=_("btn_welcome_vars"), callback_data="welcome:vars")
     builder.button(text=_("btn_preview"),      callback_data="welcome:preview")
     builder.button(text=_("btn_back"),         callback_data="settings:menu")
-    builder.button(text=_("btn_home"),         callback_data="menu:main")
+    builder.button(text=_("btn_home"),         callback_data="settings:home")
     builder.adjust(1, 2, 1, 2)
     return builder.as_markup()
 
@@ -130,7 +138,7 @@ def general_settings_kb(_, gs):
     builder.button(text="⚠️ ◈ " + _("btn_max_warns") + f" ({gs.max_warns})",             callback_data="gs:maxwarns")
     builder.button(text="🔨 ◈ " + _("btn_warn_action") + f" ({gs.warn_action})",         callback_data="gs:warnaction")
     builder.button(text=_("btn_back"),  callback_data="settings:menu")
-    builder.button(text=_("btn_home"),  callback_data="menu:main")
+    builder.button(text=_("btn_home"),  callback_data="settings:home")
     builder.adjust(2, 2, 1, 2, 2)
     return builder.as_markup()
 
@@ -141,7 +149,7 @@ def slowmode_kb(_):
     for label, secs in [("10s", 10), ("30s", 30), ("1m", 60), ("5m", 300), ("15m", 900), ("1h", 3600)]:
         builder.button(text=f"⏱ ◈ {label}", callback_data=f"slowmode:{secs}")
     builder.button(text=_("btn_back"), callback_data="settings:menu")
-    builder.button(text=_("btn_home"), callback_data="menu:main")
+    builder.button(text=_("btn_home"), callback_data="settings:home")
     builder.adjust(4, 3, 2)
     return builder.as_markup()
 
@@ -294,7 +302,7 @@ async def goodbye_menu(callback: CallbackQuery, _: callable, db_session: AsyncSe
     builder.button(text=("🟢 Enabled" if gs and gs.enabled else "🔴 Disabled"), callback_data="goodbye:toggle")
     builder.button(text="✏️ Set goodbye message", callback_data="goodbye:set")
     builder.button(text=_("btn_back"), callback_data="settings:menu")
-    builder.button(text=_("btn_home"), callback_data="menu:main")
+    builder.button(text=_("btn_home"), callback_data="settings:home")
     builder.adjust(2, 2)
     text = "👋 <b>Goodbye Settings</b>\n\n"
     text += (gs.message[:500] if gs and gs.message else "No goodbye message set.")
@@ -348,7 +356,7 @@ async def log_channel_menu(callback: CallbackQuery, _: callable, db_session: Asy
         builder.button(text=_("btn_remove_log_channel"), callback_data="logs:remove")
     builder.button(text=_("btn_log_events_list"), callback_data="logs:events")
     builder.button(text=_("btn_back"),       callback_data="settings:menu")
-    builder.button(text=_("btn_home"),       callback_data="menu:main")
+    builder.button(text=_("btn_home"),       callback_data="settings:home")
     builder.adjust(2, 1, 2)
     await callback.message.edit_text(text, reply_markup=builder.as_markup(), parse_mode="HTML")
     await callback.answer()
@@ -416,7 +424,7 @@ async def log_events_menu(callback: CallbackQuery, _: callable, db_session: Asyn
     ]:
         builder.button(text=txt, callback_data=cb)
     builder.button(text=_("btn_back"), callback_data="settings:logs")
-    builder.button(text=_("btn_home"), callback_data="menu:main")
+    builder.button(text=_("btn_home"), callback_data="settings:home")
     builder.adjust(2, 2, 2, 1, 2)
     await callback.message.edit_text(_("log_events_menu"), reply_markup=builder.as_markup(), parse_mode="HTML")
     await callback.answer()
@@ -448,7 +456,7 @@ async def toggle_log_event(callback: CallbackQuery, _: callable, db_session: Asy
         ]:
             builder.button(text=txt, callback_data=cb)
         builder.button(text=_("btn_back"), callback_data="settings:logs")
-        builder.button(text=_("btn_home"), callback_data="menu:main")
+        builder.button(text=_("btn_home"), callback_data="settings:home")
         builder.adjust(2, 2, 2, 1, 2)
         await callback.message.edit_reply_markup(reply_markup=builder.as_markup())
 
@@ -518,7 +526,7 @@ async def autodel_menu(callback: CallbackQuery, _: callable, **kwargs):
     for label, secs in [("30s", 30), ("1m", 60), ("5m", 300), ("10m", 600), ("30m", 1800)]:
         builder.button(text=f"⏱ ◈ {label}", callback_data=f"autodel:{secs}")
     builder.button(text=_("btn_back"), callback_data="settings:menu")
-    builder.button(text=_("btn_home"), callback_data="menu:main")
+    builder.button(text=_("btn_home"), callback_data="settings:home")
     builder.adjust(3, 3, 2)
     await callback.message.edit_text(_("autodel_menu"), reply_markup=builder.as_markup(), parse_mode="HTML")
     await callback.answer()
