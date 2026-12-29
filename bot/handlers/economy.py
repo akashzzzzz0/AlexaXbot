@@ -1,6 +1,6 @@
 from aiogram import Router, F
 from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -94,7 +94,20 @@ async def cmd_monthly(message: Message, _: callable, db_session: AsyncSession, d
 
 #  /deposit 
 @router.message(Command('deposit'))
-async def cmd_deposit(message: Message, _: callable, state: FSMContext, **kwargs):
+async def cmd_deposit(message: Message, _: callable, state: FSMContext, db_session: AsyncSession = None, db_user=None, command: CommandObject = None, **kwargs):
+    if command and command.args:
+        await state.clear()
+        amount = parse_money(command.args)
+        if amount is None:
+            await message.reply(_('invalid_amount'))
+            return
+        success, bal, bank = await deposit_to_bank(db_session, db_user.id, amount)
+        if success:
+            await message.reply(_('deposit_success').format(amount=format_money(amount)))
+        else:
+            wallet = await get_or_create_wallet(db_session, db_user.id)
+            await message.reply(_('insufficient_funds').format(balance=format_money(wallet.balance or 0)))
+        return
     await state.set_state(EconomyStates.waiting_deposit)
     await message.reply('Enter a whole-number Coins amount (e.g. 125).')
 
@@ -119,7 +132,20 @@ async def process_deposit(message: Message, _: callable, db_session: AsyncSessio
 
 #  /withdraw 
 @router.message(Command('withdraw'))
-async def cmd_withdraw(message: Message, _: callable, state: FSMContext, **kwargs):
+async def cmd_withdraw(message: Message, _: callable, state: FSMContext, db_session: AsyncSession = None, db_user=None, command: CommandObject = None, **kwargs):
+    if command and command.args:
+        await state.clear()
+        amount = parse_money(command.args)
+        if amount is None:
+            await message.reply(_('invalid_amount'))
+            return
+        success, bal, bank = await withdraw_from_bank(db_session, db_user.id, amount)
+        if success:
+            await message.reply(_('withdraw_success').format(amount=format_money(amount)))
+        else:
+            wallet = await get_or_create_wallet(db_session, db_user.id)
+            await message.reply(_('insufficient_funds').format(balance=format_money(wallet.bank_balance or 0)))
+        return
     await state.set_state(EconomyStates.waiting_withdraw)
     await message.reply(_('enter_amount'))
 
