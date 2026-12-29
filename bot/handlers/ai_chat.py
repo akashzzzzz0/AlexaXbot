@@ -55,6 +55,7 @@ _GROUP_GREETING_RE = re.compile(
 _GROUP_CHAT_REPLY_CHANCE = 0.35
 _GROUP_REPLY_COOLDOWN_SECONDS = 30.0
 _GROUP_LAST_RANDOM_REPLY_AT: dict[int, float] = {}
+_GROUP_ADMIN_STATUS_CACHE: dict[int, tuple[bool, float]] = {}
 
 CUSTOM_EMOJIS = {
     # Funny / Laughing
@@ -243,6 +244,50 @@ def _is_group_greeting(text: str) -> bool:
 def _should_process_chat_message(text: str, chat_enabled: bool) -> bool:
     """Allow deterministic local greetings even while provider-backed AI chat is off."""
     return bool(chat_enabled or _is_group_greeting(text))
+
+
+async def _is_bot_group_admin(message: Message) -> bool:
+    """Fail closed: group AI chat is available only while Alexa is an admin."""
+    chat_id = int(message.chat.id)
+    now = time.monotonic()
+    cached = _GROUP_ADMIN_STATUS_CACHE.get(chat_id)
+    if cached and cached[1] > now:
+        return cached[0]
+
+    try:
+        member = await message.bot.get_chat_member(
+            chat_id=chat_id, user_id=message.bot.id
+        )
+    except Exception:
+        # If Telegram cannot confirm the bot's role, do not start group AI chat.
+        logger.debug(
+            "Could not verify Alexa admin status for group %s; keeping AI chat silent",
+            chat_id,
+            exc_info=True,
+        )
+        _GROUP_ADMIN_STATUS_CACHE.pop(chat_id, None)
+        return False
+
+    status = getattr(member.status, "value", member.status)
+    is_admin = status in {"administrator", "creator"}
+    _GROUP_ADMIN_STATUS_CACHE[chat_id] = (is_admin, now + 30.0)
+    return is_admin
+
+
+@router.my_chat_member()
+async def refresh_group_admin_status(event) -> None:
+    """Update the AI-chat gate immediately when Alexa is promoted or demoted."""
+    if event.chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
+        return
+    status = getattr(
+        event.new_chat_member.status,
+        "value",
+        event.new_chat_member.status,
+    )
+    _GROUP_ADMIN_STATUS_CACHE[int(event.chat.id)] = (
+        status in {"administrator", "creator"},
+        time.monotonic() + 30.0,
+    )
 
 
 def _message_is_addressed_to_another_member(message: Message, text: str) -> bool:
@@ -954,6 +999,8 @@ async def alexa_ai_chat(
         return
 
     is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
+    if is_group and not await _is_bot_group_admin(message):
+        return
     # Resolve privileged access before any free-message accounting/paywall check.
     # The owner bypass must work even if their DB row has no VIP flag or is stale.
     vip_mode = (not is_group) and _has_private_chat_access(user.id, db_user)
