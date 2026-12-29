@@ -49,8 +49,8 @@ async def autopilot_command(message: Message):
 
 @router.callback_query(F.data == "autopilot:open")
 async def autopilot_open(callback: CallbackQuery):
-    if not callback.message or callback.message.chat.type != "private":
-        await callback.answer("Open ALEXA in a private chat to view Autopilot Pro.", show_alert=True)
+    if not callback.message:
+        await callback.answer("Autopilot Pro information is unavailable here.", show_alert=True)
         return
     try:
         await callback.message.edit_text(
