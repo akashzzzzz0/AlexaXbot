@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from aiogram import F, Router
-from aiogram.filters import Command
+from aiogram.filters import Command, StateFilter
 from aiogram.exceptions import TelegramBadRequest as BadRequest
 from aiogram.enums import ChatType
 from aiogram.types import Message, MessageEntity, ReplyParameters
@@ -937,6 +937,7 @@ async def companion_command(message: Message, db_user: User = None) -> None:
 
 
 @router.message(
+    StateFilter(None),
     F.chat.type.in_({ChatType.PRIVATE, ChatType.GROUP, ChatType.SUPERGROUP}),
     F.text | F.caption,
 )
