@@ -102,9 +102,7 @@ async def configure_command_visibility(bot) -> None:
         ("toprob", "Top successful robs"), ("items", "View game items"),
         ("task", "View game tasks"), ("bomb", "Play Bomb"), ("bluff", "Play Bluff"),
         ("hack", "Play Hack"), ("pfp", "View profile photo"),
-        ("empire", "View Empire ranking"), ("empirecontribute", "Contribute Empire XP"),
-        ("vip", "View VIP plans"), ("pro", "View Elite status"),
-        ("vault", "Open Legendary Vault"), ("badges", "View badges"),
+        ("vip", "Unlock VIP Private Chat"),
     ]
 
     admin_commands = public_commands + [
@@ -148,7 +146,7 @@ async def configure_command_visibility(bot) -> None:
         ("shieldreport", "Report suspected scam"), ("shieldcheck", "Check scam reports"),
         ("scamreview", "Queue scam review"), ("scamreviews", "List scam reviews"),
         ("scamresolve", "Resolve scam review"), ("approve", "Approve a member"),
-        ("unapprove", "Remove member approval"), ("empirecreate", "Create group Empire"),
+        ("unapprove", "Remove member approval"),
     ]
 
     # BotFather/Telegram accepts at most 100 commands in each scope. Keep every
