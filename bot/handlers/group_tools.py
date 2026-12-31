@@ -19,8 +19,8 @@ from bot.config import settings
 
 router = Router()
 
-# One active Tag All run per group; /stop (and legacy /stoptagall) signals its event.
-_active_tagall: dict[int, asyncio.Event] = {}
+# One cancellable Tag All handler task per group.
+_active_tagall: dict[int, asyncio.Task] = {}
 
 async def _insert_or_get(session: AsyncSession, candidate, model, *conditions):
     """Insert inside a savepoint; reload the unique row if another update won."""
@@ -154,21 +154,17 @@ async def _send_member_tag_messages(
     message: Message,
     mentions: list[str],
     custom_text: str,
-    stop_event: asyncio.Event | None = None,
 ) -> int:
-    """Send clickable member mentions in compact native Telegram blockquotes."""
-    # Send the custom text with every batch, followed by at most three
-    # clickable mentions belonging to this group.
+    """Send up to three genuinely clickable Telegram mentions per plain-text message."""
     batches = [mentions[index:index + 3] for index in range(0, len(mentions), 3)]
 
     sent = 0
     for batch_index, batch in enumerate(batches):
-        if stop_event and stop_event.is_set():
-            break
         body = ""
         if custom_text.strip():
             body = escape(custom_text.strip()) + "\n\n"
-        body += "<blockquote>" + " ".join(batch) + "</blockquote>"
+        # Keep each member on a separate line; names remain tg://user?id links.
+        body += "\n".join(batch)
 
         if batch_index:
             await asyncio.sleep(1.0)
@@ -228,14 +224,15 @@ async def tag_all_members(message: Message, db_session: AsyncSession, **kwargs):
     if chat_id in _active_tagall:
         await message.reply("⚠️ Tag All is already running in this group. Use /stop to stop it.")
         return
-    stop_event = asyncio.Event()
-    _active_tagall[chat_id] = stop_event
+    task = asyncio.current_task()
+    if task is None:
+        await message.reply("Could not start Tag All. Please try again.")
+        return
+    _active_tagall[chat_id] = task
     try:
-        sent = await _send_member_tag_messages(message, mentions, custom_text, stop_event)
-        if stop_event.is_set():
-            await message.reply(f"🛑 Tag All stopped: {sent}/{len(mentions)} members were mentioned.")
+        await _send_member_tag_messages(message, mentions, custom_text)
     finally:
-        if _active_tagall.get(chat_id) is stop_event:
+        if _active_tagall.get(chat_id) is task:
             _active_tagall.pop(chat_id, None)
 
 
@@ -247,12 +244,14 @@ async def stop_tag_all(message: Message, **kwargs):
     if not await _mention_is_group_admin(message):
         await message.reply("Only group admins can stop Tag All.")
         return
-    stop_event = _active_tagall.get(message.chat.id)
-    if stop_event is None:
+    task = _active_tagall.get(message.chat.id)
+    if task is None or task.done():
         await message.reply("There is no active Tag All in this group.")
         return
-    stop_event.set()
-    await message.reply("🛑 Tag All stop requested. Alexa will stop after the current message.")
+    # Cancel the actual handler task, including any sleep, flood-wait, or
+    # in-flight send; no later mention batch can be started after this point.
+    task.cancel()
+    await message.reply("🛑 Tag All stopped immediately.");
 
 
 @router.message(F.text.regexp(r"(?i)^@(?:tagall|all)(?:\s|$)"))
@@ -283,7 +282,20 @@ async def tag_all_members_alias(message: Message, db_session: AsyncSession, **kw
         name = " ".join(part for part in [user.first_name, user.last_name] if part).strip()
         mentions.append(_html_mention(row.user_id, name or user.username or str(row.user_id)))
     if mentions:
-        await _send_member_tag_messages(message, mentions, custom_text)
+        chat_id = message.chat.id
+        if chat_id in _active_tagall and not _active_tagall[chat_id].done():
+            await message.reply("⚠️ Tag All is already running in this group. Use /stop to stop it.")
+            return
+        task = asyncio.current_task()
+        if task is None:
+            await message.reply("Could not start Tag All. Please try again.")
+            return
+        _active_tagall[chat_id] = task
+        try:
+            await _send_member_tag_messages(message, mentions, custom_text)
+        finally:
+            if _active_tagall.get(chat_id) is task:
+                _active_tagall.pop(chat_id, None)
     else:
         await message.reply("No saved members found yet. Alexa will build this list as members are observed.")
 
