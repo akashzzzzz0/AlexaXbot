@@ -983,9 +983,7 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                     )
                 elif first:
                     # Anchor Alexa's first visible answer to the exact user message.
-                    await message.reply(
-                        clean_text, entities=emoji_entities or None
-                    )
+                    await message.reply(clean_text, entities=emoji_entities or None)
                 else:
                     await message.bot.send_message(
                         message.chat.id,
