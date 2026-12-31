@@ -979,34 +979,32 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
             try:
                 if first and placeholder is not None:
                     await placeholder.edit_text(
-                        clean_text, entities=emoji_entities or None, parse_mode=None
+                        clean_text, entities=emoji_entities or None
                     )
                 elif first:
                     # Anchor Alexa's first visible answer to the exact user message.
                     await message.reply(
-                        clean_text, entities=emoji_entities or None, parse_mode=None
+                        clean_text, entities=emoji_entities or None
                     )
                 else:
                     await message.bot.send_message(
                         message.chat.id,
                         clean_text,
                         entities=emoji_entities or None,
-                        parse_mode=None,
                         reply_parameters=ReplyParameters(message_id=message.message_id),
                     )
-            except BadRequest as exc:
-                logger.warning("Custom emoji entity rejected by Telegram: %s", exc)
+            except BadRequest:
+                logger.warning("Custom emoji entity rejected by Telegram", exc_info=True)
                 # A stale custom-emoji ID must not prevent delivery of clean text.
                 if first and placeholder is not None:
-                    await placeholder.edit_text(clean_text, entities=None, parse_mode=None)
+                    await placeholder.edit_text(clean_text, entities=None)
                 elif first:
-                    await message.reply(clean_text, entities=None, parse_mode=None)
+                    await message.reply(clean_text, entities=None)
                 else:
                     await message.bot.send_message(
                         message.chat.id,
                         clean_text,
                         entities=None,
-                        parse_mode=None,
                         reply_parameters=ReplyParameters(message_id=message.message_id),
                     )
             first = False
@@ -1024,16 +1022,14 @@ async def _send_items(message: Message, items, placeholder: Message | None = Non
                     message.chat.id,
                     emoji_text,
                     entities=emoji_entities or None,
-                    parse_mode=None,
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
-            except BadRequest as exc:
-                logger.warning("Custom emoji entity rejected by Telegram: %s", exc)
+            except BadRequest:
+                logger.warning("Custom emoji entity rejected by Telegram", exc_info=True)
                 await message.bot.send_message(
                     message.chat.id,
                     emoji_text,
                     entities=None,
-                    parse_mode=None,
                     reply_parameters=ReplyParameters(message_id=message.message_id),
                 )
             first = False
