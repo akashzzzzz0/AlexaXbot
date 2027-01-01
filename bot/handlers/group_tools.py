@@ -254,7 +254,7 @@ async def stop_tag_all(message: Message, **kwargs):
     await message.reply("🛑 Tag All stopped immediately.");
 
 
-@router.message(F.text.regexp(r"(?i)^@(?:tagall|all)(?:\s|$)"))
+@router.message(F.text.regexp(r"(?i)^@tagall(?:\s|$)"))
 async def tag_all_members_alias(message: Message, db_session: AsyncSession, **kwargs):
     # Text alias: @tagall Uth jao sab
     if message.chat.type not in ("group", "supergroup"):
