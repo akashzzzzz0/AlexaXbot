@@ -25,6 +25,14 @@ def test_ordinary_group_messages_use_thirty_five_percent_participation(monkeypat
     assert ai_chat._should_reply_to_group_message(-100124, 457, "anyone here?") is False
 
 
+def test_non_admin_group_messages_only_allow_greetings():
+    assert ai_chat._is_group_greeting("Hi") is True
+    assert ai_chat._is_group_greeting("Hello") is True
+    assert ai_chat._is_group_greeting("Good morning") is True
+    assert ai_chat._is_group_greeting("Can you explain this?") is False
+    assert ai_chat._is_group_greeting("Tell me a joke") is False
+
+
 def test_group_ai_requires_admin_status():
     import asyncio
     from types import SimpleNamespace
