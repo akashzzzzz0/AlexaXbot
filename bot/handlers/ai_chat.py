@@ -1079,8 +1079,13 @@ async def alexa_ai_chat(
         return
 
     is_group = message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
-    if is_group and not await _is_bot_group_admin(message):
-        return
+    is_group_admin = True
+    if is_group:
+        is_group_admin = await _is_bot_group_admin(message)
+        # Non-admin groups get only short, deterministic greeting replies.
+        # Provider-backed AI and all other group participation stay disabled.
+        if not is_group_admin and not _is_group_greeting(text):
+            return
     # Resolve privileged access before any free-message accounting/paywall check.
     # The owner bypass must work even if their DB row has no VIP flag or is stale.
     vip_mode = (not is_group) and _has_private_chat_access(user.id, db_user)
@@ -1121,7 +1126,11 @@ async def alexa_ai_chat(
         # Group messages reaching here were either addressed to Alexa or selected
         # by the occasional group-participation rule. VIP private messages always
         # use the VIP Groq/Cloudflare route, including greetings.
-        local_greeting = None if vip_mode else _local_greeting_reply(text)
+        local_greeting = (
+            _local_greeting_reply(text)
+            if not vip_mode and (not is_group or not is_group_admin)
+            else None
+        )
         if local_greeting:
             items = [type("ChatItem", (), {"kind": "text", "value": local_greeting})()]
         else:
@@ -1148,8 +1157,10 @@ async def alexa_ai_chat(
             await _send_items(message, items, placeholder=placeholder)
             if random_group_reply:
                 _record_group_random_reply(message.chat.id)
-            await _maybe_send_pack_sticker(message, items)
-            await _maybe_send_pack_emoji(message, items)
+            # Keep non-admin fallback strictly to one greeting text reply.
+            if not is_group or is_group_admin:
+                await _maybe_send_pack_sticker(message, items)
+                await _maybe_send_pack_emoji(message, items)
         elif placeholder is not None:
             await placeholder.delete()
     except Exception:
